@@ -107,6 +107,25 @@ body.selecting #grid{padding-bottom:120px}
 #lbload .spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #lbbar button:disabled{opacity:.45}
+/* ---- batch B: advanced filters / rating / A-B compare ---- */
+.cardrating{color:#ff9f0a;letter-spacing:1px;white-space:nowrap}
+#batchbar button:disabled{opacity:.45;cursor:not-allowed}
+#lbrating{display:inline-flex;gap:1px;align-items:center;padding:0 4px}
+#lbbar button.lbstar{padding:6px 3px;min-height:40px;font-size:17px;line-height:1;color:rgba(255,255,255,.45)}
+#lbbar button.lbstar.on{color:#ff9f0a}
+#compare{position:fixed;inset:0;background:#000;display:none;z-index:28;color:#f5f5f7;flex-direction:column}
+#compare.show{display:flex}
+#cmpstage{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:ew-resize;--split:50%}
+#cmpstage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#cmptop{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#cmpdivider{position:absolute;top:0;bottom:0;left:var(--split);width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 12px rgba(0,0,0,.6);pointer-events:none}
+#cmpdivider span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(29,29,31,.85);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;border:1.5px solid rgba(255,255,255,.7)}
+.cmplabel{position:absolute;top:14px;z-index:2;max-width:44vw;background:rgba(39,39,41,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#f5f5f7;font-size:12.5px;padding:6px 12px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#cmplabelA{left:14px}#cmplabelB{right:14px}
+#cmpbar{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:rgba(39,39,41,.9)}
+#cmpbar button{background:rgba(255,255,255,.14);color:#f5f5f7;border-color:transparent;min-height:40px;padding:8px 16px}
+#cmpinfo{font-size:13px;color:#d6d6da;padding:0 6px}
+
 #pkgs{padding:20px 16px;display:none;max-width:980px;margin:0 auto}
 .pkg{background:var(--canvas);border-radius:18px;padding:22px;margin-bottom:16px;animation:rise .35s cubic-bezier(.22,1,.36,1) both}
 .pkg .thumbs{display:flex;gap:8px;overflow-x:auto;margin-bottom:14px;scrollbar-width:none}
@@ -616,6 +635,54 @@ body.selecting #loadmore{padding-bottom:120px}
 .month-col .mk{font-size:11px;color:var(--muted);white-space:nowrap}
 .kbd-list{display:grid;grid-template-columns:auto 1fr;gap:12px 18px;align-items:center;margin-top:18px;font-size:14px}
 kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid var(--hairline);border-bottom-width:2px;border-radius:8px;padding:4px 10px;text-align:center;white-space:nowrap}
+/* ---- secondary menu + scrollbars ----
+   更多 menu now has ~11 items: cap its height and scroll inside it
+   instead of overflowing small / landscape viewports; overscroll
+   containment keeps menu scrolling from chaining to the page. */
+#moremenu{max-height:min(70dvh,calc(100dvh - 120px));overflow-y:auto;
+ overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+/* thin, unobtrusive scrollbars for scrollable panels (main page
+   scrollbar stays visible, just slimmer; gutter already stable) */
+html{scrollbar-width:thin;scrollbar-color:rgba(0,0,0,.28) transparent}
+#moremenu,.modal-card,#sharepanel,.install-card,.set-main,textarea{
+ scrollbar-width:thin;scrollbar-color:rgba(0,0,0,.28) transparent;
+ overscroll-behavior:contain}
+#lbinfo{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent;
+ overscroll-behavior:contain}
+html::-webkit-scrollbar{width:10px;height:10px}
+#moremenu::-webkit-scrollbar,.modal-card::-webkit-scrollbar,
+#sharepanel::-webkit-scrollbar,.install-card::-webkit-scrollbar,
+.set-main::-webkit-scrollbar,textarea::-webkit-scrollbar,
+#lbinfo::-webkit-scrollbar{width:7px;height:7px}
+html::-webkit-scrollbar-track,#moremenu::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track,#sharepanel::-webkit-scrollbar-track,
+.install-card::-webkit-scrollbar-track,.set-main::-webkit-scrollbar-track,
+textarea::-webkit-scrollbar-track,#lbinfo::-webkit-scrollbar-track{
+ background:transparent}
+html::-webkit-scrollbar-thumb,#moremenu::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb,#sharepanel::-webkit-scrollbar-thumb,
+.install-card::-webkit-scrollbar-thumb,.set-main::-webkit-scrollbar-thumb,
+textarea::-webkit-scrollbar-thumb{background:rgba(0,0,0,.28);
+ border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+#lbinfo::-webkit-scrollbar-thumb{background:rgba(255,255,255,.35);
+ border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+html[data-theme="dark"]{scrollbar-color:rgba(255,255,255,.32) transparent}
+html[data-theme="dark"] #moremenu,html[data-theme="dark"] .modal-card,
+html[data-theme="dark"] #sharepanel,html[data-theme="dark"] .install-card,
+html[data-theme="dark"] .set-main,html[data-theme="dark"] textarea{
+ scrollbar-color:rgba(255,255,255,.32) transparent}
+html[data-theme="dark"]::-webkit-scrollbar-thumb,
+html[data-theme="dark"] #moremenu::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .modal-card::-webkit-scrollbar-thumb,
+html[data-theme="dark"] #sharepanel::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .install-card::-webkit-scrollbar-thumb,
+html[data-theme="dark"] .set-main::-webkit-scrollbar-thumb,
+html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
+ background:rgba(255,255,255,.32);background-clip:padding-box}
+/* horizontal scrollers: keep hidden scrollbars, contain overscroll
+   so sideways swipes don't trigger page navigation / pull-refresh */
+#cats,.filters,.set-nav,#lbbar,.pkg .thumbs{
+ overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="login" style="display:none"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
@@ -651,9 +718,14 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
 <select id="sort" aria-label="排序" onchange="render()">
 <option value="new">时间 新→旧</option><option value="old">时间 旧→新</option>
-<option value="big">大小 大→小</option><option value="small">大小 小→大</option></select>
+<option value="big">大小 大→小</option><option value="small">大小 小→大</option>
+<option value="rating">评分 高→低</option></select>
 <select id="model" aria-label="模型" onchange="render()"><option value="">全部模型</option></select>
 <select id="lora" aria-label="LoRA" onchange="render()"><option value="">全部 LoRA</option></select>
+<select id="orient" aria-label="方向" onchange="render()"><option value="">全部方向</option><option value="landscape">横图</option><option value="portrait">竖图</option><option value="square">方图</option></select>
+<select id="resmin" aria-label="分辨率" onchange="render()"><option value="">全部尺寸</option><option value="1024">长边 ≥1024</option><option value="2048">长边 ≥2048</option><option value="3840">长边 ≥3840</option></select>
+<select id="daterange" aria-label="时间范围" onchange="render()"><option value="">全部时间</option><option value="today">今天</option><option value="week">本周</option><option value="month">本月</option><option value="30d">近 30 天</option></select>
+<select id="minrating" aria-label="评分筛选" onchange="render()"><option value="">全部评分</option><option value="1">★ ≥1</option><option value="3">★ ≥3</option><option value="4">★ ≥4</option><option value="5">★ 5 星</option><option value="unrated">未评分</option></select>
 <button id="favonly" class="chip" onclick="favOnly=!favOnly;this.classList.toggle('on',favOnly);render()">★ 收藏</button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()">分组视图</button>
 </div></div>
@@ -662,6 +734,7 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <div id="batchbar"><span id="selcount"></span>
 <button class="primary" id="batchpkg" onclick="makePackage([...selected],this)">生成抖音发布包</button>
 <button id="batchquark" onclick="syncQuarkSelected(this)">同步到夸克</button>
+<button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比">对比两张</button>
 <button onclick="batchZip()">打包下载</button>
 <button onclick="selectAll()">全选当前</button>
 <span class="sep"></span>
@@ -795,8 +868,10 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <kbd>←</kbd><span>灯箱：上一张</span>
 <kbd>→</kbd><span>灯箱：下一张</span>
 <kbd>F</kbd><span>灯箱：收藏 / 取消收藏</span>
+<kbd>0–5</kbd><span>灯箱：评分（0 清除）</span>
+<kbd>←</kbd><span>对比：移动分割线（→ 反向）</span>
 <kbd>空格</kbd><span>灯箱：幻灯片播放 / 暂停</span>
-<kbd>Esc</kbd><span>关闭灯箱 / 分享面板 / 弹窗</span>
+<kbd>Esc</kbd><span>关闭灯箱 / 对比 / 分享面板 / 弹窗</span>
 </div>
 <div class="modal-actions"><button class="primary" onclick="closeShortcuts()">知道了</button></div>
 </div></div>
@@ -814,6 +889,8 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <button onclick="fullscreen()">全屏</button></span>
 <span class="sep"></span>
 <span class="grp"><button id="lbfav" onclick="toggleFav(shown[cur])">☆ 收藏</button>
+<span id="lbrating" role="group" aria-label="星级评分"></span>
+<button onclick="compareWithNext()" title="与列表中的下一张左右对比">与下一张对比</button>
 <button id="lbpkg" class="primary" onclick="makePackage([shown[cur].id],this)">抖音发布包</button>
 <button onclick="openShare()">分享</button>
 <button onclick="copyPrompt()">复制提示词</button>
@@ -824,6 +901,17 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <span class="grp"><button class="danger" onclick="del()">删除</button>
 <button onclick="closeLb()">关闭 ✕</button></span>
 </div></div>
+<div id="compare" role="dialog" aria-modal="true" aria-label="双图对比">
+<div id="cmpstage">
+<img id="cmpimgB" alt="" draggable="false">
+<div id="cmptop"><img id="cmpimgA" alt="" draggable="false"></div>
+<div class="cmplabel" id="cmplabelA"></div><div class="cmplabel" id="cmplabelB"></div>
+<div id="cmpdivider"><span>↔</span></div>
+</div>
+<div id="cmpbar"><span id="cmpinfo">拖动分隔线对比</span>
+<button onclick="swapCompare()">交换 A / B</button>
+<button onclick="closeCompare()">关闭 ✕</button></div>
+</div>
 <div id="sharewrap" onclick="if(event.target===this)closeShare()">
 <div id="sharepanel" role="dialog" aria-modal="true" aria-labelledby="sharetitle">
 <div class="share-head"><div><h3 id="sharetitle">分享这张图</h3>
@@ -1091,6 +1179,100 @@ function buildFilters(){
  $('date').innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option ${d===curDate?'selected':''}>${esc(d)}</option>`).join('')}
 /* current filter predicate, shared by render() and live-refresh so new
    images are only inserted when they match what the user is looking at */
+
+/* ---- batch B: rating / advanced filters / A-B compare ---- */
+const ratingOf=i=>{const r=parseInt(i&&i.rating,10);
+ return Number.isFinite(r)?Math.min(5,Math.max(0,r)):0};
+const starsText=n=>'★'.repeat(n)+'☆'.repeat(5-n);
+function orientationOf(i){if(!(i.width>0&&i.height>0))return'';
+ const r=i.width/i.height;return r>1.05?'landscape':(r<0.95?'portrait':'square')}
+function dateRangeStart(kind,now){const d=new Date(now||Date.now());
+ d.setHours(0,0,0,0);
+ if(kind==='today')return d.getTime()/1000;
+ if(kind==='week'){const dow=(d.getDay()+6)%7;d.setDate(d.getDate()-dow);
+  return d.getTime()/1000}
+ if(kind==='month'){d.setDate(1);return d.getTime()/1000}
+ if(kind==='30d')return (Date.now()-30*864e5)/1000;
+ return 0}
+function itemTime(i){if(i.uploaded_at)return i.uploaded_at;
+ const t=Date.parse(i.date||'');return Number.isFinite(t)?t/1000:0}
+/* pure predicate for the advanced selects; f={orient,resmin,daterange,
+   minrating} raw select values. Unknown dims fail orient/res filters. */
+function matchesAdvanced(i,f){
+ if(f.orient&&orientationOf(i)!==f.orient)return false;
+ if(f.resmin&&Math.max(i.width||0,i.height||0)<+f.resmin)return false;
+ if(f.daterange&&itemTime(i)<dateRangeStart(f.daterange))return false;
+ if(f.minrating==='unrated'){if(ratingOf(i)!==0)return false}
+ else if(f.minrating&&ratingOf(i)<+f.minrating)return false;
+ return true}
+function advancedFilterValues(){return{orient:$('orient').value,
+ resmin:$('resmin').value,daterange:$('daterange').value,
+ minrating:$('minrating').value}}
+function activeFilterLabels(){const f=advancedFilterValues(),out=[];
+ if(promptFilter)out.push('提示词筛选：'+promptFilter);
+ if(f.orient)out.push({landscape:'横图',portrait:'竖图',square:'方图'}[f.orient]);
+ if(f.resmin)out.push('长边 ≥'+f.resmin);
+ if(f.daterange)out.push({today:'今天',week:'本周',month:'本月','30d':'近 30 天'}[f.daterange]);
+ if(f.minrating)out.push(f.minrating==='unrated'?'未评分':'评分 ★≥'+f.minrating);
+ return out}
+function clearAdvancedFilters(){promptFilter='';
+ ['orient','resmin','daterange','minrating'].forEach(id=>$(id).value='');
+ render()}
+/* rating: click same star again to clear; keys 0-5 set exactly */
+function syncLbRating(){const i=shown[cur],box=$('lbrating');if(!box)return;
+ const r=i?ratingOf(i):0;
+ box.innerHTML=[1,2,3,4,5].map(n=>
+  `<button type="button" class="lbstar ${n<=r?'on':''}" aria-label="评 ${n} 星" aria-pressed="${n<=r}" title="评 ${n} 星（再点一次清除）" onclick="setRating(${n})">${n<=r?'★':'☆'}</button>`).join('')}
+async function setRating(n,exact){const i=shown[cur];if(!i)return;
+ const prev=ratingOf(i),next=(!exact&&prev===n)?0:n;
+ if(next===prev)return;
+ i.rating=next;syncLbRating();
+ try{const r=await api('api/images/'+i.id,{method:'PATCH',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({rating:next})});
+  if(!r.ok)throw 0;
+  toast(next?'已评 '+starsText(next):'已清除评分');
+  if($('minrating').value||$('sort').value==='rating'){render();
+   const x=shown.findIndex(v=>v.id===i.id);if(x>=0)cur=x}}
+ catch(e){i.rating=prev;syncLbRating();toast('评分保存失败，已还原')}}
+/* A/B compare: A clipped to the left of the divider, B underneath;
+   both object-fit:contain so they stay centre-aligned */
+let cmpA=null,cmpB=null,cmpSplit=50;
+const cmpLabel=(tag,i)=>tag+' · '+(i.original_name||i.id)+
+ (i.width&&i.height?' · '+i.width+'×'+i.height:'')+
+ (i.size?' · '+(i.size/1048576).toFixed(2)+' MB':'');
+function setCmpSplit(p){cmpSplit=Math.min(98,Math.max(2,p));
+ $('cmpstage').style.setProperty('--split',cmpSplit+'%')}
+function syncCompare(){if(!cmpA||!cmpB)return;
+ const set=(id,i)=>{const img=$(id);img.onerror=()=>{img.onerror=null;
+  img.src='thumb/'+i.id};img.src='preview/'+i.id};
+ set('cmpimgA',cmpA);set('cmpimgB',cmpB);
+ $('cmplabelA').textContent=cmpLabel('A',cmpA);
+ $('cmplabelB').textContent=cmpLabel('B',cmpB);setCmpSplit(cmpSplit)}
+function openCompare(a,b){if(!a||!b||a.id===b.id){
+  toast('需要两张不同的图片才能对比');return}
+ stopPlay();cmpA=a;cmpB=b;cmpSplit=50;syncCompare();
+ $('compare').classList.add('show')}
+function compareSelected(){const ids=[...selected];
+ if(ids.length!==2){toast('恰好选中 2 张图再点对比');return}
+ openCompare(items.find(i=>i.id===ids[0]),items.find(i=>i.id===ids[1]))}
+function compareWithNext(){if(shown.length<2){
+  toast('当前列表只有一张图，没法对比');return}
+ openCompare(shown[cur],shown[(cur+1)%shown.length])}
+function swapCompare(){[cmpA,cmpB]=[cmpB,cmpA];syncCompare()}
+function closeCompare(){$('compare').classList.remove('show');cmpA=cmpB=null}
+(function(){let dragging=false;
+ const stage=()=>$('cmpstage');
+ const move=e=>{const r=stage().getBoundingClientRect();
+  if(r.width)setCmpSplit((e.clientX-r.left)/r.width*100)};
+ document.addEventListener('pointerdown',e=>{
+  if(e.target.closest&&e.target.closest('#cmpstage')){
+   dragging=true;move(e);
+   try{stage().setPointerCapture(e.pointerId)}catch(err){}}});
+ document.addEventListener('pointermove',e=>{if(dragging)move(e)});
+ ['pointerup','pointercancel'].forEach(t=>
+  document.addEventListener(t,()=>dragging=false))})();
+
 function matchesFilter(i){
  const q=$('q').value.toLowerCase(),d=$('date').value;
  const model=$('model').value,lora=$('lora').value;
@@ -1098,6 +1280,7 @@ function matchesFilter(i){
   &&(!promptFilter||(i.prompt||'').trim()===promptFilter)
   &&(!model||genOf(i).model===model)
   &&(!lora||(genOf(i).loras||[]).includes(lora))
+  &&matchesAdvanced(i,advancedFilterValues())
   &&(!q||(i.prompt+' '+i.original_name+' '+(i.tags||[]).join(' ')+' '+genOf(i).model
     +' '+(genOf(i).loras||[]).join(' ')+' '+(genOf(i).seed??'')).toLowerCase().includes(q))}
 
@@ -1209,7 +1392,7 @@ function cardHtml(i,x,w,h){return `<div class="card ${selected.has(i.id)?'sel':'
  <img loading="lazy" src="thumb/${i.id}" alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?'✓':''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${i.favorite?'★':'☆'}</button>
- <div class="meta"><div class="meta-top"><b>${esc(i.category)}</b><span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ <div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${'★'.repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -1252,9 +1435,10 @@ let lastGroups=[];
    switches and live-refresh re-renders. ---- */
 const RENDER_PAGE=120;
 let renderLimit=RENDER_PAGE,lastFilterSig=null;
-function filterSig(){return [$('q').value,$('date').value,$('sort').value,
+function filterSig(){const f=advancedFilterValues();
+ return [$('q').value,$('date').value,$('sort').value,
  $('model').value,$('lora').value,cat,favOnly,promptFilter,groupView,
- activeGroup].join('\u0001')}
+ activeGroup,f.orient,f.resmin,f.daterange,f.minrating].join('\u0001')}
 function syncLoadMore(rendered,total){
  const el=$('loadmore');if(!el)return;
  const more=rendered<total;
@@ -1285,10 +1469,13 @@ function render(){$('grid').removeAttribute('aria-busy');lastGridW=$('grid').cli
  if(s==='old')list.sort((a,b)=>a.uploaded_at-b.uploaded_at);
  if(s==='big')list.sort((a,b)=>b.size-a.size);
  if(s==='small')list.sort((a,b)=>a.size-b.size);
+ if(s==='rating')list.sort((a,b)=>ratingOf(b)-ratingOf(a)
+  ||b.uploaded_at-a.uploaded_at);
  const af=$('activefilter');
- if(promptFilter){af.className='show';
-  af.innerHTML='<span class="txt">提示词筛选：'+esc(promptFilter)+'</span>'+
-   '<button onclick="promptFilter=\'\';render()">清除筛选</button>'}
+ const afLabels=activeFilterLabels();
+ if(afLabels.length){af.className='show';
+  af.innerHTML='<span class="txt">'+esc(afLabels.join(' · '))+'</span>'+
+   '<button onclick="clearAdvancedFilters()">清除筛选</button>'}
  else{af.className='';af.innerHTML=''}
  if(groupView&&activeGroup===null){
   const {groups,singles}=groupImages(list);lastGroups=groups;
@@ -1359,7 +1546,8 @@ function toggleSelect(){if(selecting){const was=[...selected];
   selected.clear();was.forEach(syncCardSel);setSelecting(false)}
  else setSelecting(true)}
 function selectAll(){shown.forEach(i=>{selected.add(i.id);syncCardSel(i.id)});updateSelCount()}
-function updateSelCount(){$('selcount').textContent='已选 '+selected.size+' 张'}
+function updateSelCount(){$('selcount').textContent='已选 '+selected.size+' 张';
+ const bc=$('batchcompare');if(bc)bc.disabled=selected.size!==2}
 async function toggleFav(i){if(!i)return;i.favorite=!i.favorite;
  if(favOnly&&!i.favorite)render();
  else{const c=document.querySelector(`.card[data-id="${i.id}"] .star`);
@@ -1475,7 +1663,7 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  [1,-1].forEach(s=>{const n=shown[(x+s+shown.length)%shown.length];
   if(n&&n.id!==i.id){const p=new Image();p.src='preview/'+n.id}});
  $('lbcount').textContent=(x+1)+' / '+shown.length;
- syncLbFav();
+ syncLbFav();syncLbRating();
  const g=genOf(i);
  const genHtml=(g.model||g.seed!=null||(g.loras||[]).length)?
   `模型：${esc(shortName(g.model)||'未知')}<br>`+
@@ -1484,6 +1672,7 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
   `Sampler：${esc(g.sampler||'未知')}${g.scheduler?' / '+esc(g.scheduler):''}<br>`:'';
  $('lbinfo').innerHTML=`<b>${esc(i.original_name)}</b><br>分类：${esc(i.category)}　时间：${esc(i.uploaded_at?fmtDateTime(i.uploaded_at,true):i.date)}<br>`+
   `尺寸：${i.width&&i.height?i.width+'×'+i.height:'未知'}　大小：${(i.size/1048576).toFixed(2)} MB<br>`+
+  `评分：${ratingOf(i)?starsText(ratingOf(i))+' ('+ratingOf(i)+' 星)':'未评分'}<br>`+
   `标签：${esc((i.tags||[]).join(', ')||'无')}<br>`+genHtml+
   `<div class="prompt">${esc(i.prompt||'（无提示词）')}</div>`+
   `<button onclick="copyPrompt()">复制提示词</button>`;
@@ -2236,11 +2425,16 @@ $('file').onchange=e=>upload(e.target.files);
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
-document.onkeydown=e=>{if($('sharewrap').classList.contains('show')){
+document.onkeydown=e=>{if($('compare').classList.contains('show')){
+ if(e.key==='Escape')closeCompare();
+ if(e.key==='ArrowLeft')setCmpSplit(cmpSplit-2);
+ if(e.key==='ArrowRight')setCmpSplit(cmpSplit+2);return}
+if($('sharewrap').classList.contains('show')){
  if(e.key==='Escape')closeShare();return}
 if($('lb').style.display==='block'){
  if(e.key==='ArrowLeft')nav(-1);if(e.key==='ArrowRight')nav(1);
  if(e.key==='Escape')closeLb();if(e.key==='f'||e.key==='F')toggleFav(shown[cur]);
+ if(/^[0-5]$/.test(e.key))setRating(+e.key,true);
  if(e.key===' '){e.preventDefault();togglePlay()}return}
 /* global keys, only when not typing in a field */
 const t=e.target;

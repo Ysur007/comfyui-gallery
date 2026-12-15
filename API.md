@@ -93,6 +93,7 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
   "model": "krea2_turbo_int8", "loras": ["style-lora"],
   "seed": 123456, "steps": 8, "cfg": 1.0, "sampler": "euler",
   "favorite": false,
+  "rating": 0,
   "date": "2026-12-14",
   "created_at": 1765720000,
   "urls": {
@@ -127,8 +128,9 @@ curl https://gallery.example.com/api/v1/health
 | `q` | 关键词，匹配提示词/文件名/标签/模型名 |
 | `category` | 分类名，如 `动漫` |
 | `favorite` | `1` 只看收藏 |
+| `min_rating` | 只看评分 ≥ 该值（0-5）；`sort=rating_desc` 按评分排序 |
 | `date_from` / `date_to` | 日期范围 `YYYY-MM-DD`（含两端） |
-| `sort` | `newest`（默认）/ `oldest` / `size_desc` / `size_asc` |
+| `sort` | `newest`（默认）/ `oldest` / `size_desc` / `size_asc` / `rating_desc` |
 
 ```bash
 curl -H "Authorization: Bearer $KEY" \
@@ -172,7 +174,7 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串）、`category`、`favorite`（布尔）。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串）、`category`、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分，其它值返回 400）。
 
 ```bash
 curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
