@@ -72,10 +72,10 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | GET | `/images/{id}` | 只读 | 图片详情 |
 | GET | `/images/{id}/file?variant=thumb\|preview\|original[&metadata=strip]` | 只读 | 下载图片（`metadata=strip` 为去元数据原图） |
 | POST | `/images` | 读写 | 上传图片（multipart） |
-| PATCH | `/images/{id}` | 读写 | 改标签/分类/收藏 |
+| PATCH | `/images/{id}` | 读写 | 改标签/分类/收藏/评分/收藏分组 |
 | DELETE | `/images/{id}` | 读写 | 移入回收站（30 天可恢复） |
 | POST | `/images/batch-delete` | 读写 | 批量移入回收站 |
-| POST | `/images/batch-patch` | 读写 | 批量改标签/分类/收藏/评分 |
+| POST | `/images/batch-patch` | 读写 | 批量改标签/分类/收藏/评分/收藏分组 |
 | POST | `/images/batch-zip` | 读写 | 批量下载 ZIP（可去元数据） |
 | GET | `/trash` | 只读 | 回收站列表（含删除时间/剩余天数） |
 | POST | `/trash/{id}/restore` | 读写 | 从回收站恢复 |
@@ -100,6 +100,12 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | POST | `/shares` | 读写 | 创建分享链接（图片或发布包） |
 | DELETE | `/shares/{id}` | 读写 | 撤销分享链接 |
 | GET | `/images/changes?since=<ts>[&total=<n>]` | 只读 | 增量拉取新图（轮询用） |
+| GET | `/favorite-groups` | 只读 | 收藏分组列表（含每组数量/未分组数） |
+| POST | `/favorite-groups` | 读写 | 新建收藏分组 |
+| PATCH | `/favorite-groups/{id}` | 读写 | 重命名收藏分组 / 调整顺序 |
+| DELETE | `/favorite-groups/{id}` | 读写 | 删除分组（图片保留且仍收藏） |
+| POST | `/favorite-groups/{id}/images` | 读写 | 批量把图片加入分组（自动收藏） |
+| DELETE | `/favorite-groups/{id}/images` | 读写 | 批量把图片移出分组（仍收藏） |
 | GET | `/groups` | 只读 | 相似图分组（与网页端同一规则）+ 单图 id |
 | GET | `/storage` | 只读 | 存储明细（各部分字节/配额/占比/最近备份） |
 | GET | `/sources/status` | 只读 | ComfyUI 来源实例与拉图状态（无 token） |
@@ -123,6 +129,7 @@ Key 泄露或不用了，在设置页吊销即刻失效。
   "model": "krea2_turbo_int8", "loras": ["style-lora"],
   "seed": 123456, "steps": 8, "cfg": 1.0, "sampler": "euler",
   "favorite": false,
+  "group_ids": [],
   "rating": 0,
   "date": "2026-12-14",
   "created_at": 1765720000,
@@ -135,6 +142,7 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 }
 ```
 
+`group_ids` 是图片所属的收藏分组 id 列表（一张图可属于多个分组，见下「收藏分组」）。
 `urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
 `original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
 `original_clean` 为去掉元数据的原图（见下）；
@@ -160,6 +168,7 @@ curl https://gallery.example.com/api/v1/health
 | `q` | 关键词，匹配提示词/文件名/标签/模型名 |
 | `category` | 分类名，如 `动漫` |
 | `favorite` | `1` 只看收藏 |
+| `group_id` | 收藏分组 id，只看该组图片；`none` = 已收藏但未分组；未知 id 返回 404 |
 | `min_rating` | 只看评分 ≥ 该值（0-5）；`sort=rating_desc` 按评分排序 |
 | `rating` | 只看评分恰好等于该值（0-5） |
 | `unrated` | `1` 只看未评分（评分 0）；与 `rating`/`min_rating` > 0 同时传返回 400 |
@@ -232,7 +241,9 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）。类型或取值不对返回 400。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）。类型或取值不对返回 400。
+
+**收藏分组规则（服务端强制）**：`group_ids` 非空时图片自动收藏（同一请求里即使带 `favorite: false` 也以分组为准）；`favorite: false` 会把图片移出**全部**分组（`group_ids` 清空）。
 
 ```bash
 curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
@@ -258,7 +269,7 @@ JSON 体 `{"ids": ["id1", "id2"]}`，批量移入回收站。单次至多 1000 �
 
 ### POST /images/batch-patch（读写）
 
-JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4}`，
+JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4, "group_ids": [...]}`，
 把同一组字段批量应用到多张图。字段校验与 `PATCH /images/{id}` 完全一致；
 至少要带一个可改字段，否则 400。`category` 变更会像单图 PATCH 一样移动
 原图文件。不存在/已在回收站的 id 列入 `missing`，其余照常处理：
@@ -476,6 +487,47 @@ id 不存在返回 404。
 ```
 
 轮询姿势：记住上次的 `latest` 作为下次 `since`，间隔别太密（限流 120/分钟/Key）。
+
+### 收藏分组 /favorite-groups
+
+收藏可以再分组成「收藏夹」：一张图可同时属于多个分组。**规则**：
+加入分组会自动收藏；取消收藏（`favorite: false`）会移出全部分组。
+分组定义存在服务器私有文件 `favorite_groups.json`，成员关系是图片
+对象上的 `group_ids`。
+
+- `GET /favorite-groups`（只读）：`{"groups": [{"id", "name",
+  "created_at", "order", "count"}], "total_favorites": n,
+  "ungrouped": n}`（`ungrouped` = 已收藏但不在任何分组的数量）。
+- `POST /favorite-groups`（读写）：`{"name": "精选"}`，名称去空格后
+  1–40 字；空/超长返回 400，重名（不区分大小写）返回 409。成功 201
+  返回 `{"group": {...}}`。
+- `PATCH /favorite-groups/{id}`（读写）：`{"name": "新名"}` 重命名
+  （校验同上），也可带 `{"order": 整数}` 调整排序。未知 id 返回 404。
+- `DELETE /favorite-groups/{id}`（读写）：只删分组，组内图片保留且
+  **仍收藏**。返回 `{"ok": true, "deleted": true, "removed_from": n}`。
+- `POST /favorite-groups/{id}/images`（读写）：
+  `{"image_ids": [...]}` 批量加入（未收藏的自动收藏），单次至多
+  1000 个；不存在/已在回收站的 id 列入 `missing`，其余照常处理。
+  返回 `{"ok": true, "group": {...含 count}, "updated": n,
+  "ids": [...], "missing": [...]}`。
+- `DELETE /favorite-groups/{id}/images`（读写）：同上批量移出，
+  图片仍收藏。
+- 按组筛选：`GET /images?group_id=<id>`；`group_id=none` 只看
+  已收藏但未分组的图；未知分组 id 返回 404。
+- 单图/批量改分组：`PATCH /images/{id}` 或
+  `POST /images/batch-patch` 带 `group_ids`（见上规则）。
+
+```bash
+# 新建分组并把两张图加进去（自动收藏）
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"name": "精选"}' https://gallery.example.com/api/v1/favorite-groups
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"image_ids": ["a358f784a1772d10"]}' \
+  https://gallery.example.com/api/v1/favorite-groups/<group_id>/images
+# 只看未分组的收藏
+curl -H "Authorization: Bearer $KEY" \
+  "https://gallery.example.com/api/v1/images?group_id=none"
+```
 
 ### GET /groups
 

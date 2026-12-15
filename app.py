@@ -39,6 +39,7 @@ QUARK_CONFIG = os.path.join(BASE, "quark_config.json")
 QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
 PREFERENCES_FILE = os.path.join(BASE, "preferences.json")
+FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
 os.makedirs(DATA, exist_ok=True)
@@ -408,6 +409,185 @@ def save_prompt_favs(favs):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(favs, f, ensure_ascii=False)
     os.replace(tmp, PROMPT_FAVS)
+
+# ---- favorite groups / collections (favorite_groups.json, private
+# mode 600: [{id, name, created_at, order}]; membership lives on the
+# item as group_ids: [] in index.json, old items without the field
+# count as []). Rule, enforced server-side everywhere: joining a
+# group auto-favorites the image; unfavoriting removes it from ALL
+# groups. An image may belong to several groups. ----
+FAV_GROUPS_LOCK = threading.Lock()
+FAV_GROUP_NAME_MAX = 40
+
+def group_ids_of(item):
+    raw = item.get("group_ids")
+    if not isinstance(raw, list):
+        return []
+    return [g for g in raw if isinstance(g, str)]
+
+def load_favorite_groups():
+    data = load_json(FAVORITE_GROUPS_FILE, [])
+    if not isinstance(data, list):
+        return []
+    groups = []
+    for idx, g in enumerate(data):
+        if not isinstance(g, dict):
+            continue
+        gid, name = g.get("id"), g.get("name")
+        if not (isinstance(gid, str) and gid
+                and isinstance(name, str) and name.strip()):
+            continue
+        order = g.get("order")
+        if isinstance(order, bool) or not isinstance(order, int):
+            order = idx
+        created = g.get("created_at")
+        groups.append({"id": gid, "name": name.strip(),
+                       "created_at": created
+                       if isinstance(created, int) else 0,
+                       "order": order})
+    groups.sort(key=lambda g: (g["order"], g["created_at"], g["id"]))
+    return groups
+
+def save_favorite_groups(groups):
+    save_private_json(FAVORITE_GROUPS_FILE, groups)
+
+def fav_group_public(group, items=None):
+    out = {"id": group["id"], "name": group["name"],
+           "created_at": group["created_at"], "order": group["order"]}
+    if items is not None:
+        out["count"] = sum(
+            1 for i in items if not i.get("deleted_at")
+            and group["id"] in group_ids_of(i))
+    return out
+
+def fav_groups_payload():
+    """Group list with counts + favorite totals (both surfaces)."""
+    groups = load_favorite_groups()
+    items = [i for i in load_json(INDEX, []) if not i.get("deleted_at")]
+    known = {g["id"] for g in groups}
+    favs = [i for i in items if i.get("favorite")]
+    ungrouped = sum(1 for i in favs
+                    if not [g for g in group_ids_of(i) if g in known])
+    return {"groups": [fav_group_public(g, items) for g in groups],
+            "total_favorites": len(favs), "ungrouped": ungrouped}
+
+def validate_group_name(name, groups, exclude_id=None):
+    """Returns (clean_name, error_code); error_code is None,
+    'empty', 'too_long' or 'duplicate' (case-insensitive)."""
+    if not isinstance(name, str) or not name.strip():
+        return None, "empty"
+    clean = name.strip()
+    if len(clean) > FAV_GROUP_NAME_MAX:
+        return None, "too_long"
+    folded = clean.casefold()
+    for g in groups:
+        if g["id"] != exclude_id and g["name"].casefold() == folded:
+            return None, "duplicate"
+    return clean, None
+
+def create_favorite_group(name):
+    """Returns (group, error_code)."""
+    with FAV_GROUPS_LOCK:
+        groups = load_favorite_groups()
+        clean, err = validate_group_name(name, groups)
+        if err:
+            return None, err
+        group = {"id": secrets.token_hex(8), "name": clean,
+                 "created_at": int(time.time()),
+                 "order": max([g["order"] for g in groups],
+                              default=-1) + 1}
+        while any(g["id"] == group["id"] for g in groups):
+            group["id"] = secrets.token_hex(8)
+        groups.append(group)
+        save_favorite_groups(groups)
+        return group, None
+
+def rename_favorite_group(gid, name=None, order=None):
+    """Returns (group, error_code); group None + error None = 404."""
+    with FAV_GROUPS_LOCK:
+        groups = load_favorite_groups()
+        group = next((g for g in groups if g["id"] == gid), None)
+        if not group:
+            return None, None
+        if name is not None:
+            clean, err = validate_group_name(name, groups,
+                                             exclude_id=gid)
+            if err:
+                return None, err
+            group["name"] = clean
+        if order is not None:
+            group["order"] = order
+        save_favorite_groups(groups)
+        return group, None
+
+def delete_favorite_group(gid):
+    """Delete the group and strip its id from every item; images
+    stay favorited. Returns removed_from count, or None (404)."""
+    with INDEX_LOCK:
+        with FAV_GROUPS_LOCK:
+            groups = load_favorite_groups()
+            keep = [g for g in groups if g["id"] != gid]
+            if len(keep) == len(groups):
+                return None
+            save_favorite_groups(keep)
+        items = load_json(INDEX, [])
+        removed = 0
+        for item in items:
+            gids = group_ids_of(item)
+            if gid in gids:
+                item["group_ids"] = [g for g in gids if g != gid]
+                removed += 1
+        if removed:
+            save_index(items)
+        return removed
+
+def fav_group_batch_images(gid, image_ids, add):
+    """Batch add (auto-favorites) / remove images. Returns
+    (group, updated_ids, changed_count, missing_ids) or None (404).
+    Missing/trashed ids are reported, not an error (batch rule)."""
+    with INDEX_LOCK:
+        group = next((g for g in load_favorite_groups()
+                      if g["id"] == gid), None)
+        if not group:
+            return None
+        items = load_json(INDEX, [])
+        by_id = {i["id"]: i for i in items if not i.get("deleted_at")}
+        updated, missing, changed = [], [], 0
+        for iid in dict.fromkeys(image_ids):
+            item = by_id.get(iid)
+            if not item:
+                missing.append(iid)
+                continue
+            gids = group_ids_of(item)
+            if add:
+                if gid not in gids:
+                    gids.append(gid)
+                    changed += 1
+                if not item.get("favorite"):
+                    item["favorite"] = True
+                    changed += 1
+                item["group_ids"] = gids
+            elif gid in gids:
+                item["group_ids"] = [g for g in gids if g != gid]
+                changed += 1
+            updated.append(iid)
+        if changed:
+            save_index(items)
+        return group, updated, changed, missing, items
+
+def validate_group_ids(value):
+    """PATCH group_ids: list of existing group ids, de-duplicated.
+    Returns (clean, error_message)."""
+    if not isinstance(value, list) or \
+            not all(isinstance(g, str) for g in value):
+        return None, "group_ids must be a list of group id strings"
+    known = {g["id"] for g in load_favorite_groups()}
+    clean = list(dict.fromkeys(value))
+    unknown = [g for g in clean if g not in known]
+    if unknown:
+        return None, "unknown group id(s): %s" % ", ".join(unknown)
+    return clean, None
+
 
 
 # ---- GitHub LFS original storage (optional; unconfigured = local only) ----
@@ -3108,6 +3288,11 @@ def validate_image_patch(patch):
         if not isinstance(patch["favorite"], bool):
             return None, "favorite must be a boolean"
         clean["favorite"] = patch["favorite"]
+    if "group_ids" in patch:
+        gids, err = validate_group_ids(patch["group_ids"])
+        if err:
+            return None, err
+        clean["group_ids"] = gids
     if "rating" in patch:
         if valid_rating(patch["rating"]) is None:
             return None, "rating must be an integer 0-5"
@@ -3128,8 +3313,23 @@ def apply_image_patch(item, clean):
     saves). Category change moves the original, like the UI does."""
     if "tags" in clean:
         item["tags"] = clean["tags"]
+    if "group_ids" in clean:
+        # filter again at apply time: a group deleted between
+        # validation and here must not leave a dangling reference
+        known = {g["id"] for g in load_favorite_groups()}
+        item["group_ids"] = [g for g in clean["group_ids"]
+                             if g in known]
+        if item["group_ids"]:
+            # joining a group auto-favorites (also wins over a
+            # favorite=false in the same patch)
+            item["favorite"] = True
     if "favorite" in clean:
-        item["favorite"] = clean["favorite"]
+        if clean["favorite"]:
+            item["favorite"] = True
+        elif not ("group_ids" in clean and item.get("group_ids")):
+            # unfavoriting removes the image from ALL groups
+            item["favorite"] = False
+            item["group_ids"] = []
     if "rating" in clean:
         item["rating"] = clean["rating"]
     newcat = clean.get("category")
@@ -3196,6 +3396,7 @@ def ingest_image(orig, data, fields):
             "category": category, "tags": tags, "prompt": prompt,
             "date": date, "size": len(data), "width": w, "height": h,
             "uploaded_at": int(time.time()), "favorite": False, "rating": 0,
+            "group_ids": [],
             "sha256": digest, "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
         items = load_json(INDEX, [])
@@ -3235,6 +3436,10 @@ def openapi_spec():
                     ("q", {"type": "string"}),
                     ("category", {"type": "string"}),
                     ("favorite", {"type": "string", "enum": ["1"]}),
+                    ("group_id", {"type": "string",
+                                  "description": "favorite-group "
+                                  "id, or 'none' for favorited but "
+                                  "ungrouped; unknown id -> 404"}),
                     ("min_rating", {"type": "integer", "minimum": 0,
                                     "maximum": 5}),
                     ("rating", {"type": "integer", "minimum": 0,
@@ -3263,7 +3468,10 @@ def openapi_spec():
                         "rating_desc"], "default": "newest"})]]),
                     "post": op("Upload image (multipart)", "write")},
         "/images/{id}": {"get": op("Image detail"),
-                         "patch": op("Update tags/category/favorite/rating (0-5)", "write"),
+                         "patch": op("Update tags/category/favorite/rating (0-5)/"
+                         "group_ids (joining a group auto-"
+                         "favorites; favorite=false clears "
+                         "group_ids)", "write"),
                          "delete": op("Move image to trash", "write")},
         "/images/{id}/file": {"get": dict(
             op("Download thumb/preview/original; "
@@ -3290,7 +3498,8 @@ def openapi_spec():
             "trashed ids are reported in 'missing', not an error",
             "write")},
         "/images/batch-patch": {"post": op(
-            "Batch update {ids, tags?/category?/favorite?/rating?}; "
+            "Batch update {ids, tags?/category?/favorite?/rating?/"
+            "group_ids?}; "
             "validated like PATCH /images/{id}; missing ids "
             "reported in 'missing'", "write")},
         "/images/batch-zip": {"post": op(
@@ -3363,6 +3572,23 @@ def openapi_spec():
                  "description": "Known total, only with since=0",
                  "schema": {"type": "integer", "minimum": 0,
                             "default": 0}}])},
+        "/favorite-groups": {
+            "get": op("Favorite groups/collections with counts "
+                      "(+ total_favorites, ungrouped)"),
+            "post": op("Create favorite group {name} (trimmed, "
+                       "1-40 chars, unique case-insensitive; "
+                       "duplicate -> 409)", "write")},
+        "/favorite-groups/{id}": {
+            "patch": op("Rename favorite group {name} and/or "
+                        "reorder {order}", "write"),
+            "delete": op("Delete favorite group only: images are "
+                         "kept and stay favorited", "write")},
+        "/favorite-groups/{id}/images": {
+            "post": op("Batch add images {image_ids} (auto-"
+                       "favorites them; missing ids reported in "
+                       "'missing')", "write"),
+            "delete": op("Batch remove images {image_ids} from "
+                         "the group (stay favorited)", "write")},
         "/groups": {"get": op(
             "Similar-image groups (same rule as the web UI: exact "
             "prompt, or token Jaccard >= 0.88 with shared tag / "
@@ -3760,6 +3986,7 @@ class H(BaseHTTPRequestHandler):
             "seed": gen.get("seed"), "steps": gen.get("steps"),
             "cfg": gen.get("cfg"), "sampler": gen.get("sampler", ""),
             "favorite": bool(item.get("favorite")),
+            "group_ids": group_ids_of(item),
             "rating": rating_of(item),
             "date": item.get("date", ""),
             "created_at": item.get("uploaded_at"),
@@ -3915,6 +4142,20 @@ class H(BaseHTTPRequestHandler):
                     return self.api_error(
                         "bad_request", "favorite must be 1", 400)
                 items = [i for i in items if i.get("favorite")]
+            if q1("group_id"):
+                gid = q1("group_id")
+                if gid == "none":
+                    known = {g["id"] for g in load_favorite_groups()}
+                    items = [i for i in items if i.get("favorite")
+                             and not [g for g in group_ids_of(i)
+                                      if g in known]]
+                elif gid not in {g["id"]
+                                 for g in load_favorite_groups()}:
+                    return self.api_error(
+                        "not_found", "favorite group not found", 404)
+                else:
+                    items = [i for i in items
+                             if gid in group_ids_of(i)]
             def rating_param(name):
                 try:
                     v = int(q1(name))
@@ -4076,7 +4317,7 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error("bad_request", "invalid JSON", 400)
             extra = {"delete": (),
                      "patch": ("tags", "category", "favorite",
-                               "rating"),
+                               "rating", "group_ids"),
                      "zip": ("metadata",)}[
                          sub.rsplit("-", 1)[1]]
             ids, err = validate_batch_ids(body, extra)
@@ -4104,7 +4345,7 @@ class H(BaseHTTPRequestHandler):
                     return self.api_error(
                         "bad_request",
                         "at least one of tags/category/favorite/"
-                        "rating required", 400)
+                        "rating/group_ids required", 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.api_error("bad_request", err, 400)
@@ -4694,6 +4935,106 @@ class H(BaseHTTPRequestHandler):
                 "total": len(items), "since": since,
                 "latest": items[0]["uploaded_at"] if items else 0,
                 "items": [self.api_image(i) for i in new]})
+        # ---- favorite groups / collections ----
+        if sub == "/favorite-groups" and method == "GET":
+            return self.send_json(fav_groups_payload())
+        if sub == "/favorite-groups" and method == "POST":
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"name"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            group, err = create_favorite_group(d.get("name"))
+            if err == "duplicate":
+                return self.api_error(
+                    "conflict", "a group with this name already "
+                    "exists", 409)
+            if err:
+                return self.api_error(
+                    "bad_request", "name must be 1-%d chars"
+                    % FAV_GROUP_NAME_MAX, 400)
+            return self.send_json(
+                {"group": fav_group_public(group, [])}, 201)
+        m = re.match(r"^/favorite-groups/([0-9a-f]+)$", sub)
+        if m and method == "PATCH":
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"name", "order"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            if "name" not in d and "order" not in d:
+                return self.api_error(
+                    "bad_request", "name and/or order required", 400)
+            order = d.get("order")
+            if "order" in d and (isinstance(order, bool)
+                                 or not isinstance(order, int)):
+                return self.api_error(
+                    "bad_request", "order must be an integer", 400)
+            group, err = rename_favorite_group(
+                m.group(1), name=d.get("name") if "name" in d else None,
+                order=order if "order" in d else None)
+            if err == "duplicate":
+                return self.api_error(
+                    "conflict", "a group with this name already "
+                    "exists", 409)
+            if err:
+                return self.api_error(
+                    "bad_request", "name must be 1-%d chars"
+                    % FAV_GROUP_NAME_MAX, 400)
+            if not group:
+                return self.api_error(
+                    "not_found", "favorite group not found", 404)
+            items = load_json(INDEX, [])
+            return self.send_json(
+                {"group": fav_group_public(group, items)})
+        if m and method == "DELETE":
+            self.read_body()
+            removed = delete_favorite_group(m.group(1))
+            if removed is None:
+                return self.api_error(
+                    "not_found", "favorite group not found", 404)
+            return self.send_json({"ok": True, "deleted": True,
+                                   "removed_from": removed})
+        m = re.match(r"^/favorite-groups/([0-9a-f]+)/images$", sub)
+        if m and method in ("POST", "DELETE"):
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"image_ids"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            ids = d.get("image_ids")
+            if not isinstance(ids, list) or not ids or \
+                    not all(isinstance(i, str) and i.strip()
+                            for i in ids):
+                return self.api_error(
+                    "bad_request",
+                    "image_ids (non-empty list) required", 400)
+            if len(ids) > API_BATCH_MAX_IDS:
+                return self.api_error(
+                    "bad_request", "at most %d ids per batch call"
+                    % API_BATCH_MAX_IDS, 400)
+            result = fav_group_batch_images(
+                m.group(1), ids, add=(method == "POST"))
+            if result is None:
+                return self.api_error(
+                    "not_found", "favorite group not found", 404)
+            group, updated, changed, missing, items = result
+            return self.send_json({
+                "ok": True, "group": fav_group_public(group, items),
+                "updated": len(updated), "ids": updated,
+                "missing": missing})
         if sub == "/groups" and method == "GET":
             items = sorted(items_all(),
                            key=lambda i: i["uploaded_at"], reverse=True)
@@ -4905,6 +5246,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/prompt-favs":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json({"favorites": load_prompt_favs()})
+        if path == "/api/favorite-groups":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(fav_groups_payload())
         if path == "/api/trash":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             with INDEX_LOCK:
@@ -5267,6 +5611,44 @@ class H(BaseHTTPRequestHandler):
                 else: favs.insert(0, prompt); on = True
                 save_prompt_favs(favs)
             return self.send_json({"ok": True, "favorite": on, "favorites": favs})
+        if path == "/api/favorite-groups":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            group, err = create_favorite_group(d.get("name"))
+            if err == "duplicate":
+                return self.send_json({"error": "已有同名分组"}, 409)
+            if err == "too_long":
+                return self.send_json(
+                    {"error": "分组名最多 %d 个字符"
+                              % FAV_GROUP_NAME_MAX}, 400)
+            if err:
+                return self.send_json({"error": "分组名不能为空"}, 400)
+            return self.send_json(
+                {"ok": True, "group": fav_group_public(group, [])}, 201)
+        m = re.match(r"^/api/favorite-groups/([0-9a-f]+)/images$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            ids = d.get("image_ids")
+            if not isinstance(ids, list) or not ids or \
+                    not all(isinstance(i, str) and i.strip()
+                            for i in ids):
+                return self.send_json(
+                    {"error": "image_ids 不能为空"}, 400)
+            result = fav_group_batch_images(m.group(1), ids, add=True)
+            if result is None:
+                return self.send_json({"error": "分组不存在"}, 404)
+            group, updated, changed, missing, items = result
+            return self.send_json({
+                "ok": True, "group": fav_group_public(group, items),
+                "updated": len(updated), "ids": updated,
+                "missing": missing})
         if path == "/api/logout":
             self.read_body()
             # server-side revocation: the cookie value is useless after
@@ -5738,6 +6120,36 @@ class H(BaseHTTPRequestHandler):
         if not self.csrf_ok():
             return self.send_json({"error": "forbidden"}, 403)
         if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+        m = re.match(r"^/api/favorite-groups/([0-9a-f]+)/images$",
+                     urllib.parse.urlparse(self.path).path)
+        if m:
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            ids = d.get("image_ids")
+            if not isinstance(ids, list) or not ids or \
+                    not all(isinstance(i, str) and i.strip()
+                            for i in ids):
+                return self.send_json(
+                    {"error": "image_ids 不能为空"}, 400)
+            result = fav_group_batch_images(m.group(1), ids, add=False)
+            if result is None:
+                return self.send_json({"error": "分组不存在"}, 404)
+            group, updated, changed, missing, items = result
+            return self.send_json({
+                "ok": True, "group": fav_group_public(group, items),
+                "updated": len(updated), "ids": updated,
+                "missing": missing})
+        m = re.match(r"^/api/favorite-groups/([0-9a-f]+)$",
+                     urllib.parse.urlparse(self.path).path)
+        if m:
+            self.read_body()
+            removed = delete_favorite_group(m.group(1))
+            if removed is None:
+                return self.send_json({"error": "分组不存在"}, 404)
+            return self.send_json({"ok": True, "deleted": True,
+                                   "removed_from": removed})
         m = re.match(r"^/api/api-keys/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
         if m:
             with API_KEYS_LOCK:
@@ -5792,6 +6204,34 @@ class H(BaseHTTPRequestHandler):
         if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
         try: patch = json.loads(self.read_body() or b"{}")
         except Exception: patch = {}
+        m = re.match(r"^/api/favorite-groups/([0-9a-f]+)$",
+                     urllib.parse.urlparse(self.path).path)
+        if m:
+            if "name" not in patch and "order" not in patch:
+                return self.send_json(
+                    {"error": "需要 name 或 order"}, 400)
+            order = patch.get("order")
+            if "order" in patch and (isinstance(order, bool)
+                                     or not isinstance(order, int)):
+                return self.send_json(
+                    {"error": "order 必须是整数"}, 400)
+            group, err = rename_favorite_group(
+                m.group(1),
+                name=patch.get("name") if "name" in patch else None,
+                order=order if "order" in patch else None)
+            if err == "duplicate":
+                return self.send_json({"error": "已有同名分组"}, 409)
+            if err == "too_long":
+                return self.send_json(
+                    {"error": "分组名最多 %d 个字符"
+                              % FAV_GROUP_NAME_MAX}, 400)
+            if err:
+                return self.send_json({"error": "分组名不能为空"}, 400)
+            if not group:
+                return self.send_json({"error": "分组不存在"}, 404)
+            return self.send_json({
+                "ok": True,
+                "group": fav_group_public(group, load_json(INDEX, []))})
         m = re.match(r"^/api/sources/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
         if m:
             with INDEX_LOCK:
@@ -5862,13 +6302,24 @@ class H(BaseHTTPRequestHandler):
         if "rating" in patch and valid_rating(patch["rating"]) is None:
             return self.send_json(
                 {"error": "rating must be an integer 0-5"}, 400)
+        clean = {}
+        if "tags" in patch: clean["tags"] = patch["tags"]
+        if "favorite" in patch: clean["favorite"] = bool(patch["favorite"])
+        if "rating" in patch: clean["rating"] = patch["rating"]
+        if "group_ids" in patch:
+            gids, gerr = validate_group_ids(patch["group_ids"])
+            if gerr:
+                return self.send_json(
+                    {"error": "分组不存在或格式不对"}, 400)
+            clean["group_ids"] = gids
         with INDEX_LOCK:
             items = load_json(INDEX, [])
             for item in items:
                 if item["id"] == iid:
-                    if "tags" in patch: item["tags"] = patch["tags"]
-                    if "favorite" in patch: item["favorite"] = bool(patch["favorite"])
-                    if "rating" in patch: item["rating"] = patch["rating"]
+                    # apply_image_patch enforces the group rule:
+                    # non-empty group_ids auto-favorites,
+                    # favorite=false clears group_ids
+                    apply_image_patch(item, clean)
                     newcat = patch.get("category", "").strip() if isinstance(patch.get("category"), str) else ""
                     if newcat and newcat != item["category"]:
                         ext = os.path.splitext(item["relpath"])[1]
