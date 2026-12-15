@@ -47,6 +47,7 @@ puller.lock
 puller.log
 comfyui_custom_nodes/SaveToGallery/config.json
 api_keys.json
+preferences.json
 encryption_key.json
 refresh_state.json
 *.log
