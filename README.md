@@ -22,7 +22,11 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   comfortable/compact grid density, thumbnails + 1600px previews,
   lightbox zoom/swipe, multi-select, favorites, search, sorting,
   slideshow, batch ZIP, trash with 30-day recovery, live refresh when
-  new images arrive, PWA installable.
+  new images arrive, PWA installable. Large libraries render
+  incrementally (first 120 cards, auto-expanding on scroll) while
+  lightbox/select-all still cover the full filtered list; 更多 → 统计
+  shows category/model/LoRA/month/orientation/resolution/storage
+  breakdowns; press `/` to focus search and `?` for keyboard shortcuts.
 - **Publish packages** （抖音发布包）: pick images, generate copy
   (AI via any OpenAI-compatible endpoint, or template fallback, 3
   candidate styles), download a ZIP built in the background (progress
