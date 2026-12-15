@@ -845,6 +845,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button id="batchquark" onclick="syncQuarkSelected(this)">同步到夸克</button>
 <button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比">对比两张</button>
 <button onclick="batchZip()">打包下载</button>
+<button onclick="batchZip(true)" title="ZIP 内图片去掉提示词/EXIF 等元数据">打包下载（去元数据）</button>
 <button onclick="selectAll()">全选当前</button>
 <span class="sep"></span>
 <button class="danger" onclick="batchDelete()">删除</button>
@@ -903,8 +904,8 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button onclick="syncFilebase(this)">同步密文到 Filebase</button>
 <button onclick="clearFilebaseSecret()">清除 Secret</button></div>
 <p class="note">同步是增量的：已存在且大小一致的对象会跳过；只新增不删除任何一侧对象。免费档 5GB，超限转只读不收费。</p>
-</section><section class="set-sec" data-setsec="quark"><h3>夸克网盘备份（明文 · 手动）</h3>
-<p class="note">通过你自部署的 OpenList 把<b>明文原图</b>备份到夸克网盘：先在 OpenList 里添加夸克存储，这里填 OpenList 的地址和账号，图库不接触夸克 Cookie。<b>不会自动同步</b>——只有你多选图片（或在图片详情里）点「同步到夸克」时才会上传；每次同步都会弹出位置选择，可以浏览夸克文件夹、新建文件夹、临时换位置，也可以勾选按日期分子目录。下面填的是默认远程文件夹，勾选「设为默认位置」时才会改它。</p>
+</section><section class="set-sec" data-setsec="quark"><h3>夸克网盘备份（明文 · 手动 · 已清理元数据）</h3>
+<p class="note">通过你自部署的 OpenList 把<b>明文原图（已清理元数据：去掉提示词/工作流/EXIF，像素不变；图库里保存的原图不受影响）</b>备份到夸克网盘：先在 OpenList 里添加夸克存储，这里填 OpenList 的地址和账号，图库不接触夸克 Cookie。<b>不会自动同步</b>——只有你多选图片（或在图片详情里）点「同步到夸克」时才会上传；每次同步都会弹出位置选择，可以浏览夸克文件夹、新建文件夹、临时换位置，也可以勾选按日期分子目录。下面填的是默认远程文件夹，勾选「设为默认位置」时才会改它。</p>
 <p class="note">⚠️ 明文图会存在第三方网盘上，请确认夸克账号安全（强密码、不要分享该文件夹）；介意隐私的图片不要选。</p>
 <p id="qkstatus" class="note">加载中…</p>
 <label>OpenList 地址</label><input id="qkbase" placeholder="http://127.0.0.1:5244" autocomplete="off">
@@ -946,7 +947,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <div id="qkpick" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="qkpicktitle" onclick="if(event.target===this)closeQuarkPicker()">
 <div class="modal-card qkpick-card">
 <h2 id="qkpicktitle">同步到夸克</h2>
-<p class="qkpick-sub" id="qkpicksub">选择存放位置（明文原图，手动同步）</p>
+<p class="qkpick-sub" id="qkpicksub">选择存放位置（明文原图，已清理元数据，手动同步）</p>
 <div class="qkcrumb" id="qkcrumb" aria-label="当前位置"></div>
 <div class="qktools"><button id="qkup" onclick="qkPickUp()">↑ 返回上级</button>
 <button onclick="qkPickLoad(qkPick.path)">刷新</button></div>
@@ -1025,6 +1026,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button onclick="copyPrompt()">复制提示词</button>
 <button id="lborig" onclick="loadOrig()">查看原图</button>
 <button onclick="dl()">下载原图</button>
+<button onclick="dlClean()" title="去掉提示词/EXIF 等元数据，像素不变">下载去元数据版</button>
 <button onclick="editTags()">改标签/分类</button></span>
 <span class="sep"></span>
 <span class="grp"><button class="danger" onclick="del()">删除</button>
@@ -1725,9 +1727,9 @@ async function toggleFav(i){if(!i)return;i.favorite=!i.favorite;
 async function batchDelete(){if(!selected.size)return;if(!confirm('把选中的 '+selected.size+' 张图移入回收站？30 天内可恢复。'))return;
  await api('api/batch/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
  selected.clear();load()}
-async function batchZip(){if(!selected.size)return;
- const r=await api('api/batch/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
- const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='gallery.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+async function batchZip(clean){if(!selected.size)return;
+ const r=await api('api/batch/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected],clean:!!clean})});
+ const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=clean?'gallery-clean.zip':'gallery.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 
 /* ---- prompt library ---- */
 let plibOpen=false;
@@ -1913,6 +1915,7 @@ function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';if
   else{pendingNew+=n;showNewPill()}}}
 function nav(s){if(shown.length)openLb((cur+s+shown.length)%shown.length)}
 function dl(){const a=document.createElement('a');a.href='img/'+shown[cur].id+'?dl=1';a.download=shown[cur].original_name;a.click()}
+function dlClean(){const i=shown[cur];const a=document.createElement('a');a.href='img/'+i.id+'?dl=1&clean=1';const n=i.original_name||i.id;const d=n.lastIndexOf('.');a.download=d>0?n.slice(0,d)+'_clean'+n.slice(d):n+'_clean';a.click()}
 async function copyPrompt(){const i=shown[cur];if(!i)return;
  copyText(i.prompt||'','提示词已复制')}
 function fullscreen(){const el=$('lb');if(document.fullscreenElement)document.exitFullscreen();else if(el.requestFullscreen)el.requestFullscreen()}
@@ -2423,7 +2426,7 @@ async function openQuarkPicker(ids){
  if(!st||!st.configured){toast('尚未配置夸克备份，请先去设置里填 OpenList');goPage('settings','quark');return}
  qkPick={ids:[...ids],path:st.last_target_dir||st.remote_dir||'/',
   parent:'/',loading:false};
- $('qkpicksub').textContent='把 '+ids.length+' 张明文原图同步到夸克，选择存放位置';
+ $('qkpicksub').textContent='把 '+ids.length+' 张明文原图（已清理元数据）同步到夸克，选择存放位置';
  $('qkdate').checked=st.last_date_subfolder!==false;
  $('qksetdef').checked=false;$('qknewname').value='';
  $('qkpick').classList.add('show');

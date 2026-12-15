@@ -23,6 +23,8 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   lightbox zoom/swipe, multi-select, favorites, search, sorting,
   advanced filters (orientation / resolution / date range / rating),
   1-5 star ratings, two-image A/B compare with a draggable divider,
+  detail downloads as original or metadata-stripped copy
+  (`_clean` suffix, lossless), batch ZIP in both flavors,
   slideshow, batch ZIP, trash with 30-day recovery, live refresh when
   new images arrive, PWA installable. Large libraries render
   incrementally (first 120 cards, auto-expanding on scroll) while
@@ -128,7 +130,7 @@ $0 if you never want paid overage. Note deleting images does not
 reclaim LFS quota; the settings page tracks pending-reclaim bytes and
 a repo rebuild is the reclaim path.
 
-## Optional: Quark Drive backup via OpenList (plaintext, manual)
+## Optional: Quark Drive backup via OpenList (plaintext, metadata-stripped, manual)
 
 Settings → 夸克备份： run your own [OpenList](https://docs.oplist.org/zh/)
 (or AList), add your Quark Drive as a storage there, then enter the
@@ -136,8 +138,10 @@ OpenList address + account (or token) and the target remote folder
 (e.g. `/夸克/comfyui-gallery`) in the gallery. The gallery only talks
 to OpenList — it never sees your Quark cookie.
 
-This backup is **plaintext and manual-only**: nothing is uploaded
-automatically. Multi-select images in the gallery (or open one image's
+This backup is **plaintext, metadata-stripped and manual-only**:
+uploaded copies have ComfyUI prompt/workflow text and EXIF removed
+losslessly (pixels unchanged; the stored gallery original keeps its
+metadata), and nothing is uploaded automatically. Multi-select images in the gallery (or open one image's
 detail view) and press 「同步到夸克」; a destination picker lets you
 browse the OpenList/Quark folders, create a new folder, pick a custom
 location for this sync, and toggle the per-date subfolder (on by

@@ -1343,7 +1343,7 @@ def qk_ensure_dir(path, cfg=None):
                 raise
 
 def qk_upload_blob(remote_path, blob, cfg=None):
-    """Upload one plaintext original unless a same-size object is
+    """Upload one plaintext, metadata-stripped original unless a same-size object is
     already there. Returns 'uploaded' or 'skipped'; verifies the
     remote size after upload. Caller ensures the parent directory."""
     cfg = cfg or qk_settings()
@@ -1410,6 +1410,7 @@ def _qk_record(image_id, remote_path, size, sha):
     state = _qk_load_state()
     state["synced"][image_id] = {"remote_path": remote_path,
                                  "size": size, "sha256": sha,
+                                 "metadata_stripped": True,
                                  "at": int(time.time())}
     _qk_save_state(state)
 
@@ -1453,7 +1454,18 @@ def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
                 try:
                     if not item:
                         raise LfsError("图片不存在或已删除")
-                    data = qk_original_bytes(item)
+                    # Quark copies are plaintext but metadata-free:
+                    # strip ComfyUI prompt/workflow + EXIF losslessly
+                    # (pixels verbatim). The stored gallery original
+                    # keeps its metadata. sha/size below are of the
+                    # stripped bytes, so skip/conflict checks compare
+                    # against what actually lands on Quark; a file
+                    # synced before this change (unstripped, recorded
+                    # sha differs) is not wrongly skipped — it takes
+                    # the conflict-rename path and a clean copy is
+                    # added alongside, nothing deleted.
+                    data = strip_export_metadata(
+                        qk_original_bytes(item))
                     sha = hashlib.sha256(data).hexdigest()
                     remote = qk_remote_path(item, cfg, dest,
                                             date_subfolder)
@@ -2509,6 +2521,12 @@ def _strip_webp(data):
     body = b"WEBP" + b"".join(out)
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
+def clean_download_name(name):
+    """Filename for a metadata-stripped copy: stem + _clean + ext,
+    so original and clean downloads can coexist in one folder."""
+    stem, ext = os.path.splitext(name or "image")
+    return "%s_clean%s" % (stem or "image", ext)
+
 def strip_export_metadata(data):
     """Remove ComfyUI prompt/workflow text, EXIF and similar metadata
     from an exported copy, losslessly (container-level only)."""
@@ -2962,7 +2980,26 @@ def openapi_spec():
         "/images/{id}": {"get": op("Image detail"),
                          "patch": op("Update tags/category/favorite/rating (0-5)", "write"),
                          "delete": op("Move image to trash", "write")},
-        "/images/{id}/file": {"get": op("Download thumb/preview/original")},
+        "/images/{id}/file": {"get": dict(
+            op("Download thumb/preview/original; "
+               "variant=original&metadata=strip returns a "
+               "metadata-stripped original (lossless, pixels "
+               "unchanged, filename gets _clean suffix)"),
+            parameters=[
+                {"name": "id", "in": "path", "required": True,
+                 "schema": {"type": "string"}},
+                {"name": "variant", "in": "query",
+                 "schema": {"type": "string",
+                            "enum": ["thumb", "preview", "original"],
+                            "default": "original"}},
+                {"name": "metadata", "in": "query",
+                 "description": "Only with variant=original: "
+                                "strip removes ComfyUI prompt/"
+                                "workflow text and EXIF losslessly; "
+                                "keep (default) is byte-identical",
+                 "schema": {"type": "string",
+                            "enum": ["keep", "strip"],
+                            "default": "keep"}}])},
         "/categories": {"get": op("Category counts")},
         "/stats": {"get": op("Totals and storage")},
         "/refresh": {"post": op("Trigger notebook pull", "write")},
@@ -3152,6 +3189,19 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
 
+    def serve_bytes(self, data, ctype, download_name=None):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        if getattr(self, "_cors", False):
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if download_name:
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="%s"' % download_name)
+        self.end_headers(); self.wfile.write(data)
+
     def resolve_package(self, pkg_id):
         pkg = next((p for p in load_json(PKG_INDEX, [])
                     if p["id"] == pkg_id), None)
@@ -3328,7 +3378,10 @@ class H(BaseHTTPRequestHandler):
                 "preview": "%s/api/v1/images/%s/file?variant=preview"
                            % (base, item["id"]),
                 "original": "%s/api/v1/images/%s/file?variant=original"
-                            % (base, item["id"])}}
+                            % (base, item["id"]),
+                "original_clean":
+                    "%s/api/v1/images/%s/file?variant=original"
+                    "&metadata=strip" % (base, item["id"])}}
 
     def api_package(self, pkg):
         items_by_id = {i["id"]: i for i in load_json(INDEX, [])
@@ -3564,6 +3617,16 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error(
                     "bad_request",
                     "variant must be thumb|preview|original", 400)
+            metadata = q1("metadata", "keep")
+            if metadata not in ("keep", "strip"):
+                return self.api_error(
+                    "bad_request",
+                    "metadata must be keep|strip", 400)
+            if metadata == "strip" and variant != "original":
+                return self.api_error(
+                    "bad_request",
+                    "metadata=strip only applies to "
+                    "variant=original", 400)
             fp = item_path(item)
             if variant == "thumb":
                 if not os.path.isfile(fp):
@@ -3591,9 +3654,17 @@ class H(BaseHTTPRequestHandler):
                                       "original fetch failed: %s" % e, 422)
             if not fp or not os.path.isfile(fp):
                 return self.api_error("gone", "original unavailable", 404)
+            ctype = CTYPE.get(os.path.splitext(fp)[1].lower(),
+                              "application/octet-stream")
+            if metadata == "strip":
+                with open(fp, "rb") as f:
+                    data = strip_export_metadata(f.read())
+                return self.serve_bytes(
+                    data, ctype,
+                    download_name=clean_download_name(
+                        item.get("original_name") or item["id"]))
             return self.serve_file(
-                fp, CTYPE.get(os.path.splitext(fp)[1].lower(),
-                              "application/octet-stream"),
+                fp, ctype,
                 download_name=item.get("original_name"),
                 cache_control="no-store")
         if sub == "/categories" and method == "GET":
@@ -3876,8 +3947,19 @@ class H(BaseHTTPRequestHandler):
             except LfsError as e:
                 return self.send_json({"error": "原图在 GitHub LFS，拉取失败：%s" % e}, 422)
             if not fp or not os.path.isfile(fp): return self.send_json({"error": "gone"}, 404)
+            qs = urllib.parse.parse_qs(u.query)
             dl = item["original_name"] if "dl=1" in u.query else None
-            return self.serve_file(fp, CTYPE.get(os.path.splitext(fp)[1].lower(), "application/octet-stream"), dl)
+            ctype = CTYPE.get(os.path.splitext(fp)[1].lower(),
+                              "application/octet-stream")
+            if qs.get("clean", [""])[0] == "1":
+                # metadata-stripped copy; stored original untouched
+                with open(fp, "rb") as f:
+                    data = strip_export_metadata(f.read())
+                return self.serve_bytes(
+                    data, ctype,
+                    download_name=(clean_download_name(dl)
+                                   if dl else None))
+            return self.serve_file(fp, ctype, dl)
         self.send_json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -4047,8 +4129,12 @@ class H(BaseHTTPRequestHandler):
                                   extra={"Set-Cookie": clear})
         if path in ("/api/batch/delete", "/api/batch/zip"):
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            try: ids = json.loads(self.read_body() or b"{}").get("ids", [])
-            except Exception: ids = []
+            try:
+                _bd = json.loads(self.read_body() or b"{}")
+                ids = _bd.get("ids", [])
+                batch_clean = bool(_bd.get("clean"))
+            except Exception:
+                ids = []; batch_clean = False
             if path == "/api/batch/delete":
                 with INDEX_LOCK:
                     items = load_json(INDEX, [])
@@ -4065,16 +4151,26 @@ class H(BaseHTTPRequestHandler):
                     except Exception: fp = None
                     if not fp or not os.path.isfile(fp): continue
                     name = i["original_name"] or (i["id"] + os.path.splitext(fp)[1])
+                    if batch_clean:
+                        name = clean_download_name(name)
                     if name in used:
                         stem, ext = os.path.splitext(name)
                         used[name] += 1; name = f"{stem}_{used[name]}{ext}"
                     else:
                         used[name] = 1
-                    z.write(fp, name)
+                    if batch_clean:
+                        with open(fp, "rb") as _f:
+                            z.writestr(name, strip_export_metadata(
+                                _f.read()))
+                    else:
+                        z.write(fp, name)
             data = buf.getvalue()
             self.send_response(200); self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Content-Disposition", 'attachment; filename="gallery.zip"')
+            self.send_header("Content-Disposition",
+                             'attachment; filename="%s"' % (
+                                 "gallery-clean.zip" if batch_clean
+                                 else "gallery.zip"))
             self.end_headers(); self.wfile.write(data); return
         m = re.match(r"^/api/trash/([0-9a-f]+)/restore$", path)
         if m or path == "/api/trash/empty":
