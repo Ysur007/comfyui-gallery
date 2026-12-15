@@ -1,0 +1,277 @@
+# sorrel 图库 API 文档
+
+ComfyUI 图片图库的对外 REST API，版本 `v1`。
+
+- **Base URL**：`https://gallery.example.com/api/v1`
+  （旧入口 `https://gallery.example.com/api/v1` 等价可用）
+- **OpenAPI**：`GET /api/v1/openapi.json`
+- **本文档**：`GET /api/v1/docs`
+
+## 鉴权
+
+在图库 **设置 → API 接口** 里生成 API Key（只在生成时完整显示一次，服务器只存哈希）。
+每个请求带上 Key，二选一：
+
+```http
+Authorization: Bearer gk_live_xxxxxxxxxxxxxxxx
+```
+
+```http
+X-API-Key: gk_live_xxxxxxxxxxxxxxxx
+```
+
+权限两档，生成时选定：
+
+| 档位 | 说明 |
+|---|---|
+| 只读 `read` | 所有 GET 查询与下载 |
+| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏、删图、触发拉图、生成发布包 |
+
+只读 Key 调用写接口返回 `403`。Key 泄露或不用了，在设置页吊销即刻失效。
+
+免鉴权端点：`GET /health`、`GET /openapi.json`、`GET /docs`。
+
+## 限流
+
+每 Key **120 请求/分钟**（滑动窗口）。响应头带
+`X-RateLimit-Limit` / `X-RateLimit-Remaining`；超限返回 `429` 并带
+`Retry-After`（秒）。
+
+## CORS
+
+`/api/v1/*` 允许任意来源跨域（`Access-Control-Allow-Origin: *`，含
+`OPTIONS` 预检），方便浏览器端调用。注意：不要把读写 Key 写进公开网页代码，
+浏览器端请用只读 Key。
+
+## 错误格式
+
+所有错误统一为：
+
+```json
+{"error": {"code": "not_found", "message": "image not found"}}
+```
+
+| 状态码 | code | 含义 |
+|---|---|---|
+| 400 | `bad_request` | 参数错误（缺字段、格式不对） |
+| 401 | `unauthorized` | 缺 Key 或 Key 无效 |
+| 403 | `forbidden` | 只读 Key 调用写接口 |
+| 404 | `not_found` / `gone` | 资源不存在 / 文件已不可用 |
+| 422 | `upstream_error` / `ai_failed` / `build_failed` | 原图拉取、AI 文案或打包失败 |
+| 429 | `rate_limited` | 超过限流，看 `Retry-After` |
+| 500 | `internal_error` | 服务器内部错误 |
+
+## 端点一览
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/health` | 免鉴权 | 健康检查 |
+| GET | `/images` | 只读 | 图片列表（分页/搜索/筛选/排序） |
+| GET | `/images/{id}` | 只读 | 图片详情 |
+| GET | `/images/{id}/file?variant=thumb\|preview\|original` | 只读 | 下载图片 |
+| POST | `/images` | 读写 | 上传图片（multipart） |
+| PATCH | `/images/{id}` | 读写 | 改标签/分类/收藏 |
+| DELETE | `/images/{id}` | 读写 | 移入回收站（30 天可恢复） |
+| GET | `/categories` | 只读 | 分类及数量 |
+| GET | `/stats` | 只读 | 总数/收藏/分类分布/存储占用 |
+| POST | `/refresh` | 读写 | 触发从 notebook 拉新图 |
+| GET | `/refresh/status` | 只读 | 拉图状态 |
+| GET | `/packages` | 只读 | 抖音发布包列表 |
+| POST | `/packages` | 读写 | 生成发布包 |
+| GET | `/packages/{id}/download` | 只读 | 下载发布包 ZIP |
+
+## 图片对象
+
+```json
+{
+  "id": "a358f784a1772d10",
+  "filename": "T4_00003_.png",
+  "category": "动漫",
+  "tags": ["surreal6b"],
+  "width": 3840, "height": 2176, "size": 11070052,
+  "prompt": "a girl in a surreal landscape...",
+  "model": "krea2_turbo_int8", "loras": ["style-lora"],
+  "seed": 123456, "steps": 8, "cfg": 1.0, "sampler": "euler",
+  "favorite": false,
+  "date": "2026-12-14",
+  "created_at": 1765720000,
+  "urls": {
+    "thumb": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=thumb",
+    "preview": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=preview",
+    "original": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original"
+  }
+}
+```
+
+`urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
+`original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
+`preview` 为 1600px 预览图；`thumb` 为缩略图。
+
+## 端点详情
+
+### GET /health
+
+```bash
+curl https://gallery.example.com/api/v1/health
+# {"ok": true, "service": "sorrel-gallery", "version": "v1", "time": 1765720000}
+```
+
+### GET /images
+
+查询参数：
+
+| 参数 | 说明 |
+|---|---|
+| `page` | 页码，从 1 开始，默认 1 |
+| `page_size` | 每页条数，默认 50，最大 200 |
+| `q` | 关键词，匹配提示词/文件名/标签/模型名 |
+| `category` | 分类名，如 `动漫` |
+| `favorite` | `1` 只看收藏 |
+| `date_from` / `date_to` | 日期范围 `YYYY-MM-DD`（含两端） |
+| `sort` | `newest`（默认）/ `oldest` / `size_desc` / `size_asc` |
+
+```bash
+curl -H "Authorization: Bearer $KEY" \
+  "https://gallery.example.com/api/v1/images?page=1&page_size=20&category=动漫&q=surreal"
+```
+
+响应：`{"items": [图片对象...], "page": 1, "page_size": 20, "total": 76, "total_pages": 4}`
+
+### GET /images/{id}
+
+返回 `{"item": 图片对象}`。
+
+### GET /images/{id}/file
+
+`variant=thumb|preview|original`，默认 `original`（带附件文件名下载）。
+
+```bash
+curl -H "Authorization: Bearer $KEY" -o out.png \
+  "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original"
+```
+
+### POST /images（读写）
+
+`multipart/form-data`，字段：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `file` | 是 | 图片文件（png/jpg/webp/gif） |
+| `tags` | 否 | 逗号分隔标签 |
+| `category` | 否 | 分类，缺省按提示词自动分类 |
+| `prompt` | 否 | 提示词，缺省从 PNG 元数据解析 |
+
+按内容哈希去重：重复上传返回 `200` 且 `"duplicate": true`（若原图在回收站会
+自动恢复，`restored_from_trash: true`）；新图返回 `201`。
+
+```bash
+curl -H "Authorization: Bearer $KEY" \
+  -F file=@image.png -F tags=测试,api \
+  https://gallery.example.com/api/v1/images
+```
+
+### PATCH /images/{id}（读写）
+
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串）、`category`、`favorite`（布尔）。
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"favorite": true, "tags": ["精选"]}' \
+  https://gallery.example.com/api/v1/images/a358f784a1772d10
+```
+
+### DELETE /images/{id}（读写）
+
+移入回收站，30 天内可在图库回收站恢复。返回 `{"ok": true, "trashed": true, "id": "..."}`。
+
+### GET /categories
+
+`{"categories": [{"name": "动漫", "count": 60}, ...]}`
+
+### GET /stats
+
+```json
+{"total_images": 76, "favorites": 3,
+ "categories": {"动漫": 60, "人物": 16},
+ "storage": {"total_bytes": 12345678, "quota_bytes": 16106127360,
+             "percent": 0.08, "parts": {"images": 0, "thumbs": 0,
+             "previews": 0, "packages": 0, "trash": 0}}}
+```
+
+### POST /refresh（读写）/ GET /refresh/status
+
+触发拉取器立即从所有启用的 ComfyUI notebook 地址拉新图（约 10 秒内开始）。
+进行中重复触发会去重（`"deduped": true`），完成后 15 秒冷却
+（`"cooldown": true`）。新触发返回 `202`。
+
+状态字段：`status`（idle/requested/running/done/error）、`added`（新增张数）、
+`sources`（各地址结果）、`pending`、`cooldown_left`。
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" \
+  https://gallery.example.com/api/v1/refresh
+curl -H "Authorization: Bearer $KEY" \
+  https://gallery.example.com/api/v1/refresh/status
+```
+
+### GET /packages
+
+发布包列表，每项含 `id/created_at/status/image_ids/title/body/hashtags/source/download_url`。
+
+### POST /packages（读写）
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"image_ids": ["a358f784a1772d10", "b59f5e28d287a4dd"]}' \
+  https://gallery.example.com/api/v1/packages
+```
+
+默认用模板文案；加 `"ai": true` 用图库配置的 AI 生成文案（失败返回 422）。
+生成只存引用与文案，下载时才打包。
+
+### GET /packages/{id}/download
+
+下载 ZIP：`原图/`（已清除 ComfyUI 元数据）+ `水印/`（右下角签名版）+ `文案.txt`。
+
+## Python 示例
+
+```python
+import requests
+
+BASE = "https://gallery.example.com/api/v1"
+H = {"Authorization": "Bearer gk_live_你的Key"}
+
+# 列出最近 20 张动漫图
+r = requests.get(f"{BASE}/images", headers=H,
+                 params={"category": "动漫", "page_size": 20})
+for img in r.json()["items"]:
+    print(img["id"], img["filename"], img["prompt"][:40])
+
+# 上传
+with open("image.png", "rb") as f:
+    r = requests.post(f"{BASE}/images", headers=H,
+                      files={"file": f}, data={"tags": "api上传"})
+print(r.status_code, r.json()["duplicate"])
+
+# 下载原图
+img_id = r.json()["item"]["id"]
+data = requests.get(f"{BASE}/images/{img_id}/file", headers=H,
+                    params={"variant": "original"}).content
+open("out.png", "wb").write(data)
+
+# 触发拉图并等完成
+import time
+requests.post(f"{BASE}/refresh", headers=H)
+while True:
+    st = requests.get(f"{BASE}/refresh/status", headers=H).json()
+    if not st["pending"]:
+        print("新增", st["added"], "张"); break
+    time.sleep(3)
+```
+
+## 说明
+
+- 时间戳均为 Unix 秒；`date` 为入库日期 `YYYY-MM-DD`（服务器时区）。
+- 图片 `id` 为 16 位十六进制字符串，长期稳定。
+- 删除是软删除（回收站 30 天），API 不提供彻底删除。
+- 内部接口 `/api/*`（网页端/puller 使用）不在本文档范围，不要依赖。

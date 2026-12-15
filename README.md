@@ -1,0 +1,126 @@
+# ComfyUI Gallery
+
+A self-hosted, password-protected image gallery for ComfyUI output.
+Pure Python standard library (Pillow optional, for thumbnails/previews/
+watermark) — no database, no build step, one `app.py` + one HTML file.
+
+## Features
+
+- **Automatic ingestion** from ComfyUI, three ways:
+  - `puller.py` daemon polls each ComfyUI instance's `/history` and
+    downloads new output images (multiple instances, content dedupe,
+    manual "refresh" button in the UI triggers an immediate pull);
+  - **SaveToGallery** custom node (`comfyui_custom_nodes/`) for
+    no-save-to-disk workflows: pushes the image to the browser like
+    SaveImageWebsocket *and* uploads it to the gallery with prompt
+    metadata;
+  - drag-and-drop / API upload.
+- **Prompt-aware**: parses ComfyUI PNG metadata (prompt, model, LoRAs,
+  seed, sampler...), auto-categorizes, prompt library with favorites,
+  model/LoRA filtering, similar-image grouping.
+- **Browsing**: light minimalist UI, thumbnails + 1600px previews,
+  lightbox zoom/swipe, multi-select, favorites, search, sorting,
+  slideshow, batch ZIP, trash with 30-day recovery, live refresh when
+  new images arrive, PWA installable.
+- **Publish packages** （抖音发布包）: pick images, generate copy
+  (AI via any OpenAI-compatible endpoint, or template fallback, 3
+  candidate styles), download a ZIP built on demand containing the
+  original + a watermarked copy (lossless, no crop) + copy text, with
+  ComfyUI/EXIF metadata stripped from exported files.
+- **Sharing**: per-image temporary share links (1/7/30 days, revocable,
+  optional original download, no metadata leaked).
+- **REST API v1** with API keys (read/write scopes, rate limited) —
+  see [API.md](API.md), also served at `/api/v1/docs` with OpenAPI at
+  `/api/v1/openapi.json`.
+- **Optional original storage**: push originals to a private GitHub
+  repo via Git LFS (AES-256-GCM encrypted before upload, decrypted
+  server-side on download), and/or back up ciphertext to a
+  Filebase S3 bucket. Both off by default, configured in Settings.
+- **Security**: PBKDF2 password hashing, persistent 30-day sessions
+  with device management, login rate limiting/lockout, CSRF
+  same-origin checks, CSP and other security headers.
+
+## Quick start
+
+Requirements: Python 3.10+. Pillow recommended
+(`pip install Pillow`) for thumbnails, previews and watermarking;
+without it the gallery still runs with reduced image handling.
+
+```bash
+git clone https://github.com/Ysur007/comfyui-gallery.git
+cd comfyui-gallery
+python3 setup.py          # set login password, generates upload token
+python3 app.py            # listens on 127.0.0.1:8090
+```
+
+Open http://127.0.0.1:8090/ and log in. `setup.py` writes
+`config.json` (password hash) and `upload_token.txt`, both mode 600
+and gitignored — keep them private.
+
+Environment variables: `GALLERY_HOST` / `GALLERY_PORT` (listen
+address), `GALLERY_ALLOWED_HOSTS` (extra hostnames accepted as
+same-origin for CSRF checks, comma-separated; normally not needed).
+
+For public access put it behind nginx with TLS — see
+[deploy/nginx.example.conf](deploy/nginx.example.conf) — and run it
+under systemd with [deploy/gallery.service.example](deploy/gallery.service.example).
+
+## Getting images in
+
+1. **Puller (recommended for SaveImage workflows)** — in the gallery,
+   Settings → ComfyUI 地址， add each ComfyUI base URL
+   (e.g. `http://127.0.0.1:8188/` or a notebook proxy URL). Then run
+   the puller anywhere that can reach both ComfyUI and the gallery:
+
+   ```bash
+   cp upload_token.txt /path/to/puller/   # from setup.py
+   GALLERY_UPLOAD_URL=https://gallery.example.com/api/upload \
+     python3 puller.py
+   ```
+
+   It polls every 5 minutes, the UI refresh button triggers it within
+   ~10 seconds, and it also listens on each instance's WebSocket for
+   final images. Example unit:
+   [deploy/gallery-puller.service.example](deploy/gallery-puller.service.example).
+
+2. **SaveToGallery node (no-save workflows)** — copy
+   `comfyui_custom_nodes/SaveToGallery` into ComfyUI's `custom_nodes/`,
+   put your gallery URL + upload token in its `config.json`
+   (see `config.example.json`), restart ComfyUI, and use the
+   "Save to Gallery" node instead of SaveImageWebsocket.
+
+3. **Manual** — drag images into the gallery page, or
+   `POST /api/v1/images` with a write API key (see [API.md](API.md)).
+
+## Optional: GitHub LFS original storage
+
+Settings → GitHub LFS: create a **private** repo, generate a
+fine-grained PAT scoped to that repo with Contents read/write, paste
+it in. Originals are AES-256-GCM encrypted before upload; the key
+lives in `encryption_key.json` on the server — **back it up, losing
+it makes LFS originals undecryptable**. Set your GitHub LFS budget to
+$0 if you never want paid overage. Note deleting images does not
+reclaim LFS quota; the settings page tracks pending-reclaim bytes and
+a repo rebuild is the reclaim path.
+
+## Optional: AI copywriting
+
+Settings → AI 文案： any OpenAI-compatible base URL + model + key.
+Without it, publish packages use template copy.
+
+## Data layout
+
+Everything lives next to `app.py`: `data/` originals, `thumbs/`,
+`previews/`, `index.json`, plus small JSON config/state files.
+Back up the whole directory (minus caches) and you have everything.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+No binary assets are shipped: PWA icons are generated on the fly, and
+the watermark signature uses a system italic serif font if available
+(Georgia / DejaVu Serif Italic / Liberation Serif Italic / Noto Serif
+Italic), falling back to Pillow's default font. For a nicer signature,
+drop a `LiberationSerif-Italic.ttf` into `static/fonts/` or point
+`WM_FONT_PATH` at any italic serif TTF.

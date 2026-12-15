@@ -1,0 +1,19 @@
+# Example systemd unit for the gallery app.
+# Replace /opt/comfyui-gallery with your checkout path, then:
+#   sudo cp deploy/gallery.service.example /etc/systemd/system/gallery.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now gallery
+[Unit]
+Description=ComfyUI image gallery
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/comfyui-gallery
+Environment=GALLERY_HOST=127.0.0.1
+Environment=GALLERY_PORT=8090
+ExecStart=/usr/bin/python3 /opt/comfyui-gallery/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

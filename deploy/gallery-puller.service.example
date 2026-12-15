@@ -1,0 +1,23 @@
+# Example systemd unit for the puller daemon (pulls new images from
+# ComfyUI instances into the gallery). It can run on any host that can
+# reach both your ComfyUI addresses and the gallery.
+# Replace /opt/comfyui-gallery with your checkout path and set the
+# gallery upload URL (or put {"gallery_upload_url": "..."} in
+# puller_config.json next to puller.py, plus upload_token.txt from setup.py).
+[Unit]
+Description=ComfyUI gallery image puller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/comfyui-gallery
+Environment=GALLERY_UPLOAD_URL=https://gallery.example.com/api/upload
+ExecStart=/usr/bin/python3 /opt/comfyui-gallery/puller.py
+Restart=always
+RestartSec=10
+StandardOutput=append:/opt/comfyui-gallery/puller.log
+StandardError=append:/opt/comfyui-gallery/puller.log
+
+[Install]
+WantedBy=multi-user.target

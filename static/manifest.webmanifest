@@ -1,0 +1,31 @@
+{
+  "background_color": "#f5f5f7",
+  "description": "ComfyUI 图片管理图库",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "icon-512.png",
+      "type": "image/png"
+    }
+  ],
+  "lang": "zh-CN",
+  "name": "sorrel 图库",
+  "scope": ".",
+  "short_name": "图库",
+  "start_url": ".",
+  "theme_color": "#f5f5f7"
+}

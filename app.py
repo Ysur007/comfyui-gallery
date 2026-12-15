@@ -1,0 +1,3593 @@
+#!/usr/bin/env python3
+"""ComfyUI image gallery. Stdlib + optional Pillow for thumbnails.
+Listens on GALLERY_HOST:GALLERY_PORT (default 127.0.0.1:8090),
+typically behind a reverse proxy. Run setup.py once before first start."""
+import base64, hashlib, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http import cookies
+
+try:
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+except Exception:
+    Image = ImageDraw = ImageFilter = ImageFont = None
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(BASE, "data")
+THUMBS = os.path.join(BASE, "thumbs")
+PREVIEWS = os.path.join(BASE, "previews")
+INDEX = os.path.join(BASE, "index.json")
+CONFIG = os.path.join(BASE, "config.json")
+PACKAGES = os.path.join(BASE, "packages")
+PKG_INDEX = os.path.join(BASE, "packages.json")
+AI_CONFIG = os.path.join(BASE, "ai_config.json")
+SOURCES_FILE = os.path.join(BASE, "comfyui_sources.json")
+REFRESH_FILE = os.path.join(BASE, "refresh_state.json")
+TRASH = os.path.join(BASE, "trash")
+BACKUP_STATUS = os.path.join(BASE, "backup_status.json")
+PROMPT_FAVS = os.path.join(BASE, "prompt_favs.json")
+SHARES_FILE = os.path.join(BASE, "shares.json")
+GITHUB_CONFIG = os.path.join(BASE, "github_config.json")
+SESSIONS_FILE = os.path.join(BASE, "sessions.json")
+LOGIN_GUARD_FILE = os.path.join(BASE, "login_guard.json")
+LFS_LEDGER = os.path.join(BASE, "lfs_ledger.json")
+LFS_CACHE = os.path.join(BASE, "lfs_cache")
+ENC_KEY_FILE = os.path.join(BASE, "encryption_key.json")
+FILEBASE_CONFIG = os.path.join(BASE, "filebase_config.json")
+FILEBASE_STATE = os.path.join(BASE, "filebase_state.json")
+API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
+QUOTA_BYTES = 15 * 1024**3
+TRASH_KEEP_DAYS = 30
+os.makedirs(DATA, exist_ok=True)
+os.makedirs(THUMBS, exist_ok=True)
+os.makedirs(PREVIEWS, exist_ok=True)
+os.makedirs(PACKAGES, exist_ok=True)
+os.makedirs(TRASH, exist_ok=True)
+os.makedirs(LFS_CACHE, exist_ok=True)
+INDEX_LOCK = threading.Lock()
+REFRESH_LOCK = threading.Lock()
+SHARES_LOCK = threading.Lock()
+
+def load_json(p, default):
+    try:
+        with open(p, encoding="utf-8") as f: return json.load(f)
+    except Exception:
+        return default
+
+CFG = load_json(CONFIG, {})
+
+def save_index(items):
+    tmp = INDEX + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(items, f, ensure_ascii=False)
+    os.replace(tmp, INDEX)
+
+def save_private_json(path, obj):
+    """Atomic write with mode 600 (secrets / session state)."""
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+    try: os.chmod(path, 0o600)
+    except OSError: pass
+
+def hash_secret(salt, secret):
+    # Legacy fast hash. Still used for the upload token only: that token
+    # is 43 chars of randomness, so preimage resistance of sha256 is
+    # enough and a slow KDF would just tax every puller request. The
+    # human password uses PBKDF2 below (migrated on next login).
+    return hashlib.sha256((salt + secret).encode()).hexdigest()
+
+# ---- password hashing: PBKDF2-HMAC-SHA256, transparent migration ----
+PBKDF2_ITERATIONS = 600_000  # OWASP recommendation for HMAC-SHA256
+
+def _pbkdf2_encode(secret):
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", secret.encode(), salt,
+                             PBKDF2_ITERATIONS)
+    return "pbkdf2_sha256$%d$%s$%s" % (
+        PBKDF2_ITERATIONS,
+        base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
+
+def _pbkdf2_verify(secret, encoded):
+    try:
+        algo, iters, salt_b64, dk_b64 = encoded.split("$")
+        if algo != "pbkdf2_sha256": return False
+        dk = hashlib.pbkdf2_hmac("sha256", secret.encode(),
+                                 base64.b64decode(salt_b64), int(iters))
+        return hmac.compare_digest(dk, base64.b64decode(dk_b64))
+    except Exception:
+        return False
+
+def verify_password(pw):
+    """Verify against PBKDF2 hash; a legacy sha256 hash that matches is
+    transparently upgraded (and the fast hash removed) so the user's
+    password keeps working with no reset."""
+    encoded = CFG.get("password_hash_v2", "")
+    if encoded:
+        return _pbkdf2_verify(pw, encoded)
+    legacy = CFG.get("password_hash", "")
+    if legacy and hmac.compare_digest(
+            hash_secret(CFG.get("salt", ""), pw), legacy):
+        CFG["password_hash_v2"] = _pbkdf2_encode(pw)
+        CFG.pop("password_hash", None)
+        try: save_private_json(CONFIG, CFG)
+        except OSError: pass  # login still succeeds; retry next time
+        return True
+    return False
+
+# ---- persistent login sessions ----
+# Sessions survive app restarts (deploy / keepalive): only the sha256
+# hash of each token is stored in sessions.json (mode 600), never the
+# plaintext token, so a leaked file yields no usable cookie. 30-day
+# expiry with sliding renewal on activity; last_seen writes are
+# throttled so normal browsing does not rewrite the file per request.
+SESSION_TTL = 30 * 86400
+SESSION_RENEW_AFTER = 86400   # renew expiry+cookie if idle > 1 day
+SESSION_SAVE_THROTTLE = 300   # min seconds between last_seen flushes
+_sessions = None              # token_hash -> record
+_sessions_lock = threading.Lock()
+_sessions_saved_at = 0.0
+
+def _prune_sessions(now):
+    for h in [h for h, r in _sessions.items()
+              if r.get("expires_at", 0) <= now]:
+        del _sessions[h]
+
+def _load_sessions():
+    global _sessions
+    if _sessions is None:
+        data = load_json(SESSIONS_FILE, {})
+        _sessions = data if isinstance(data, dict) else {}
+        _prune_sessions(time.time())
+    return _sessions
+
+def _save_sessions(force=False):
+    global _sessions_saved_at
+    now = time.time()
+    if not force and now - _sessions_saved_at < SESSION_SAVE_THROTTLE:
+        return
+    _prune_sessions(now)
+    try:
+        save_private_json(SESSIONS_FILE, _sessions)
+        _sessions_saved_at = now
+    except OSError:
+        pass
+
+def _token_hash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+def ua_label(ua):
+    """Short human label for the session list (no raw UA stored)."""
+    ua = ua or ""
+    os_name = ("iPhone/iPad" if re.search(r"iPhone|iPad", ua) else
+               "Android" if "Android" in ua else
+               "Windows" if "Windows" in ua else
+               "macOS" if "Macintosh" in ua else
+               "Linux" if "Linux" in ua else "未知设备")
+    browser = ("微信" if "MicroMessenger" in ua else
+               "Edge" if "Edg/" in ua else
+               "Chrome" if "Chrome/" in ua else
+               "Firefox" if "Firefox/" in ua else
+               "Safari" if "Safari/" in ua else "浏览器")
+    return "%s · %s" % (os_name, browser)
+
+def session_create(ua):
+    tok = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with _sessions_lock:
+        _load_sessions()
+        _sessions[_token_hash(tok)] = {
+            "id": secrets.token_hex(6), "created_at": now,
+            "last_seen": now, "expires_at": now + SESSION_TTL,
+            "ua_label": ua_label(ua),
+            "ua_hash": hashlib.sha256((ua or "").encode()).hexdigest()[:16]}
+        _save_sessions(force=True)
+    return tok
+
+def session_lookup(tok):
+    """(record, renewed) for a valid token, else (None, False).
+    Updates last_seen and sliding-renews expiry when due."""
+    if not tok: return None, False
+    now = time.time()
+    with _sessions_lock:
+        _load_sessions()
+        rec = _sessions.get(_token_hash(tok))
+        if not rec or rec.get("expires_at", 0) <= now:
+            if rec:  # expired: drop it now
+                del _sessions[_token_hash(tok)]
+                _save_sessions(force=True)
+            return None, False
+        renewed = now - rec.get("last_seen", 0) > SESSION_RENEW_AFTER
+        rec["last_seen"] = int(now)
+        if renewed:
+            rec["expires_at"] = int(now) + SESSION_TTL
+        _save_sessions(force=renewed)
+        return rec, renewed
+
+def session_revoke(tok):
+    if not tok: return
+    with _sessions_lock:
+        _load_sessions()
+        if _sessions.pop(_token_hash(tok), None) is not None:
+            _save_sessions(force=True)
+
+def session_revoke_others(current_tok):
+    cur = _token_hash(current_tok) if current_tok else ""
+    with _sessions_lock:
+        _load_sessions()
+        keep = {cur: _sessions[cur]} if cur in _sessions else {}
+        n = len(_sessions) - len(keep)
+        _sessions.clear(); _sessions.update(keep)
+        _save_sessions(force=True)
+        return n
+
+def session_list(current_tok):
+    cur = _token_hash(current_tok) if current_tok else ""
+    now = time.time()
+    with _sessions_lock:
+        _load_sessions(); _prune_sessions(now)
+        rows = [{"id": r.get("id", ""), "created_at": r.get("created_at"),
+                 "last_seen": r.get("last_seen"),
+                 "expires_at": r.get("expires_at"),
+                 "ua_label": r.get("ua_label", "未知设备"),
+                 "current": h == cur}
+                for h, r in _sessions.items()]
+    return sorted(rows, key=lambda r: r["last_seen"] or 0, reverse=True)
+
+# ---- login brute-force guard (per source IP, persisted) ----
+# 5 consecutive failures lock the IP for 5 minutes; each subsequent
+# lock doubles (cap 1 hour). State is on disk so restarting the app
+# does not reset an attacker's progress. Success clears the entry.
+LOGIN_MAX_FAILS = 5
+LOGIN_LOCK_BASE = 300
+LOGIN_LOCK_CAP = 3600
+_guard = None
+_guard_lock = threading.Lock()
+
+def _load_guard():
+    global _guard
+    if _guard is None:
+        data = load_json(LOGIN_GUARD_FILE, {})
+        _guard = data if isinstance(data, dict) else {}
+    return _guard
+
+def _save_guard():
+    # drop stale entries so the file cannot grow unbounded
+    cutoff = time.time() - 86400
+    for ip in [ip for ip, r in _guard.items()
+               if r.get("lock_until", 0) < cutoff
+               and r.get("last_fail", 0) < cutoff]:
+        del _guard[ip]
+    try: save_private_json(LOGIN_GUARD_FILE, _guard)
+    except OSError: pass
+
+def login_lock_remaining(ip):
+    with _guard_lock:
+        rec = _load_guard().get(ip) or {}
+        return max(0, int(rec.get("lock_until", 0) - time.time()))
+
+def login_record_failure(ip):
+    """Returns lock seconds if this failure triggered a lock, else 0."""
+    now = time.time()
+    with _guard_lock:
+        guard = _load_guard()
+        rec = guard.setdefault(ip, {"fails": 0, "locks": 0,
+                                    "lock_until": 0, "last_fail": 0})
+        rec["fails"] += 1; rec["last_fail"] = int(now)
+        locked = 0
+        if rec["fails"] >= LOGIN_MAX_FAILS:
+            locked = min(LOGIN_LOCK_BASE * 2 ** rec["locks"],
+                         LOGIN_LOCK_CAP)
+            rec["lock_until"] = int(now) + locked
+            rec["locks"] += 1; rec["fails"] = 0
+        _save_guard()
+        return locked
+
+def login_record_success(ip):
+    with _guard_lock:
+        if _load_guard().pop(ip, None) is not None:
+            _save_guard()
+
+# ---- temporary share links (single image, expiring, revocable) ----
+# Only the sha256 hash of the token is stored in shares.json; the
+# plaintext token is returned once at creation and never persisted,
+# so a leaked shares.json does not yield usable links.
+SHARE_DAYS = (1, 7, 30)
+
+def load_shares():
+    data = load_json(SHARES_FILE, [])
+    return data if isinstance(data, list) else []
+
+def save_shares(shares):
+    tmp = SHARES_FILE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(shares, f, ensure_ascii=False)
+    os.replace(tmp, SHARES_FILE)
+    try: os.chmod(SHARES_FILE, 0o600)
+    except OSError: pass
+
+
+# ---- GitHub LFS original storage (optional; unconfigured = local only) ----
+# Originals can be pushed to a private GitHub repo via the LFS batch API
+# plus a pointer-file commit through the Contents API (stdlib only).
+# The PAT lives only in github_config.json (mode 600), never in Git,
+# logs, or API responses (masked only). Local originals are kept until
+# the user explicitly runs cleanup; deleting a migrated image records
+# reclaimable bytes in lfs_ledger.json because LFS deletion does not
+# free quota (repo rebuild is the reclaim path, see README).
+GITHUB_API_BASE = os.environ.get("GITHUB_API_BASE", "https://api.github.com").rstrip("/")
+GITHUB_LFS_BASE = os.environ.get("GITHUB_LFS_BASE", "https://github.com").rstrip("/")
+LFS_LOCK = threading.Lock()
+LFS_STATE = {"migrating": False, "last_error": "", "last_run_at": None}
+
+def gh_settings():
+    cfg = load_json(GITHUB_CONFIG, {})
+    if not isinstance(cfg, dict): cfg = {}
+    return {"owner": str(cfg.get("owner") or ""), "repo": str(cfg.get("repo") or "gallery-originals"),
+            "branch": str(cfg.get("branch") or "main"),
+            "token": str(cfg.get("token") or "")}
+
+def gh_configured(cfg=None):
+    cfg = cfg or gh_settings()
+    return bool(cfg["owner"] and cfg["repo"] and cfg["token"])
+
+def save_gh_settings(owner, repo, branch, token):
+    cfg = {"owner": owner, "repo": repo, "branch": branch or "main", "token": token}
+    tmp = GITHUB_CONFIG + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(cfg, f, ensure_ascii=False)
+    os.replace(tmp, GITHUB_CONFIG)
+    os.chmod(GITHUB_CONFIG, 0o600)
+
+def load_ledger():
+    d = load_json(LFS_LEDGER, {})
+    if not isinstance(d, dict): d = {}
+    return {"pending_reclaim_bytes": int(d.get("pending_reclaim_bytes") or 0),
+            "entries": d.get("entries") if isinstance(d.get("entries"), list) else []}
+
+def save_ledger(ledger):
+    tmp = LFS_LEDGER + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(ledger, f, ensure_ascii=False)
+    os.replace(tmp, LFS_LEDGER)
+    try: os.chmod(LFS_LEDGER, 0o600)
+    except OSError: pass
+
+def ledger_add_object(image_id, oid, size, reason="deleted"):
+    """Record an LFS object that deletion cannot reclaim (deleted image
+    or replaced plaintext original). Deduped by image+oid."""
+    if not oid: return
+    ledger = load_ledger()
+    if any(e.get("oid") == oid and e.get("image_id") == image_id
+           for e in ledger["entries"]): return
+    size = int(size or 0)
+    ledger["entries"].append({"image_id": image_id, "oid": oid,
+                              "size": size, "at": int(time.time()),
+                              "reason": reason})
+    ledger["pending_reclaim_bytes"] += size
+    save_ledger(ledger)
+
+def ledger_add(item):
+    lfs = item.get("lfs") or {}
+    if not lfs.get("oid"): return
+    ledger_add_object(item["id"], lfs["oid"],
+                      int(lfs.get("size") or item.get("size") or 0))
+
+class LfsError(RuntimeError): pass
+
+def _http(method, url, headers=None, data=None, timeout=120):
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        body = b""
+        try: body = e.read()
+        except Exception: pass
+        raise LfsError("GitHub 接口 HTTP %s：%s" % (e.code, body.decode("utf-8", "ignore")[:200]))
+    except LfsError:
+        raise
+    except Exception as e:
+        raise LfsError("GitHub 接口连接失败：%s" % e)
+
+def gh_api(method, path, body=None):
+    cfg = gh_settings()
+    if not gh_configured(cfg): raise LfsError("尚未配置 GitHub LFS（仓库或 Token 为空）")
+    headers = {"Authorization": "Bearer " + cfg["token"],
+               "Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "sorrel-gallery"}
+    data = json.dumps(body).encode() if body is not None else None
+    if data: headers["Content-Type"] = "application/json"
+    status, _h, raw = _http(method, GITHUB_API_BASE + path, headers, data)
+    try: return json.loads(raw.decode("utf-8", "ignore") or "{}")
+    except Exception: return {}
+
+# ---- Original encryption (AES-256-GCM via libcrypto, ctypes) ----
+# Originals are encrypted on this server before upload to GitHub LFS, so
+# GitHub only ever stores ciphertext (its policy bans adult content incl.
+# computer-generated images; private repos are not exempt). The 256-bit
+# key lives only in encryption_key.json (mode 600, included in the daily
+# off-site backup). KEY LOSS = ALL LFS ORIGINALS UNRECOVERABLE.
+# Blob format: MAGIC(4) + version(1) + nonce(12) + ciphertext + tag(16).
+ENC_MAGIC = b"SGR1"
+ENC_VERSION = 1
+ENC_AAD = b"sgr-enc-v1"
+_ENC_LOCK = threading.Lock()
+_enc_key_cache = None
+_libcrypto = None
+
+def _load_libcrypto():
+    global _libcrypto
+    if _libcrypto is not None: return _libcrypto
+    import ctypes, ctypes.util
+    lib = None
+    for name in (ctypes.util.find_library("crypto"), "libcrypto.so.3",
+                 "libcrypto.so"):
+        if not name: continue
+        try: lib = ctypes.CDLL(name); break
+        except OSError: continue
+    if lib is None: raise LfsError("服务器缺少 libcrypto，无法加密原图")
+    VP, CP, IP = ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int)
+    lib.EVP_CIPHER_CTX_new.restype = VP; lib.EVP_CIPHER_CTX_new.argtypes = []
+    lib.EVP_aes_256_gcm.restype = VP; lib.EVP_aes_256_gcm.argtypes = []
+    lib.EVP_CIPHER_CTX_free.argtypes = [VP]
+    for n in ("EVP_EncryptInit_ex", "EVP_DecryptInit_ex"):
+        f = getattr(lib, n); f.restype = ctypes.c_int
+        f.argtypes = [VP, VP, VP, CP, CP]
+    for n in ("EVP_EncryptUpdate", "EVP_DecryptUpdate"):
+        f = getattr(lib, n); f.restype = ctypes.c_int
+        f.argtypes = [VP, VP, IP, CP, ctypes.c_int]
+    for n in ("EVP_EncryptFinal_ex", "EVP_DecryptFinal_ex"):
+        f = getattr(lib, n); f.restype = ctypes.c_int; f.argtypes = [VP, VP, IP]
+    lib.EVP_CIPHER_CTX_ctrl.restype = ctypes.c_int
+    lib.EVP_CIPHER_CTX_ctrl.argtypes = [VP, ctypes.c_int, ctypes.c_int, VP]
+    _libcrypto = lib
+    return lib
+
+def _aes_gcm(encrypt, key, nonce, data, tag=None):
+    import ctypes
+    lib = _load_libcrypto()
+    ctx = lib.EVP_CIPHER_CTX_new()
+    if not ctx: raise LfsError("加密上下文创建失败")
+    try:
+        init = lib.EVP_EncryptInit_ex if encrypt else lib.EVP_DecryptInit_ex
+        upd = lib.EVP_EncryptUpdate if encrypt else lib.EVP_DecryptUpdate
+        fin = lib.EVP_EncryptFinal_ex if encrypt else lib.EVP_DecryptFinal_ex
+        if init(ctx, lib.EVP_aes_256_gcm(), None, None, None) != 1: raise LfsError("加密初始化失败")
+        if lib.EVP_CIPHER_CTX_ctrl(ctx, 0x9, len(nonce), None) != 1: raise LfsError("加密初始化失败")  # SET_IVLEN
+        if init(ctx, None, None, key, nonce) != 1: raise LfsError("加密初始化失败")
+        out = ctypes.create_string_buffer(len(data) + 16)
+        outl = ctypes.c_int(0)
+        if upd(ctx, None, ctypes.byref(outl), ENC_AAD, len(ENC_AAD)) != 1: raise LfsError("加密失败")
+        if upd(ctx, out, ctypes.byref(outl), data, len(data)) != 1: raise LfsError("加密失败")
+        total = outl.value
+        if not encrypt:
+            tb = ctypes.create_string_buffer(tag, 16)
+            if lib.EVP_CIPHER_CTX_ctrl(ctx, 0x11, 16, tb) != 1: raise LfsError("解密初始化失败")  # SET_TAG
+        finl = ctypes.c_int(0)
+        if fin(ctx, ctypes.byref(out, total), ctypes.byref(finl)) != 1:
+            raise LfsError("原图解密校验失败（密文损坏或密钥不匹配）")
+        total += finl.value
+        if encrypt:
+            t = ctypes.create_string_buffer(16)
+            if lib.EVP_CIPHER_CTX_ctrl(ctx, 0x10, 16, t) != 1: raise LfsError("加密失败")  # GET_TAG
+            return out.raw[:total], t.raw
+        return out.raw[:total]
+    finally:
+        lib.EVP_CIPHER_CTX_free(ctx)
+
+def encryption_key(create=False):
+    """Load the 256-bit key; optionally generate+persist on first use.
+    A corrupt key file is fatal, never silently replaced (that would
+    orphan every ciphertext already in LFS)."""
+    global _enc_key_cache
+    with _ENC_LOCK:
+        if _enc_key_cache: return _enc_key_cache
+        cfg = load_json(ENC_KEY_FILE, None)
+        if cfg is not None:
+            try: key = base64.b64decode(cfg["key"])
+            except Exception: raise LfsError("encryption_key.json 损坏，已停止加密操作")
+            if len(key) != 32: raise LfsError("encryption_key.json 密钥长度不对，已停止加密操作")
+            _enc_key_cache = key; return key
+        if not create: return None
+        key = secrets.token_bytes(32)
+        save_private_json(ENC_KEY_FILE, {"version": 1,
+            "key": base64.b64encode(key).decode(),
+            "created_at": int(time.time())})
+        _enc_key_cache = key
+        return key
+
+def encrypt_original(data):
+    key = encryption_key(create=True)
+    nonce = secrets.token_bytes(12)
+    ct, tag = _aes_gcm(True, key, nonce, data)
+    return ENC_MAGIC + bytes([ENC_VERSION]) + nonce + ct + tag
+
+def decrypt_original(blob):
+    if len(blob) < 4 + 1 + 12 + 16 or blob[:4] != ENC_MAGIC:
+        raise LfsError("LFS 对象不是加密原图格式")
+    if blob[4] != ENC_VERSION: raise LfsError("加密原图版本不支持：%d" % blob[4])
+    key = encryption_key(create=False)
+    if not key: raise LfsError("缺少 encryption_key.json，无法解密原图")
+    return _aes_gcm(False, key, blob[5:17], blob[17:-16], blob[-16:])
+
+
+def lfs_batch(operation, oid, size):
+    cfg = gh_settings()
+    if not gh_configured(cfg): raise LfsError("尚未配置 GitHub LFS（仓库或 Token 为空）")
+    url = "%s/%s/%s.git/info/lfs/objects/batch" % (GITHUB_LFS_BASE, cfg["owner"], cfg["repo"])
+    basic = base64.b64encode(("%s:%s" % (cfg["owner"], cfg["token"])).encode()).decode()
+    headers = {"Authorization": "Basic " + basic,
+               "Accept": "application/vnd.git-lfs+json",
+               "Content-Type": "application/vnd.git-lfs+json",
+               "User-Agent": "sorrel-gallery"}
+    payload = {"operation": operation, "transfers": ["basic"],
+               "ref": {"name": "refs/heads/" + cfg["branch"]},
+               "objects": [{"oid": oid, "size": size}]}
+    _s, _h, raw = _http("POST", url, headers, json.dumps(payload).encode())
+    try: resp = json.loads(raw.decode("utf-8", "ignore"))
+    except Exception: raise LfsError("LFS batch 返回解析失败")
+    objs = resp.get("objects") or []
+    if not objs: raise LfsError("LFS batch 未返回对象")
+    obj = objs[0]
+    if obj.get("error"):
+        raise LfsError("LFS 对象错误：%s" % str(obj["error"])[:200])
+    return obj
+
+def lfs_pointer(oid, size):
+    return ("version https://git-lfs.github.com/spec/v1\n"
+            "oid sha256:%s\nsize %d\n" % (oid, size))
+
+def lfs_commit_pointer(path, oid, size):
+    cfg = gh_settings()
+    api_path = "/repos/%s/%s/contents/%s" % (
+        cfg["owner"], cfg["repo"], urllib.parse.quote(path))
+    existing_sha = None
+    try:
+        cur = gh_api("GET", api_path + "?ref=" + urllib.parse.quote(cfg["branch"]))
+        existing_sha = cur.get("sha")
+        content = cur.get("content") or ""
+        try:
+            text = base64.b64decode(content).decode("utf-8", "ignore")
+            if ("oid sha256:" + oid) in text: return  # already committed
+        except Exception: pass
+    except LfsError as e:
+        if "HTTP 404" not in str(e): raise
+    body = {"message": "gallery: add original " + os.path.basename(path),
+            "content": base64.b64encode(lfs_pointer(oid, size).encode()).decode(),
+            "branch": cfg["branch"]}
+    if existing_sha: body["sha"] = existing_sha
+    gh_api("PUT", api_path, body)
+
+def lfs_upload(data, oid, path):
+    """Upload object (if needed), verify presence, commit pointer."""
+    size = len(data)
+    obj = lfs_batch("upload", oid, size)
+    actions = obj.get("actions") or {}
+    up = actions.get("upload")
+    if up:
+        headers = dict(up.get("header") or {})
+        _http("PUT", up["href"], headers, data, timeout=600)
+        verify = actions.get("verify")
+        if verify:
+            vh = dict(verify.get("header") or {})
+            vh.setdefault("Content-Type", "application/vnd.git-lfs+json")
+            _http("POST", verify["href"], vh,
+                  json.dumps({"oid": oid, "size": size}).encode())
+    # verify the object is really there before marking migrated
+    check = lfs_batch("download", oid, size)
+    if not (check.get("actions") or {}).get("download"):
+        raise LfsError("LFS 上传后校验失败：对象不可下载")
+    lfs_commit_pointer(path, oid, size)
+
+def lfs_download(oid, size):
+    obj = lfs_batch("download", oid, size)
+    dl = (obj.get("actions") or {}).get("download")
+    if not dl: raise LfsError("LFS 中找不到该原图对象")
+    _s, _h, data = _http("GET", dl["href"], dict(dl.get("header") or {}), timeout=600)
+    if hashlib.sha256(data).hexdigest() != oid:
+        raise LfsError("LFS 下载校验失败（sha256 不一致）")
+    return data
+
+def _set_lfs_status(iid, **fields):
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        for i in items:
+            if i["id"] == iid:
+                i.update(fields); save_index(items); return i
+    return None
+
+def upload_item_lfs(iid):
+    """Push one original to LFS, encrypted (AES-256-GCM) so GitHub only
+    stores ciphertext. Already-migrated plaintext originals are pulled
+    back, encrypted and re-uploaded; the old plaintext object cannot be
+    deleted from LFS, so it is recorded in the reclaim ledger. Local
+    file is never removed here. Returns True on success."""
+    if not gh_configured(): return False
+    with LFS_LOCK:
+        item = next((i for i in load_json(INDEX, []) if i["id"] == iid), None)
+        if not item or item.get("deleted_at"): return False
+        old = item.get("lfs") or {}
+        if old.get("oid") and item.get("lfs_status") == "done" and old.get("encrypted"):
+            return True
+        _set_lfs_status(iid, lfs_status="uploading", lfs_error="")
+        try:
+            fp = os.path.join(DATA, item["relpath"])
+            if os.path.isfile(fp):
+                with open(fp, "rb") as f: data = f.read()
+            elif old.get("oid") and not old.get("encrypted"):
+                data = lfs_download(old["oid"],
+                                    int(old.get("size") or item.get("size") or 0))
+            else:
+                raise LfsError("本地原图不存在，无法迁移")
+            plain_sha = hashlib.sha256(data).hexdigest()
+            blob = encrypt_original(data)
+            oid = hashlib.sha256(blob).hexdigest()
+            path = "encrypted/" + item["relpath"].replace(os.sep, "/") + ".enc"
+            lfs_upload(blob, oid, path)
+            # read back from LFS and verify decrypt round-trip
+            back = lfs_download(oid, len(blob))
+            if hashlib.sha256(decrypt_original(back)).hexdigest() != plain_sha:
+                raise LfsError("加密原图回读校验失败（解密后 sha256 不一致）")
+        except Exception as e:
+            msg = str(e)[:300]
+            LFS_STATE["last_error"] = msg
+            _set_lfs_status(iid, lfs_status="error", lfs_error=msg,
+                            lfs_attempts=int(item.get("lfs_attempts") or 0) + 1)
+            return False
+        if old.get("oid") and not old.get("encrypted"):
+            ledger_add_object(iid, old["oid"],
+                              int(old.get("size") or len(data)),
+                              reason="plaintext-replaced")
+        _set_lfs_status(iid, lfs_status="done", lfs_error="",
+                        lfs={"oid": oid, "size": len(blob), "path": path,
+                             "uploaded_at": int(time.time()), "verified": True,
+                             "encrypted": True, "plain_sha256": plain_sha,
+                             "plain_size": len(data)})
+        fb_enqueue_blob(path, blob, oid)  # second backup, non-blocking
+        return True
+
+def enqueue_lfs(ids=None):
+    """Background upload of pending originals (retry queue = items not
+    yet done). Never blocks upload/puller paths."""
+    if not gh_configured(): return False
+    def run():
+        if ids is None:
+            todo = [i["id"] for i in load_json(INDEX, [])
+                    if not i.get("deleted_at") and not (
+                        i.get("lfs_status") == "done"
+                        and (i.get("lfs") or {}).get("encrypted"))]
+        else:
+            todo = list(ids)
+        LFS_STATE["migrating"] = True
+        try:
+            for iid in todo: upload_item_lfs(iid)
+        finally:
+            LFS_STATE["migrating"] = False
+            LFS_STATE["last_run_at"] = int(time.time())
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+def ensure_original_path(item):
+    """Local original path, downloading from LFS into cache when the
+    local copy was cleaned up. Encrypted LFS objects are decrypted
+    server-side; the cache holds plaintext on this server only (same
+    trust boundary as thumbnails/previews). Legacy plaintext objects
+    (pre-encryption, migration in flight) still work. Returns None if
+    unavailable."""
+    fp = item_path(item)
+    if os.path.isfile(fp): return fp
+    lfs = item.get("lfs") or {}
+    if not lfs.get("oid"): return None
+    ext = os.path.splitext(item["relpath"])[1] or ".png"
+    cache = os.path.join(LFS_CACHE, item["id"] + ext)
+    plain_size = int(lfs.get("plain_size") or item.get("size") or -1)
+    plain_sha = lfs.get("plain_sha256") or item.get("sha256")
+    if os.path.isfile(cache) and os.path.getsize(cache) == plain_size:
+        if not plain_sha: return cache
+        h = hashlib.sha256()
+        with open(cache, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
+        if h.hexdigest() == plain_sha: return cache
+    data = lfs_download(lfs["oid"], int(lfs.get("size") or item.get("size") or 0))
+    if lfs.get("encrypted"):
+        data = decrypt_original(data)
+        if plain_sha and hashlib.sha256(data).hexdigest() != plain_sha:
+            raise LfsError("原图解密后校验失败（sha256 不一致）")
+    os.makedirs(LFS_CACHE, exist_ok=True)
+    tmp = cache + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f: f.write(data)
+    os.replace(tmp, cache)
+    return cache
+
+def gh_status():
+    cfg = gh_settings()
+    items = [i for i in load_json(INDEX, []) if not i.get("deleted_at")]
+    done = [i for i in items if i.get("lfs_status") == "done" and (i.get("lfs") or {}).get("oid")]
+    errors = [i for i in items if i.get("lfs_status") == "error"]
+    ledger = load_ledger()
+    return {"configured": gh_configured(cfg), "owner": cfg["owner"],
+            "repo": cfg["repo"], "branch": cfg["branch"],
+            "masked": ("••••" + cfg["token"][-4:]) if len(cfg["token"]) >= 4 else ("••••" if cfg["token"] else ""),
+            "total": len(items), "migrated": len(done),
+            "pending": len(items) - len(done) - len(errors),
+            "errors": len(errors),
+            "error_samples": [{"id": i["id"], "error": i.get("lfs_error", "")} for i in errors[:5]],
+            "lfs_bytes": sum(int((i.get("lfs") or {}).get("size") or 0) for i in done),
+            "local_cleaned": sum(1 for i in done if i.get("local_original") is False),
+            "encrypted_count": sum(1 for i in done if (i.get("lfs") or {}).get("encrypted")),
+            "pending_encrypt": len(items) - sum(1 for i in done if (i.get("lfs") or {}).get("encrypted")),
+            "plaintext_residual_bytes": sum(int(e.get("size") or 0) for e in ledger["entries"]
+                                            if e.get("reason") == "plaintext-replaced"),
+            "pending_reclaim_bytes": ledger["pending_reclaim_bytes"],
+            "reclaim_over_1gib": ledger["pending_reclaim_bytes"] > 1024**3,
+            "migrating": LFS_STATE["migrating"],
+            "last_error": LFS_STATE["last_error"],
+            "last_run_at": LFS_STATE["last_run_at"]}
+
+def cleanup_local_originals():
+    """Delete local originals ONLY for verified-migrated items.
+    Caller must have explicit user confirmation. Returns (n, freed)."""
+    n, freed = 0, 0
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        for i in items:
+            if i.get("deleted_at"): continue
+            if i.get("lfs_status") != "done" or not (i.get("lfs") or {}).get("verified"):
+                continue
+            fp = os.path.join(DATA, i["relpath"])
+            if os.path.isfile(fp):
+                try:
+                    freed += os.path.getsize(fp); os.remove(fp); n += 1
+                except OSError:
+                    continue
+            i["local_original"] = False
+        save_index(items)
+    return n, freed
+
+
+# ---- Filebase second backup (ciphertext only) ----
+# Mirrors the encrypted LFS objects (encrypted/*.enc) to a private
+# Filebase S3 bucket as a second copy. Only AES-256-GCM ciphertext is
+# transferred; the encryption key never leaves this server / its daily
+# backup and is never written to Filebase. Filebase keys live only in
+# filebase_config.json (mode 600), never in Git, logs, or API responses
+# (masked only). Sync is additive: nothing is deleted on either side.
+FB_LOCK = threading.Lock()
+FB_STATE = {"syncing": False, "last_error": "", "last_run_at": None,
+            "last_result": None}
+FB_REGION = os.environ.get("FILEBASE_REGION", "us-east-1")
+
+def fb_settings():
+    cfg = load_json(FILEBASE_CONFIG, {})
+    if not isinstance(cfg, dict): cfg = {}
+    return {"access_key": str(cfg.get("access_key") or ""),
+            "secret_key": str(cfg.get("secret_key") or ""),
+            "bucket": str(cfg.get("bucket") or "gallery-backup"),
+            "endpoint": str(cfg.get("endpoint") or
+                            "https://s3.filebase.io").rstrip("/")}
+
+def fb_configured(cfg=None):
+    cfg = cfg or fb_settings()
+    return bool(cfg["access_key"] and cfg["secret_key"] and cfg["bucket"])
+
+def save_fb_settings(access_key, secret_key, bucket, endpoint):
+    cfg = {"access_key": access_key, "secret_key": secret_key,
+           "bucket": bucket or "gallery-backup",
+           "endpoint": (endpoint or "https://s3.filebase.io").rstrip("/")}
+    tmp = FILEBASE_CONFIG + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False)
+    os.replace(tmp, FILEBASE_CONFIG)
+    os.chmod(FILEBASE_CONFIG, 0o600)
+
+def _fb_load_state():
+    d = load_json(FILEBASE_STATE, {})
+    if not isinstance(d, dict): d = {}
+    if not isinstance(d.get("synced"), dict): d["synced"] = {}
+    return d
+
+def _fb_save_state(state):
+    tmp = FILEBASE_STATE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
+    os.replace(tmp, FILEBASE_STATE)
+    try: os.chmod(FILEBASE_STATE, 0o600)
+    except OSError: pass
+
+def _sigv4_headers(method, url, payload_hash, cfg, extra=None):
+    """AWS Signature Version 4 headers for one S3 request (stdlib)."""
+    u = urllib.parse.urlparse(url)
+    now = time.gmtime()
+    amz_date = time.strftime("%Y%m%dT%H%M%SZ", now)
+    date_stamp = time.strftime("%Y%m%d", now)
+    headers = {"host": u.netloc, "x-amz-content-sha256": payload_hash,
+               "x-amz-date": amz_date}
+    if extra: headers.update({k.lower(): v for k, v in extra.items()})
+    signed = ";".join(sorted(headers))
+    canon_headers = "".join("%s:%s\n" % (k, headers[k].strip())
+                            for k in sorted(headers))
+    # url path is already percent-encoded once by fb_request; keep %
+    canon_uri = urllib.parse.quote(u.path or "/", safe="/~%")
+    canon_qs = "&".join("%s=%s" % (urllib.parse.quote(k, safe="~"),
+                                   urllib.parse.quote(v, safe="~"))
+                        for k, v in sorted(urllib.parse.parse_qsl(u.query)))
+    canon_req = "\n".join([method, canon_uri, canon_qs, canon_headers,
+                            signed, payload_hash])
+    scope = "%s/%s/s3/aws4_request" % (date_stamp, FB_REGION)
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope,
+                          hashlib.sha256(canon_req.encode()).hexdigest()])
+    def _hmac(key, msg):
+        return hmac.new(key, msg.encode(), hashlib.sha256).digest()
+    k = _hmac(("AWS4" + cfg["secret_key"]).encode(), date_stamp)
+    k = _hmac(k, FB_REGION); k = _hmac(k, "s3"); k = _hmac(k, "aws4_request")
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    out = {"Authorization": "AWS4-HMAC-SHA256 Credential=%s/%s, "
+           "SignedHeaders=%s, Signature=%s" %
+           (cfg["access_key"], scope, signed, sig),
+           "x-amz-content-sha256": payload_hash, "x-amz-date": amz_date}
+    if extra: out.update(extra)
+    return out
+
+def fb_request(method, key="", data=None, timeout=300):
+    """One signed S3 request. Returns (status, headers, body); HTTP
+    errors return their status instead of raising so callers can treat
+    404 (missing object) as a normal outcome."""
+    cfg = fb_settings()
+    if not fb_configured(cfg):
+        raise LfsError("尚未配置 Filebase（Access Key / Secret Key 为空）")
+    url = "%s/%s" % (cfg["endpoint"],
+                     urllib.parse.quote(cfg["bucket"], safe=""))
+    if key: url += "/" + urllib.parse.quote(key, safe="/~")
+    payload = data or b""
+    payload_hash = hashlib.sha256(payload).hexdigest()
+    extra = {"Content-Type": "application/octet-stream"} if data is not None else None
+    headers = _sigv4_headers(method, url, payload_hash, cfg, extra)
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        body = b""
+        try: body = e.read()
+        except Exception: pass
+        return e.code, e.headers, body
+    except Exception as e:
+        raise LfsError("Filebase 连接失败：%s" % e)
+
+def fb_head_size(key):
+    """Remote object size, or None when the object does not exist."""
+    status, headers, _b = fb_request("HEAD", key, timeout=60)
+    if status == 404: return None
+    if status != 200:
+        raise LfsError("Filebase HEAD %s 返回 HTTP %s" % (key, status))
+    try: return int(headers.get("Content-Length"))
+    except Exception: return -1
+
+def fb_test():
+    status, _h, body = fb_request("HEAD", "", timeout=60)
+    if status == 200: return True
+    raise LfsError("Filebase 连接测试失败：HTTP %s %s" %
+                   (status, body.decode("utf-8", "ignore")[:200]))
+
+def fb_sync_blob(key, blob):
+    """Upload one ciphertext blob unless an identical-size object is
+    already there. Returns 'uploaded' or 'skipped'."""
+    if fb_head_size(key) == len(blob):
+        return "skipped"
+    last = None
+    for attempt in range(3):
+        try:
+            status, _h, body = fb_request("PUT", key, data=blob, timeout=600)
+            if status not in (200, 201):
+                raise LfsError("Filebase PUT %s 返回 HTTP %s %s" %
+                               (key, status,
+                                body.decode("utf-8", "ignore")[:200]))
+            if fb_head_size(key) != len(blob):
+                raise LfsError("Filebase 上传后大小校验不一致：%s" % key)
+            return "uploaded"
+        except Exception as e:
+            last = e
+            if attempt < 2: time.sleep(2 * (attempt + 1))
+    raise last
+
+def _fb_record(key, oid, size):
+    state = _fb_load_state()
+    state["synced"][key] = {"oid": oid, "size": size,
+                            "at": int(time.time())}
+    _fb_save_state(state)
+
+def fb_enqueue_blob(key, blob, oid):
+    """Fire-and-forget second-backup copy of a fresh ciphertext blob.
+    Never blocks or fails the main LFS upload path."""
+    if not fb_configured(): return
+    def run():
+        try:
+            fb_sync_blob(key, blob)
+            _fb_record(key, oid, len(blob))
+        except Exception as e:
+            FB_STATE["last_error"] = str(e)[:300]
+    threading.Thread(target=run, daemon=True).start()
+
+def _fb_list_ciphertexts():
+    """All encrypted/*.enc objects in the GitHub repo as
+    [{path, oid, size}], from the repo tree + LFS pointer files so
+    orphans are included too. Falls back to the gallery index."""
+    cfg = gh_settings()
+    out = []
+    try:
+        tree = gh_api("GET", "/repos/%s/%s/git/trees/%s?recursive=1" %
+                      (cfg["owner"], cfg["repo"], cfg["branch"]))
+        paths = [t["path"] for t in tree.get("tree", [])
+                 if t.get("type") == "blob"
+                 and t["path"].startswith("encrypted/")
+                 and t["path"].endswith(".enc")]
+        if tree.get("truncated"): raise LfsError("仓库树过大被截断")
+        for path in paths:
+            info = gh_api("GET", "/repos/%s/%s/contents/%s?ref=%s" %
+                          (cfg["owner"], cfg["repo"],
+                           urllib.parse.quote(path), cfg["branch"]))
+            raw = base64.b64decode(info.get("content") or "").decode(
+                "utf-8", "ignore")
+            m_oid = re.search(r"oid sha256:([0-9a-f]{64})", raw)
+            m_size = re.search(r"size (\d+)", raw)
+            if m_oid and m_size:
+                out.append({"path": path, "oid": m_oid.group(1),
+                            "size": int(m_size.group(1))})
+        if out: return out
+    except Exception:
+        pass
+    for i in load_json(INDEX, []):
+        lfs = i.get("lfs") or {}
+        if lfs.get("encrypted") and lfs.get("oid") and lfs.get("path"):
+            out.append({"path": lfs["path"], "oid": lfs["oid"],
+                        "size": int(lfs.get("size") or 0)})
+    return out
+
+def fb_sync_all():
+    """Mirror every ciphertext object GitHub LFS -> Filebase.
+    Additive only; existing same-size objects are skipped."""
+    if not FB_LOCK.acquire(blocking=False):
+        return False
+    def run():
+        FB_STATE["syncing"] = True
+        result = {"total": 0, "uploaded": 0, "skipped": 0, "failed": 0,
+                  "errors": []}
+        try:
+            objects = _fb_list_ciphertexts()
+            result["total"] = len(objects)
+            for obj in objects:
+                try:
+                    if fb_head_size(obj["path"]) == obj["size"]:
+                        result["skipped"] += 1
+                        _fb_record(obj["path"], obj["oid"], obj["size"])
+                        continue
+                    blob = lfs_download(obj["oid"], obj["size"])
+                    outcome = fb_sync_blob(obj["path"], blob)
+                    result[outcome] += 1
+                    _fb_record(obj["path"], obj["oid"], obj["size"])
+                except Exception as e:
+                    result["failed"] += 1
+                    if len(result["errors"]) < 5:
+                        result["errors"].append(
+                            {"path": obj["path"], "error": str(e)[:200]})
+            FB_STATE["last_error"] = ("; ".join(
+                e["error"] for e in result["errors"]))[:300]
+        except Exception as e:
+            FB_STATE["last_error"] = str(e)[:300]
+            result["failed"] += 1
+        finally:
+            FB_STATE["syncing"] = False
+            FB_STATE["last_run_at"] = int(time.time())
+            FB_STATE["last_result"] = result
+            state = _fb_load_state()
+            state["last_run_at"] = FB_STATE["last_run_at"]
+            state["last_result"] = result
+            _fb_save_state(state)
+            FB_LOCK.release()
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+def fb_status():
+    cfg = fb_settings()
+    state = _fb_load_state()
+    items = [i for i in load_json(INDEX, []) if not i.get("deleted_at")]
+    total = sum(1 for i in items
+                if (i.get("lfs") or {}).get("encrypted"))
+    return {"configured": fb_configured(cfg), "bucket": cfg["bucket"],
+            "endpoint": cfg["endpoint"],
+            "access_masked": ("••••" + cfg["access_key"][-4:])
+                if len(cfg["access_key"]) >= 4 else
+                ("••••" if cfg["access_key"] else ""),
+            "secret_configured": bool(cfg["secret_key"]),
+            "total": total, "synced": len(state["synced"]),
+            "syncing": FB_STATE["syncing"],
+            "last_error": FB_STATE["last_error"],
+            "last_run_at": FB_STATE["last_run_at"] or
+                           state.get("last_run_at"),
+            "last_result": FB_STATE["last_result"] or
+                           state.get("last_result")}
+
+
+def share_token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def share_public(share, now=None):
+    """Share record as exposed to the logged-in UI: never carries the
+    token or its hash."""
+    now = time.time() if now is None else now
+    return {"id": share["id"], "image_id": share["image_id"],
+            "created_at": share["created_at"],
+            "expires_at": share["expires_at"],
+            "allow_download": bool(share.get("allow_download")),
+            "expired": share["expires_at"] <= now}
+
+def find_share(token):
+    if not token or len(token) > 128: return None
+    digest = share_token_hash(token)
+    for share in load_shares():
+        if hmac.compare_digest(str(share.get("token_hash", "")), digest):
+            return share
+    return None
+
+_SHARE_CSS = (
+    "*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:flex;"
+    "flex-direction:column;align-items:center;justify-content:center;gap:18px;"
+    "padding:24px 16px calc(24px + env(safe-area-inset-bottom));background:#f5f5f7;"
+    "color:#1d1d1f;font-family:system-ui,-apple-system,'PingFang SC',"
+    "'Microsoft YaHei',sans-serif}"
+    "img{max-width:min(100%,1100px);max-height:82dvh;border-radius:18px;"
+    "box-shadow:rgba(0,0,0,.16) 0 12px 40px;background:#e8e8ed}"
+    "a.btn{display:inline-block;background:#0066cc;color:#fff;text-decoration:none;"
+    "padding:12px 26px;border-radius:999px;font-size:15px;min-height:44px}"
+    "a.btn:active{transform:scale(.96)}"
+    ".note{color:#6e6e73;font-size:13px;margin:0;text-align:center}"
+    "h1{font-size:21px;font-weight:600;margin:0}")
+
+def share_page_html(token, allow_download):
+    # Relative src/href ("<token>/preview") so the page works both at
+    # /s/<token> and under the /gallery/ prefix. No image metadata
+    # (prompt/model/filename/category) is ever rendered here.
+    t = urllib.parse.quote(token, safe="")
+    dl = f'<a class="btn" href="{t}/download">下载原图</a>' if allow_download else ""
+    return ("<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<meta name=\"robots\" content=\"noindex,nofollow\">"
+            "<title>分享图片</title><style>" + _SHARE_CSS + "</style></head><body>"
+            f"<img src=\"{t}/preview\" alt=\"分享图片\">{dl}"
+            "<p class=\"note\">临时分享链接，到期后自动失效</p>"
+            "</body></html>")
+
+def share_gone_html():
+    # One generic page for expired / revoked / unknown / deleted-image
+    # links: never reveals which case it is.
+    return ("<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<meta name=\"robots\" content=\"noindex,nofollow\">"
+            "<title>链接已失效</title><style>" + _SHARE_CSS + "</style></head><body>"
+            "<h1>链接已失效</h1>"
+            "<p class=\"note\">这个分享链接已过期或已被撤销。</p>"
+            "</body></html>")
+
+def thumb_path(iid):
+    return os.path.join(THUMBS, iid + ".jpg")
+
+def make_thumb(src, iid):
+    """src: bytes or file path. Returns True if thumbnail exists afterwards."""
+    tp = thumb_path(iid)
+    if os.path.isfile(tp): return True
+    if Image is None: return False
+    try:
+        im = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
+        im = im.convert("RGB")
+        im.thumbnail((480, 480), Image.LANCZOS)
+        tmp = tp + ".tmp"
+        im.save(tmp, "JPEG", quality=80)
+        os.replace(tmp, tp)
+        return True
+    except Exception:
+        return False
+
+def preview_file(iid):
+    """Existing preview path, or None."""
+    for ext in (".webp", ".jpg"):
+        p = os.path.join(PREVIEWS, iid + ext)
+        if os.path.isfile(p): return p
+    return None
+
+def make_preview(src, iid):
+    """1600px-long-edge WebP (JPEG fallback) for the lightbox.
+    src: bytes or file path. Returns preview path or None."""
+    existing = preview_file(iid)
+    if existing: return existing
+    if Image is None: return None
+    try:
+        im = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
+        im = im.convert("RGB")
+        im.thumbnail((1600, 1600), Image.LANCZOS)
+        for ext, fmt, kw in ((".webp", "WEBP", {"quality": 82, "method": 4}),
+                             (".jpg", "JPEG", {"quality": 85})):
+            try:
+                tmp = os.path.join(PREVIEWS, iid + ext + ".tmp")
+                im.save(tmp, fmt, **kw)
+                out = os.path.join(PREVIEWS, iid + ext)
+                os.replace(tmp, out)
+                return out
+            except Exception:
+                continue
+        return None
+    except Exception:
+        return None
+
+def image_size(data):
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) > 24:
+        return struct.unpack(">II", data[16:24])
+    if Image is not None:
+        try:
+            with Image.open(io.BytesIO(data)) as im: return im.size
+        except Exception:
+            pass
+    return None, None
+
+CATEGORIES = [
+    ("人物", ["woman","man","girl","boy","portrait","face","person","people","lady","female","male","汉服","女性","男性","少女","女孩","男孩","人物","肖像","美女","帅哥","东亚女性"]),
+    ("动漫", ["anime","manga","cartoon","illustration","2d","动漫","二次元","插画","漫画","卡通"]),
+    ("风景", ["landscape","mountain","sea","ocean","sunset","sunrise","forest","lake","sky","cloud","云海","山","海","日出","日落","风景","古镇","瀑布","森林","湖"]),
+    ("建筑", ["building","architecture","city","street","temple","castle","建筑","城市","街道","寺庙","城堡","石桥"]),
+    ("动物", ["cat","dog","bird","animal","fox","wolf","猫","狗","鸟","动物","狐狸"]),
+    ("科幻", ["cyberpunk","sci-fi","robot","futuristic","space","未来","科幻","机器人","赛博"]),
+]
+def classify(prompt, filename=""):
+    text = (prompt + " " + filename).lower()
+    best, score = "其他", 0
+    for cat, kws in CATEGORIES:
+        s = sum(1 for k in kws if k.lower() in text)
+        if s > score: best, score = cat, s
+    return best
+
+def png_text_chunks(data):
+    out = {}
+    if data[:8] != b"\x89PNG\r\n\x1a\n": return out
+    pos = 8
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos+4])[0]
+        ctype = data[pos+4:pos+8].decode("latin1")
+        chunk = data[pos+8:pos+8+length]
+        if ctype == "tEXt" and b"\x00" in chunk:
+            k, v = chunk.split(b"\x00", 1)
+            out[k.decode("latin1")] = v.decode("utf-8", "ignore")
+        elif ctype == "zTXt" and b"\x00" in chunk:
+            k, rest = chunk.split(b"\x00", 1)
+            try: out[k.decode("latin1")] = zlib.decompress(rest[1:]).decode("utf-8", "ignore")
+            except Exception: pass
+        elif ctype == "iTXt":
+            parts = chunk.split(b"\x00", 5)
+            if len(parts) == 6:
+                raw = parts[5]
+                if parts[1] == b"\x01":
+                    try: raw = zlib.decompress(raw)
+                    except Exception: pass
+                out[parts[0].decode("latin1")] = raw.decode("utf-8", "ignore")
+        if ctype == "IEND": break
+        pos += 12 + length
+    return out
+
+def extract_prompt(data):
+    chunks = png_text_chunks(data)
+    if "parameters" in chunks:
+        return chunks["parameters"].split("\nNegative prompt:")[0].strip()
+    raw = chunks.get("prompt")
+    if raw:
+        try:
+            graph = json.loads(raw)
+            texts = []
+            for node in graph.values():
+                if not isinstance(node, dict): continue
+                inp = node.get("inputs", {})
+                title = str(node.get("_meta", {}).get("title", ""))
+                if isinstance(inp.get("text"), str) and inp["text"].strip():
+                    texts.append((title, inp["text"].strip()))
+            for title, t in texts:
+                if "positive" in title.lower() or "正向" in title: return t
+            cand = [t for title, t in texts if "negative" not in title.lower() and "负向" not in title]
+            if cand: return max(cand, key=len)
+        except Exception:
+            pass
+    return ""
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+def extract_gen_meta(data):
+    """Parse model / LoRAs / sampler params from ComfyUI PNG metadata.
+    Conservative: anything unparseable stays empty, never raises.
+    Main sampler = the KSampler with the most steps (base pass, not the
+    low-denoise refine pass). Upscale models are not the main model."""
+    meta = {"model": "", "loras": [], "seed": None, "steps": None,
+            "cfg": None, "sampler": "", "scheduler": ""}
+    try:
+        chunks = png_text_chunks(data)
+    except Exception:
+        return meta
+    return _gen_meta_from_chunks(chunks)
+
+def png_text_from_file(fp):
+    """Read only text chunks from a PNG file, seeking past image data."""
+    out = {}
+    try:
+        with open(fp, "rb") as f:
+            if f.read(8) != b"\x89PNG\r\n\x1a\n": return out
+            while True:
+                head = f.read(8)
+                if len(head) < 8: break
+                length = struct.unpack(">I", head[:4])[0]
+                ctype = head[4:8].decode("latin1")
+                if ctype in ("tEXt", "zTXt", "iTXt"):
+                    chunk = f.read(length)
+                    fake = b"\x89PNG\r\n\x1a\n" + head + chunk + b"\x00\x00\x00\x00"
+                    out.update(png_text_chunks(fake))
+                    f.seek(4, 1)
+                else:
+                    f.seek(length + 4, 1)
+                if ctype == "IEND": break
+    except OSError:
+        pass
+    return out
+
+def extract_gen_meta_file(fp):
+    chunks = png_text_from_file(fp)
+    if not chunks: return {"model": "", "loras": [], "seed": None, "steps": None,
+                            "cfg": None, "sampler": "", "scheduler": ""}
+    return _gen_meta_from_chunks(chunks)
+
+def _gen_meta_from_chunks(chunks):
+    meta = {"model": "", "loras": [], "seed": None, "steps": None,
+            "cfg": None, "sampler": "", "scheduler": ""}
+    raw = chunks.get("prompt")
+    if raw:
+        try:
+            graph = json.loads(raw); samplers = []
+            for node in graph.values():
+                if not isinstance(node, dict): continue
+                inp = node.get("inputs", {}) or {}
+                ct = str(node.get("class_type", ""))
+                for k in ("ckpt_name", "unet_name"):
+                    if isinstance(inp.get(k), str) and inp[k] and not meta["model"]:
+                        meta["model"] = inp[k]
+                if isinstance(inp.get("lora_name"), str) and inp["lora_name"] \
+                        and inp["lora_name"] not in meta["loras"]:
+                    meta["loras"].append(inp["lora_name"])
+                if "sampler" in ct.lower() and ("seed" in inp or "steps" in inp):
+                    samplers.append(inp)
+            if samplers:
+                main = max(samplers, key=lambda d: (_num(d.get("steps")) or 0,
+                                                    _num(d.get("denoise")) or 0))
+                meta["seed"] = _num(main.get("seed"))
+                if isinstance(meta["seed"], float) and meta["seed"].is_integer():
+                    meta["seed"] = int(meta["seed"])
+                meta["steps"] = _num(main.get("steps")); meta["cfg"] = _num(main.get("cfg"))
+                meta["sampler"] = str(main.get("sampler_name") or "")
+                meta["scheduler"] = str(main.get("scheduler") or "")
+            return meta
+        except Exception:
+            pass
+    params = chunks.get("parameters", "")
+    if params:
+        for key, field in (("Seed", "seed"), ("Steps", "steps"), ("CFG scale", "cfg")):
+            m = re.search(key + r":\s*([0-9.]+)", params)
+            if m:
+                v = float(m.group(1)); meta[field] = int(v) if field != "cfg" else v
+        m = re.search(r"Sampler:\s*([^,]+)", params)
+        if m: meta["sampler"] = m.group(1).strip()
+        m = re.search(r"Model:\s*([^,]+)", params)
+        if m: meta["model"] = m.group(1).strip()
+        meta["loras"] = re.findall(r"<lora:([^:>]+)", params)
+    return meta
+
+def ensure_gen_meta(items):
+    """Backfill generation metadata for items lacking it. Caller holds lock."""
+    changed = False
+    for i in items:
+        if "gen" in i: continue
+        try: i["gen"] = extract_gen_meta_file(item_path(i))
+        except Exception:
+            i["gen"] = {"model": "", "loras": [], "seed": None, "steps": None,
+                        "cfg": None, "sampler": "", "scheduler": ""}
+        changed = True
+    return changed
+
+
+# ---- trash / storage / backup status ----
+def item_path(item):
+    if item.get("deleted_at"):
+        return os.path.join(TRASH, item.get("trash_name") or (item["id"] + os.path.splitext(item["relpath"])[1]))
+    return os.path.join(DATA, item["relpath"])
+
+def dir_size(path):
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try: total += os.path.getsize(os.path.join(root, f))
+            except OSError: pass
+    return total
+
+def storage_info():
+    parts = {"images": dir_size(DATA), "thumbs": dir_size(THUMBS),
+             "previews": dir_size(PREVIEWS), "packages": dir_size(PACKAGES),
+             "trash": dir_size(TRASH)}
+    total = sum(parts.values())
+    return {"parts": parts, "total": total, "quota": QUOTA_BYTES,
+            "percent": round(total * 100.0 / QUOTA_BYTES, 2),
+            "backup": load_json(BACKUP_STATUS, None)}
+
+def trash_item(item):
+    """Move original into trash/; thumb/preview stay for the trash list."""
+    if item.get("deleted_at"): return False
+    ext = os.path.splitext(item["relpath"])[1]
+    name = item["id"] + ext
+    src, dst = os.path.join(DATA, item["relpath"]), os.path.join(TRASH, name)
+    try: os.replace(src, dst)
+    except OSError:
+        try:
+            import shutil; shutil.move(src, dst)
+        except OSError: pass
+    item["trash_name"] = name
+    item["deleted_at"] = int(time.time())
+    return True
+
+def restore_item(item):
+    if not item.get("deleted_at"): return False
+    if not os.path.isfile(item_path(item)):
+        # local original was cleaned after LFS migration: nothing to move,
+        # the LFS copy becomes the original again
+        if (item.get("lfs") or {}).get("oid"):
+            item.pop("deleted_at", None); item.pop("trash_name", None)
+            return True
+        return False
+    dst = os.path.join(DATA, item["relpath"])
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try: os.replace(item_path(item), dst)
+    except OSError:
+        try:
+            import shutil; shutil.move(item_path(item), dst)
+        except OSError: return False
+    item.pop("deleted_at", None); item.pop("trash_name", None)
+    return True
+
+def purge_item(item):
+    ledger_add(item)  # LFS quota is not freed by deletion; track reclaim
+    for fp in (item_path(item), thumb_path(item["id"]),
+               os.path.join(LFS_CACHE, item["id"] + os.path.splitext(item["relpath"])[1]),
+               os.path.join(PREVIEWS, item["id"] + ".webp"),
+               os.path.join(PREVIEWS, item["id"] + ".jpg")):
+        try: os.remove(fp)
+        except OSError: pass
+
+def cleanup_expired_trash():
+    """Permanently delete trash older than TRASH_KEEP_DAYS. Caller holds lock."""
+    items = load_json(INDEX, [])
+    cutoff = time.time() - TRASH_KEEP_DAYS * 86400
+    keep, n = [], 0
+    for i in items:
+        if i.get("deleted_at") and i["deleted_at"] < cutoff:
+            purge_item(i); n += 1
+        else: keep.append(i)
+    if n: save_index(keep)
+    return n
+
+# ---- Douyin publish packages + AI copywriting ----
+def save_packages(pkgs):
+    tmp = PKG_INDEX + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(pkgs, f, ensure_ascii=False)
+    os.replace(tmp, PKG_INDEX)
+
+DEFAULT_STYLE = {
+    "persona": "一个爱分享 AI 绘画过程的创作者，语气亲切口语化，像跟朋友聊天",
+    "title_style": "吸睛有钩子，可用悬念/反问/数字，20字以内，不标题党",
+    "body_structure": "先一句钩子点出画面亮点，再聊创作小故事或细节，最后提问引导评论",
+    "fixed_tags": "#AI绘画 #ComfyUI #AIGC",
+    "banned_words": "",
+}
+
+def ai_settings():
+    cfg = load_json(AI_CONFIG, {})
+    style = dict(DEFAULT_STYLE)
+    if isinstance(cfg.get("style"), dict):
+        for k in DEFAULT_STYLE:
+            if isinstance(cfg["style"].get(k), str): style[k] = cfg["style"][k]
+    return {"base_url": cfg.get("base_url") or "",
+            "model": cfg.get("model") or "",
+            "api_key": cfg.get("api_key") or "", "style": style}
+
+# ---- ComfyUI sources (notebook addresses; they change, there can be many) ----
+# The puller may run on another host; it fetches this list each cycle with the upload token and reports per-source status back.
+SEED_SOURCES = []  # add ComfyUI addresses in Settings -> ComfyUI 地址
+
+def normalize_source_url(raw):
+    """Normalize a pasted notebook/ComfyUI link to a base URL ending in '/'.
+    Drops hash/query, trims anything after /proxy/<port>/, adds trailing
+    slash. Returns None if it does not look like an http(s) URL."""
+    raw = (raw or "").strip()
+    if not raw: return None
+    if not re.match(r"^https?://", raw): raw = "https://" + raw
+    try: u = urllib.parse.urlparse(raw)
+    except Exception: return None
+    if u.scheme not in ("http", "https") or not u.netloc: return None
+    path = u.path or "/"
+    m = re.search(r"^(.*?/proxy/\d+)(?:/.*)?$", path)
+    if m: path = m.group(1) + "/"
+    elif not path.endswith("/"): path += "/"
+    return urllib.parse.urlunparse((u.scheme, u.netloc, path, "", "", ""))
+
+def default_source_name(url):
+    m = re.search(r"notebook_[0-9a-f]+_(task\d+)", url)
+    p = re.search(r"/proxy/(\d+)/", url)
+    if m: return "notebook %s%s" % (m.group(1), " · " + p.group(1) if p else "")
+    host = urllib.parse.urlparse(url).netloc
+    return host + (" · " + p.group(1) if p else "")
+
+def save_sources(sources):
+    tmp = SOURCES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(sources, f, ensure_ascii=False)
+    os.replace(tmp, SOURCES_FILE)
+
+def load_sources():
+    """Load sources, seeding the two pre-existing notebook addresses on
+    first run so the migration from comfyui_url.txt loses nothing."""
+    sources = load_json(SOURCES_FILE, None)
+    if sources is None:
+        sources = [{"id": secrets.token_hex(6), "name": name, "url": url,
+                    "enabled": True, "status": "unknown", "last_ok_at": None,
+                    "last_check_at": None, "last_error": "", "pulled_count": 0,
+                    "created_at": int(time.time())} for name, url in SEED_SOURCES]
+        try: save_sources(sources)
+        except Exception: pass
+    return sources
+
+def ensure_hashes(items):
+    """Backfill sha256 for index items that lack it (content dedupe).
+    Caller holds INDEX_LOCK. Returns True if anything changed."""
+    changed = False
+    for i in items:
+        if i.get("sha256"): continue
+        fp = item_path(i)
+        try:
+            h = hashlib.sha256()
+            with open(fp, "rb") as f:
+                while True:
+                    chunk = f.read(1048576)
+                    if not chunk: break
+                    h.update(chunk)
+            i["sha256"] = h.hexdigest(); changed = True
+        except OSError:
+            i["sha256"] = ""; changed = True
+    return changed
+
+def save_ai_settings(base_url, model, api_key, style=None):
+    cfg = {"base_url": base_url.rstrip("/"), "model": model, "api_key": api_key,
+           "style": style if isinstance(style, dict) else ai_settings()["style"]}
+    tmp = AI_CONFIG + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(cfg, f, ensure_ascii=False)
+    os.replace(tmp, AI_CONFIG)
+    os.chmod(AI_CONFIG, 0o600)
+
+CAT_TAGS = {"人物": ["#人物写真", "#氛围感", "#AI写真"], "动漫": ["#动漫", "#二次元", "#AI插画"],
+            "风景": ["#风景", "#治愈系", "#壁纸"], "建筑": ["#建筑美学", "#城市风光", "#壁纸"],
+            "动物": ["#萌宠", "#治愈系", "#AI绘画"], "科幻": ["#科幻", "#未来感", "#赛博朋克"],
+            "其他": ["#AI绘画", "#壁纸", "#视觉艺术"]}
+CAT_TITLES = {"人物": "这一眼，氛围感直接拉满", "动漫": "二次元的梦，照进现实了",
+              "风景": "想把这一幕，装进相册里", "建筑": "这座建筑，美得不像话",
+              "动物": "被这小家伙治愈到了", "科幻": "未来已来，你准备好了吗",
+              "其他": "AI 画的这一幕，绝了"}
+
+def _fixed_tags(style):
+    return [t if t.startswith("#") else "#" + t
+            for t in re.split(r"[\s,，]+", style.get("fixed_tags", "")) if t.strip()]
+
+def _banned_words(style):
+    return [w.strip() for w in re.split(r"[,，、\s]+", style.get("banned_words", "")) if w.strip()]
+
+def _clean_copy(title, body, tags, style, limit=8):
+    """Normalize one copy: fixed tags first, dedupe, strip banned words."""
+    merged, seen = [], set()
+    for t in _fixed_tags(style) + list(tags):
+        t = str(t).strip()
+        if not t: continue
+        if not t.startswith("#"): t = "#" + t
+        if t not in seen: seen.add(t); merged.append(t)
+    for w in _banned_words(style):
+        title = title.replace(w, ""); body = body.replace(w, "")
+        merged = [t for t in merged if w not in t]
+    return {"title": title.strip(), "body": body.strip(), "hashtags": merged[:limit]}
+
+def _main_category(items):
+    cats = [i.get("category", "其他") for i in items]
+    return max(set(cats), key=cats.count) if cats else "其他"
+
+def template_copy(items):
+    cat = _main_category(items)
+    n = len(items)
+    title = CAT_TITLES.get(cat, CAT_TITLES["其他"]) + ("（%d图合集）" % n if n > 1 else "")
+    body = ("用 AI 一点点磨出来的画面，每一处细节都藏着小心思。"
+            + ("这次一共 %d 张，越往后翻越惊艳。" % n if n > 1 else "")
+            + "你最喜欢哪一张？评论区告诉我，下一期按你们说的画。")
+    tags = CAT_TAGS.get(cat, CAT_TAGS["其他"]) + ["#抖音图文"]
+    return _clean_copy(title, body, tags, ai_settings()["style"])
+
+CANDIDATE_STYLES = ["氛围感", "故事感", "互动提问"]
+CAT_TITLES_STORY = {"人物": "这张图背后，藏着一个小故事", "动漫": "画到第三版，才找到这个感觉",
+                    "风景": "那天想象中的远方，长这样", "建筑": "如果这座建筑会讲故事",
+                    "动物": "它望向镜头的这一秒，我心软了", "科幻": "来自未来的明信片，寄到了",
+                    "其他": "从一句提示词，到这一幕"}
+CAT_TITLES_ASK = {"人物": "如果是你，会为这一眼停留吗？", "动漫": "这一幕，你想走进哪个故事？",
+                  "风景": "这样的地方，你想和谁一起去？", "建筑": "这样的建筑，你给几分？",
+                  "动物": "说实话，你被它萌到了吗？", "科幻": "未来长这样，你愿意住吗？",
+                  "其他": "先别划走，你的第一感觉是什么？"}
+
+def template_candidates(items):
+    """Three clearly different template copies (atmosphere / story /
+    interactive question), honoring fixed tags and banned words."""
+    cat = _main_category(items)
+    n = len(items)
+    suffix = "（%d图合集）" % n if n > 1 else ""
+    multi = "这次一共 %d 张，越往后翻越惊艳。" % n if n > 1 else ""
+    style = ai_settings()["style"]
+    cat_tags = CAT_TAGS.get(cat, CAT_TAGS["其他"])
+    variants = [
+        (CANDIDATE_STYLES[0],
+         CAT_TITLES.get(cat, CAT_TITLES["其他"]) + suffix,
+         "这一幕的氛围感，是我想要的样子。" + multi
+         + "光影和细节都刚刚好，适合慢慢看、静静存下来当壁纸。",
+         ["#氛围感大片"] + cat_tags + ["#抖音图文"]),
+        (CANDIDATE_STYLES[1],
+         CAT_TITLES_STORY.get(cat, CAT_TITLES_STORY["其他"]) + suffix,
+         "从一句提示词开始，反复调整了好几版，才磨出这一幕。" + multi
+         + "每一处细节都藏着小心思，创作的过程本身就很治愈。",
+         ["#创作日常", "#AI绘画过程"] + cat_tags),
+        (CANDIDATE_STYLES[2],
+         CAT_TITLES_ASK.get(cat, CAT_TITLES_ASK["其他"]) + suffix,
+         "先别划走，帮我选一下：" + (multi or "这一张你打几分？")
+         + "你最喜欢哪一处细节？评论区告诉我，下一期按你们说的画。",
+         ["#评论区见"] + cat_tags + ["#抖音图文"]),
+    ]
+    return [{"style_label": label, **_clean_copy(title, body, tags, style)}
+            for label, title, body, tags in variants]
+
+def _items_desc(items):
+    return ["图%d：分类=%s；提示词=%s" % (idx, i.get("category", ""),
+                                          (i.get("prompt") or i.get("original_name", ""))[:800])
+            for idx, i in enumerate(items, 1)]
+
+def _ai_style_prompt(style):
+    return ("账号人设：" + style.get("persona", "") + "。"
+            "标题风格：" + style.get("title_style", "") + "。"
+            "正文结构：" + style.get("body_structure", "") + "，正文80-150字、口语化、有互动钩子。"
+            "话题标签5-8个，每个以#开头，必须包含这些固定标签：" + style.get("fixed_tags", "") + "。"
+            + (("禁用词（绝对不要出现）：" + style["banned_words"] + "。") if style.get("banned_words") else "")
+            + "多图时写成合集文案。")
+
+def _ai_chat(sys_prompt, user_content):
+    """One OpenAI-compatible chat completion; returns the message text.
+    Raises RuntimeError with a user-facing message. Never logs the key,
+    and scrubs it out of any provider error detail before surfacing."""
+    cfg = ai_settings()
+    if not cfg["api_key"]:
+        raise RuntimeError("尚未配置 AI API Key")
+    payload = {"model": cfg["model"], "temperature": 0.8,
+               "messages": [{"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": user_content}]}
+    base = cfg["base_url"].rstrip("/")
+    if not base.endswith("/v1"): base += "/v1"
+    req = urllib.request.Request(base + "/chat/completions",
+                                 data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json",
+                                          "User-Agent": "OpenAI/Python 1.0 (sorrel-gallery)",
+                                          "Authorization": "Bearer " + cfg["api_key"]},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            resp = json.loads(r.read().decode("utf-8", "ignore"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try: detail = e.read().decode("utf-8", "ignore")[:200]
+        except Exception: pass
+        if cfg["api_key"]: detail = detail.replace(cfg["api_key"], "***")
+        raise RuntimeError("AI 接口返回 HTTP %s：%s" % (e.code, detail))
+    except Exception as e:
+        msg = str(e)
+        if cfg["api_key"]: msg = msg.replace(cfg["api_key"], "***")
+        raise RuntimeError("AI 接口连接失败：%s" % msg)
+    try:
+        return resp["choices"][0]["message"]["content"].strip()
+    except Exception:
+        raise RuntimeError("AI 返回内容解析失败")
+
+def ai_copy(items):
+    """Single AI copy for package create/regenerate (unchanged behavior)."""
+    style = ai_settings().get("style") or DEFAULT_STYLE
+    sys_prompt = ("你是抖音图文爆款文案写手。根据给出的 AI 生成图片信息，写一篇抖音发布文案。"
+                  + _ai_style_prompt(style)
+                  + "只输出 JSON，不要任何其他文字："
+                    "{\"title\":\"...\",\"body\":\"...\",\"hashtags\":[\"#...\",\"#...\"]}")
+    text = _ai_chat(sys_prompt, "\n".join(_items_desc(items)))
+    try:
+        text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
+        m = re.search(r"\{.*\}", text, re.S)
+        data = json.loads(m.group(0) if m else text)
+        title = str(data["title"]).strip(); body = str(data["body"]).strip()
+        tags = [str(t).strip() for t in data.get("hashtags", []) if str(t).strip()]
+        tags = [t if t.startswith("#") else "#" + t for t in tags]
+        if not title or not body: raise ValueError("empty")
+        return {"title": title, "body": body, "hashtags": tags[:10]}
+    except Exception:
+        raise RuntimeError("AI 返回内容解析失败")
+
+def parse_ai_candidates(text, style):
+    """Parse 3 structured candidates from an AI reply. Tolerates code
+    fences, surrounding prose, a bare JSON array, or
+    {"candidates": [...]}. Raises ValueError unless 3 usable, distinctly
+    titled candidates come out."""
+    cleaned = re.sub(r"```(?:json)?", "", text or "").strip()
+    data = None
+    spans = []
+    for open_ch, close_ch in (("{", "}"), ("[", "]")):
+        i, j = cleaned.find(open_ch), cleaned.rfind(close_ch)
+        if 0 <= i < j: spans.append((i, cleaned[i:j + 1]))
+    for _, chunk in sorted(spans):
+        try:
+            data = json.loads(chunk); break
+        except Exception:
+            continue
+    if data is None:
+        raise ValueError("no json")
+    if isinstance(data, dict):
+        raw = None
+        for key in ("candidates", "items", "data", "results"):
+            if isinstance(data.get(key), list): raw = data[key]; break
+        if raw is None: raise ValueError("no candidates list")
+    elif isinstance(data, list):
+        raw = data
+    else:
+        raise ValueError("unexpected shape")
+    out, used_labels, used_titles = [], set(), set()
+    for idx, entry in enumerate(raw):
+        if not isinstance(entry, dict): continue
+        title = str(entry.get("title") or "").strip()
+        body = str(entry.get("body") or "").strip()
+        if not title or not body: continue
+        tags = entry.get("hashtags") or entry.get("tags") or []
+        if isinstance(tags, str): tags = re.split(r"[\s,，]+", tags)
+        if not isinstance(tags, list): tags = []
+        label = str(entry.get("style_label") or entry.get("style")
+                    or entry.get("label") or "").strip()
+        if not label or label in used_labels:
+            label = next((s for s in CANDIDATE_STYLES if s not in used_labels),
+                         "候选%d" % (idx + 1))
+        cleaned_copy = _clean_copy(title, body, [str(t) for t in tags], style, limit=10)
+        if not cleaned_copy["title"] or not cleaned_copy["body"]: continue
+        if cleaned_copy["title"] in used_titles: continue
+        used_labels.add(label); used_titles.add(cleaned_copy["title"])
+        out.append({"style_label": label, **cleaned_copy})
+        if len(out) == 3: break
+    if len(out) < 3 or len({c["title"] for c in out}) < 3:
+        raise ValueError("fewer than 3 distinct candidates")
+    return out
+
+def ai_candidates(items):
+    """One AI request returning 3 differently-styled candidate copies."""
+    style = ai_settings().get("style") or DEFAULT_STYLE
+    sys_prompt = ("你是抖音图文爆款文案写手。根据给出的 AI 生成图片信息，一次写 3 篇风格明显不同的"
+                  "抖音发布文案候选：第1篇「氛围感」重画面情绪与光影细节；第2篇「故事感」重创作过程"
+                  "或画面背后的小故事；第3篇「互动提问」以提问和选择题引导评论。三篇的标题、正文、"
+                  "话题标签都要明显不同，不要互相重复。"
+                  + _ai_style_prompt(style)
+                  + "只输出 JSON，不要任何其他文字：{\"candidates\":["
+                    "{\"style_label\":\"氛围感\",\"title\":\"...\",\"body\":\"...\",\"hashtags\":[\"#...\"]},"
+                    "{\"style_label\":\"故事感\",\"title\":\"...\",\"body\":\"...\",\"hashtags\":[\"#...\"]},"
+                    "{\"style_label\":\"互动提问\",\"title\":\"...\",\"body\":\"...\",\"hashtags\":[\"#...\"]}]}")
+    text = _ai_chat(sys_prompt, "\n".join(_items_desc(items)))
+    try:
+        return parse_ai_candidates(text, style)
+    except Exception:
+        raise RuntimeError("AI 返回的候选文案解析失败（不足 3 篇）")
+
+def copy_text(pkg):
+    return ("【标题】\n%s\n\n【正文】\n%s\n\n【话题标签】\n%s\n"
+            % (pkg.get("title", ""), pkg.get("body", ""), " ".join(pkg.get("hashtags", []))))
+
+# ---- author signature watermark (adapted from watermark_sorrel.py) ----
+# Bottom-right italic-serif signature, 3x supersampled layer pasted onto
+# the original: pixels outside the watermark box are untouched, output
+# is lossless PNG at the original resolution. No crop, no recompression.
+WM_TEXT = "Sorrel"
+WM_SS = 3
+WM_SHADOW_OFFSET = (0.045, 0.055)
+WM_SHADOW_BLUR = 0.10
+WM_SHADOW_ALPHA = 155
+WM_EDGE_ALPHA = 85
+WM_TEXT_ALPHA = 235
+WM_RULE_ALPHA = 110
+WM_FONT_CANDIDATES = [
+    os.environ.get("WM_FONT_PATH", ""),
+    "/System/Library/Fonts/Supplemental/Georgia Italic.ttf",
+    "C:\\Windows\\Fonts\\georgiai.ttf",
+    os.path.join(BASE, "static", "fonts", "LiberationSerif-Italic.ttf"),
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSerif-Italic.ttf",
+]
+_wm_font_path = None
+def wm_font_path():
+    global _wm_font_path
+    if _wm_font_path is None:
+        _wm_font_path = next((p for p in WM_FONT_CANDIDATES
+                              if os.path.isfile(p)), "")
+    return _wm_font_path or None
+
+def render_signature(text, size_px, spacing_ratio=0.02, with_rule=True):
+    """Tight RGBA signature layer, supersampled then downsampled."""
+    size = max(8, int(size_px * WM_SS))
+    fp = wm_font_path()
+    font = ImageFont.truetype(fp, size) if fp else ImageFont.load_default()
+    spacing = size * spacing_ratio
+    ascent, descent = font.getmetrics()
+    text_h = ascent + descent
+    widths = [font.getlength(ch) for ch in text]
+    text_w = sum(widths) + spacing * max(0, len(text) - 1)
+    rule_w = size * 0.95 if with_rule else 0.0
+    rule_gap = size * 0.35 if with_rule else 0.0
+    rule_th = max(2, int(size * 0.035))
+    pad = int(size * 0.45)
+    W = int(round(rule_w + rule_gap + text_w)) + pad * 2
+    H = int(text_h) + pad * 2
+    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    edge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    body = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    x0 = pad + rule_w + rule_gap
+    y_base = pad + ascent
+    off = (size * WM_SHADOW_OFFSET[0], size * WM_SHADOW_OFFSET[1])
+    stroke = max(1, int(size * 0.016))
+    for layer, dx, dy, color, sw in (
+        (ImageDraw.Draw(shadow), off[0], off[1], (0, 0, 0, WM_SHADOW_ALPHA), 0),
+        (ImageDraw.Draw(edge), 0, 0, (0, 0, 0, WM_EDGE_ALPHA), stroke),
+        (ImageDraw.Draw(body), 0, 0, (255, 255, 255, WM_TEXT_ALPHA), 0),
+    ):
+        cx = x0
+        for ch, w in zip(text, widths):
+            layer.text((cx + dx, pad + dy), ch, font=font, fill=color,
+                       anchor="la", stroke_width=sw, stroke_fill=color)
+            cx += w + spacing
+        if with_rule:
+            ry = y_base - text_h * 0.30 + dy
+            layer.rectangle(
+                [pad + dx, ry, pad + rule_w + dx, ry + rule_th],
+                fill=(255, 255, 255, WM_RULE_ALPHA if color[0] == 255
+                      else WM_SHADOW_ALPHA))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(max(1.0, size * WM_SHADOW_BLUR)))
+    out = Image.alpha_composite(Image.alpha_composite(shadow, edge), body)
+    bbox = out.getbbox()
+    if bbox: out = out.crop(bbox)
+    return out.resize((max(1, out.width // WM_SS),
+                       max(1, out.height // WM_SS)), Image.LANCZOS)
+
+def watermark_png_bytes(fp, text=WM_TEXT):
+    """Lossless PNG bytes of fp with the signature pasted bottom-right.
+    Font size = short side x 0.028, right margin = W x 0.032,
+    bottom margin = H x 0.040. Returns None on failure."""
+    if Image is None: return None
+    try:
+        with Image.open(fp) as im:
+            if im.mode not in ("RGB", "RGBA"): im = im.convert("RGB")
+            im.load()
+            W, H = im.size
+            size_px = max(12, int(round(min(W, H) * 0.028)))
+            sig = render_signature(text, size_px)
+            x = max(0, W - int(round(W * 0.032)) - sig.width)
+            y = max(0, H - int(round(H * 0.040)) - sig.height)
+            im.paste(sig, (x, y), sig)
+            buf = io.BytesIO()
+            im.save(buf, format="PNG", optimize=True)
+            return buf.getvalue()
+    except Exception:
+        return None
+
+class PackageBuildError(RuntimeError):
+    pass
+
+def drop_legacy_package_zip(pkg_id):
+    """Lazy packages keep only metadata (image refs + copy); any pre-built
+    packages/<id>.zip from the old flow is redundant and removed."""
+    try: os.remove(os.path.join(PACKAGES, pkg_id + ".zip"))
+    except OSError: pass
+
+def sweep_legacy_package_zips():
+    """Delete old pre-built ZIPs whose metadata record is complete enough
+    to rebuild on download (image_ids + copy). Orphan ZIPs with no
+    metadata are kept: they may be the only copy."""
+    pkgs = {p["id"]: p for p in load_json(PKG_INDEX, [])}
+    try: names = os.listdir(PACKAGES)
+    except OSError: return
+    for name in names:
+        if not name.endswith(".zip"): continue
+        pkg = pkgs.get(name[:-4])
+        if pkg and pkg.get("image_ids") and "title" in pkg:
+            drop_legacy_package_zip(pkg["id"])
+
+# ---- Export metadata stripping (Douyin package copies only) ----
+# Stored originals keep their ComfyUI metadata (prompt parsing / info
+# panel need it); package exports must not leak prompt/workflow/EXIF.
+# Chunk/segment-level removal only: image data bytes are kept verbatim,
+# no pixel re-encode, no resolution or quality change.
+_PNG_DROP = {b"tEXt", b"iTXt", b"zTXt", b"eXIf", b"tIME"}
+
+def _strip_png(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n": return data
+    out = [data[:8]]; pos = 8
+    while pos + 8 <= len(data):
+        ln = struct.unpack(">I", data[pos:pos+4])[0]
+        typ = data[pos+4:pos+8]
+        end = pos + 12 + ln
+        if end > len(data): return data  # malformed: leave untouched
+        if typ not in _PNG_DROP: out.append(data[pos:end])
+        pos = end
+        if typ == b"IEND": break
+    return b"".join(out)
+
+def _strip_jpeg(data):
+    if data[:2] != b"\xff\xd8": return data
+    out = [data[:2]]; pos = 2
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF: return data  # malformed: leave untouched
+        marker = data[pos+1]
+        if marker == 0xDA:  # SOS: scan data follows verbatim
+            out.append(data[pos:]); return b"".join(out)
+        ln = struct.unpack(">H", data[pos+2:pos+4])[0]
+        if ln < 2 or pos + 2 + ln > len(data): return data
+        seg = data[pos:pos+2+ln]
+        # drop APP1 (EXIF/XMP), APP13 (Photoshop IRB), COM; keep APP0
+        # JFIF, APP2 ICC, APP14 Adobe (needed for correct decoding)
+        if marker not in (0xE1, 0xED, 0xFE): out.append(seg)
+        pos += 2 + ln
+    out.append(data[pos:])
+    return b"".join(out)
+
+def _strip_webp(data):
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP": return data
+    out = []; pos = 12
+    while pos + 8 <= len(data):
+        typ = data[pos:pos+4]
+        ln = struct.unpack("<I", data[pos+4:pos+8])[0]
+        end = pos + 8 + ln + (ln & 1)
+        if end > len(data): return data
+        if typ not in (b"EXIF", b"XMP "):
+            chunk = bytearray(data[pos:end])
+            if typ == b"VP8X" and ln >= 1:
+                chunk[8] &= ~0x0C  # clear EXIF/XMP feature flags
+            out.append(bytes(chunk))
+        pos = end
+    body = b"WEBP" + b"".join(out)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+def strip_export_metadata(data):
+    """Remove ComfyUI prompt/workflow text, EXIF and similar metadata
+    from an exported copy, losslessly (container-level only)."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n": return _strip_png(data)
+    if data[:2] == b"\xff\xd8": return _strip_jpeg(data)
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP": return _strip_webp(data)
+    return data
+
+
+def build_package_zip_to(pkg, items, dest):
+    """Build the Douyin ZIP on demand into dest (a temp file): per image
+    the original (pixels untouched, ComfyUI/EXIF metadata stripped) + a
+    lossless watermarked PNG (also metadata-free), plus the copy txt.
+    No cropping. Stored originals keep their metadata. Raises
+    PackageBuildError instead of producing an incomplete ZIP."""
+    used = {}; failed = []
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED) as z:
+        for i in items:
+            try: fp = ensure_original_path(i)
+            except Exception: fp = None
+            if not fp or not os.path.isfile(fp):
+                failed.append(i.get("original_name") or i["id"]); continue
+            name = i["original_name"] or (i["id"] + os.path.splitext(fp)[1])
+            if name in used:
+                stem, ext = os.path.splitext(name); used[name] += 1; name = "%s_%d%s" % (stem, used[name], ext)
+            else:
+                used[name] = 1
+            with open(fp, "rb") as f: raw = f.read()
+            z.writestr("原图/" + name, strip_export_metadata(raw))
+            wm = watermark_png_bytes(fp)
+            if not wm:
+                failed.append(name + "（水印生成失败）"); continue
+            z.writestr("水印/" + os.path.splitext(name)[0] + ".png",
+                       strip_export_metadata(wm))
+        if failed:
+            raise PackageBuildError(
+                "有 %d 张原图拉取失败（%s），未生成不完整的 ZIP，请稍后重试"
+                % (len(failed), "、".join(failed[:3])))
+        z.writestr("文案.txt", copy_text(pkg))
+
+PAGE_FILE = os.path.join(BASE, "static", "index.html")
+# PWA assets served without login (install needs them before auth).
+# Whitelist only: request path -> (file in static/, content type, cache).
+PWA_FILES = {
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json", "no-cache"),
+    "/sw.js": ("sw.js", "application/javascript", "no-cache"),
+    "/icon-192.png": ("icon-192.png", "image/png", "public, max-age=86400"),
+    "/icon-512.png": ("icon-512.png", "image/png", "public, max-age=86400"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png", "public, max-age=86400"),
+}
+_ICON_CACHE = {}
+def icon_png_bytes(size):
+    """PWA icon, generated on the fly (geometric landscape) so the repo
+    needs no binary assets. A real static/icon-<size>.png, if present,
+    takes precedence (see PWA serving)."""
+    if size in _ICON_CACHE: return _ICON_CACHE[size]
+    if Image is None: return None
+    img = Image.new("RGB", (size, size), (245, 245, 247))
+    d = ImageDraw.Draw(img)
+    m = size * 0.16
+    d.rounded_rectangle([m, m, size - m, size - m], radius=size * 0.10,
+                        fill=(255, 255, 255), outline=(210, 210, 218),
+                        width=max(2, size // 64))
+    # sun + mountains, clipped to the card by drawing inside margins
+    cx, cy, r = size * 0.66, size * 0.38, size * 0.085
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(245, 176, 65))
+    d.polygon([(size * 0.24, size * 0.72), (size * 0.44, size * 0.42),
+               (size * 0.58, size * 0.60), (size * 0.68, size * 0.48),
+               (size * 0.78, size * 0.72)], fill=(94, 129, 172))
+    buf = io.BytesIO(); img.save(buf, "PNG")
+    _ICON_CACHE[size] = buf.getvalue()
+    return _ICON_CACHE[size]
+_PAGE_CACHE = {"mtime": None, "html": ""}
+def page_html():
+    """Frontend lives in static/index.html (split out for branch-parallel
+    development). Reloaded when the file changes; deploy must sync
+    static/ together with app.py."""
+    try:
+        mtime = os.path.getmtime(PAGE_FILE)
+        if _PAGE_CACHE["mtime"] != mtime:
+            with open(PAGE_FILE, encoding="utf-8") as f:
+                _PAGE_CACHE["html"] = f.read()
+            _PAGE_CACHE["mtime"] = mtime
+        return _PAGE_CACHE["html"]
+    except OSError:
+        return "<!DOCTYPE html><title>图库</title><p>前端文件缺失：static/index.html 未部署。</p>"
+
+
+def parse_multipart(body, content_type):
+    m = re.search(r"boundary=([^;]+)", content_type or "")
+    if not m: return {}, {}
+    boundary = m.group(1).strip().strip('"').encode()
+    fields, files = {}, {}
+    for part in body.split(b"--" + boundary):
+        if b"\r\n\r\n" not in part: continue
+        head, data = part.split(b"\r\n\r\n", 1)
+        data = data.rstrip(b"\r\n")
+        if data.endswith(b"--"): data = data[:-2].rstrip(b"\r\n")
+        name_m = re.search(rb'name="([^"]+)"', head)
+        if not name_m: continue
+        name = name_m.group(1).decode()
+        file_m = re.search(rb'filename="([^"]*)"', head)
+        if file_m and file_m.group(1):
+            files[name] = (os.path.basename(file_m.group(1).decode("utf-8", "ignore")), data)
+        else:
+            fields[name] = data.decode("utf-8", "ignore")
+    return fields, files
+
+CTYPE = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+         ".webp": "image/webp", ".gif": "image/gif"}
+
+# CSP: the frontend is one inline <style>/<script> page with inline
+# onclick handlers, hence 'unsafe-inline' for script/style; everything
+# else is same-origin only (no external fonts/scripts/images at all).
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
+       "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
+       "connect-src 'self'; manifest-src 'self'; worker-src 'self'; "
+       "font-src 'self'; base-uri 'self'; form-action 'self'; "
+       "frame-ancestors 'none'; object-src 'none'")
+ALLOWED_HOSTS = {h.strip().lower() for h in
+                 os.environ.get("GALLERY_ALLOWED_HOSTS", "").split(",") if h.strip()}
+
+
+# ---- manual refresh queue ----
+# The puller may run on another host, so a
+# click in the UI only records a request here; the puller daemon polls
+# GET /api/refresh every ~10s, runs a pull cycle, and reports back via
+# POST /api/refresh/report. State survives restarts in refresh_state.json.
+REFRESH_COOLDOWN = 15      # seconds after a finished pull
+REFRESH_STALE = 900        # requested/running older than this = dead
+
+def load_refresh():
+    st = load_json(REFRESH_FILE, None)
+    if not isinstance(st, dict) or "status" not in st:
+        st = {"status": "idle", "requested_at": 0, "started_at": 0,
+              "finished_at": 0, "added": 0, "sources": []}
+    return st
+
+def save_refresh(st):
+    tmp = REFRESH_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False)
+    os.replace(tmp, REFRESH_FILE)
+
+def refresh_public(st):
+    now = int(time.time())
+    out = dict(st)
+    out["pending"] = st["status"] in ("requested", "running")
+    out["stale"] = bool(out["pending"] and
+                        now - max(st.get("requested_at", 0),
+                                  st.get("started_at", 0)) > REFRESH_STALE)
+    out["cooldown_left"] = max(
+        0, REFRESH_COOLDOWN - (now - st.get("finished_at", 0))) \
+        if st["status"] in ("done", "error") else 0
+    return out
+
+# ---- public REST API v1 (/api/v1/...) ----
+# Bearer API keys managed in Settings -> API 接口. Only sha256 hashes
+# are stored (api_keys.json, mode 600); the plaintext key is shown once
+# at creation. Scopes: "read" (GET only) and "write" (all). The
+# internal /api/* surface and the upload-token mechanism are untouched.
+API_RATE_LIMIT = 120          # requests per key per minute
+API_RATE_WINDOW = 60
+API_KEYS_LOCK = threading.Lock()
+_api_rate = {}                # key id -> [timestamps]
+
+def load_api_keys():
+    data = load_json(API_KEYS_FILE, [])
+    return data if isinstance(data, list) else []
+
+def save_api_keys(keys):
+    save_private_json(API_KEYS_FILE, keys)
+
+def api_key_public(k):
+    return {"id": k["id"], "name": k.get("name", ""),
+            "scope": k.get("scope", "read"),
+            "masked": k.get("masked", "••••"),
+            "created_at": k.get("created_at"),
+            "last_used_at": k.get("last_used_at")}
+
+def create_api_key(name, scope):
+    plain = "gk_live_" + secrets.token_urlsafe(32)
+    rec = {"id": secrets.token_hex(8),
+           "name": (name or "").strip()[:60] or "未命名",
+           "scope": "write" if scope == "write" else "read",
+           "hash": hashlib.sha256(plain.encode()).hexdigest(),
+           "masked": plain[:12] + "••••" + plain[-4:],
+           "created_at": int(time.time()), "last_used_at": None}
+    with API_KEYS_LOCK:
+        keys = load_api_keys(); keys.append(rec); save_api_keys(keys)
+    return rec, plain
+
+def find_api_key(plain):
+    if not plain:
+        return None
+    digest = hashlib.sha256(plain.encode()).hexdigest()
+    for k in load_api_keys():
+        if hmac.compare_digest(k.get("hash", ""), digest):
+            return k
+    return None
+
+def touch_api_key(kid):
+    now = int(time.time())
+    with API_KEYS_LOCK:
+        keys = load_api_keys()
+        for k in keys:
+            if k["id"] == kid:
+                if now - (k.get("last_used_at") or 0) > 60:
+                    k["last_used_at"] = now; save_api_keys(keys)
+                break
+
+def api_rate_check(kid):
+    """Sliding window; returns (allowed, remaining, retry_after)."""
+    now = time.time()
+    with API_KEYS_LOCK:
+        hits = [t for t in _api_rate.get(kid, [])
+                if now - t < API_RATE_WINDOW]
+        if len(hits) >= API_RATE_LIMIT:
+            _api_rate[kid] = hits
+            return False, 0, max(1, int(hits[0] + API_RATE_WINDOW - now) + 1)
+        hits.append(now); _api_rate[kid] = hits
+        return True, API_RATE_LIMIT - len(hits), 0
+
+def ingest_image(orig, data, fields):
+    """Shared ingest for /api/upload and POST /api/v1/images.
+    Returns (item, duplicate, restored_from_trash)."""
+    digest = hashlib.sha256(data).hexdigest()
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        if ensure_hashes(items): save_index(items)
+        dup = next((i for i in items if i.get("sha256") == digest), None)
+        restored = bool(dup and dup.get("deleted_at") and restore_item(dup))
+        if restored: save_index(items)
+    if dup:
+        return dup, True, restored
+    prompt = fields.get("prompt", "") or extract_prompt(data)
+    category = fields.get("category", "") or classify(prompt, orig)
+    tags = [t.strip() for t in re.split(r"[,，]", fields.get("tags", ""))
+            if t.strip()]
+    date = time.strftime("%Y-%m-%d")
+    ext = os.path.splitext(orig)[1].lower() or ".png"
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"): ext = ".png"
+    iid = secrets.token_hex(8)
+    rel = os.path.join(category, date, iid + ext)
+    fp = os.path.join(DATA, rel)
+    os.makedirs(os.path.dirname(fp), exist_ok=True)
+    with open(fp, "wb") as f: f.write(data)
+    make_thumb(data, iid)
+    threading.Thread(target=make_preview, args=(fp, iid),
+                     daemon=True).start()
+    w, h = image_size(data)
+    item = {"id": iid, "original_name": orig, "relpath": rel,
+            "category": category, "tags": tags, "prompt": prompt,
+            "date": date, "size": len(data), "width": w, "height": h,
+            "uploaded_at": int(time.time()), "favorite": False,
+            "sha256": digest, "gen": extract_gen_meta(data)}
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        dup = next((i for i in items if i.get("sha256") == digest), None)
+        if dup:
+            for pth in (fp, thumb_path(iid),
+                        os.path.join(PREVIEWS, iid + ".webp"),
+                        os.path.join(PREVIEWS, iid + ".jpg")):
+                try: os.remove(pth)
+                except OSError: pass
+            return dup, True, False
+        items.append(item); save_index(items)
+    if gh_configured(): enqueue_lfs([iid])
+    return item, False, False
+
+def openapi_spec():
+    def op(summary, scope="read"):
+        return {"summary": summary,
+                "security": [{"bearerAuth": []}],
+                "x-required-scope": scope,
+                "responses": {"200": {"description": "OK"},
+                              "401": {"description": "Missing/invalid API key"},
+                              "403": {"description": "Scope insufficient"},
+                              "404": {"description": "Not found"},
+                              "429": {"description": "Rate limited"}}}
+    paths = {
+        "/health": {"get": {"summary": "Health check (no auth)",
+                            "responses": {"200": {"description": "OK"}}}},
+        "/images": {"get": op("List images (paginated, searchable)"),
+                    "post": op("Upload image (multipart)", "write")},
+        "/images/{id}": {"get": op("Image detail"),
+                         "patch": op("Update tags/category/favorite", "write"),
+                         "delete": op("Move image to trash", "write")},
+        "/images/{id}/file": {"get": op("Download thumb/preview/original")},
+        "/categories": {"get": op("Category counts")},
+        "/stats": {"get": op("Totals and storage")},
+        "/refresh": {"post": op("Trigger notebook pull", "write")},
+        "/refresh/status": {"get": op("Pull status")},
+        "/packages": {"get": op("List publish packages"),
+                      "post": op("Create publish package", "write")},
+        "/packages/{id}/download": {"get": op("Download package ZIP")},
+    }
+    return {"openapi": "3.0.3",
+            "info": {"title": "sorrel Gallery API", "version": "1.0.0",
+                     "description": "ComfyUI image gallery REST API. "
+                     "Full docs: GET /api/v1/docs"},
+            "servers": [{"url": "/api/v1"}],
+            "paths": paths,
+            "components": {"securitySchemes": {"bearerAuth": {
+                "type": "http", "scheme": "bearer",
+                "description": "API key from Settings -> API 接口; "
+                               "X-API-Key header also accepted"}}}}
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send_response(self, code, message=None):
+        # Single choke point for security headers on every response
+        # (page, API, images, share pages, downloads).
+        super().send_response(code, message)
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy",
+                         getattr(self, "_referrer_policy", "same-origin"))
+        self.send_header("Permissions-Policy",
+                         "camera=(), microphone=(), geolocation=(), "
+                         "payment=(), usb=()")
+        pending = getattr(self, "_pending_cookie", None)
+        if pending:
+            self._pending_cookie = None
+            self.send_header("Set-Cookie", pending)
+    def send_json(self, obj, code=200, extra=None):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if getattr(self, "_cors", False):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            for k, v in getattr(self, "_rate_headers", {}).items():
+                self.send_header(k, v)
+        for k, v in (extra or {}).items():
+            for one in (v if isinstance(v, list) else [v]):
+                self.send_header(k, one)
+        self.end_headers(); self.wfile.write(body)
+    def session_token(self):
+        c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        return c["gallery_session"].value if "gallery_session" in c else ""
+    def authed(self):
+        tok = self.session_token()
+        rec, renewed = session_lookup(tok)
+        if not rec: return False
+        self._session_rec = rec
+        if renewed:
+            # sliding renewal: push the cookie's Max-Age out too, on
+            # whichever entry point (root domain or /gallery/) this
+            # request came through
+            self._pending_cookie = self.session_cookie(tok)
+        return True
+    def client_ip(self):
+        """Source IP for login rate limiting.
+
+        Trust boundary: the app binds 127.0.0.1 only, so the direct
+        peer is always the local nginx; the real client is conveyed by
+        proxy headers. Cloudflare (when proxied) sets CF-Connecting-IP,
+        the reverse proxy / nginx append X-Forwarded-For (nginx config in
+        deploy/ sets X-Forwarded-For/X-Real-IP explicitly). A client
+        hitting the origin port directly could spoof these headers to
+        rotate the rate-limit key, so failures also carry a progressive
+        delay and PBKDF2 cost; the lock is a brake, not the only wall.
+        """
+        candidates = [self.headers.get("CF-Connecting-IP", ""),
+                      (self.headers.get("X-Forwarded-For", "")
+                       .split(",")[0].strip()),
+                      self.headers.get("X-Real-IP", "")]
+        for cand in candidates:
+            try:
+                return str(ipaddress.ip_address(cand.strip()))
+            except ValueError:
+                continue
+        return self.client_address[0]
+    def csrf_ok(self):
+        """Same-origin check for state-changing requests (defense in
+        depth on top of SameSite=Lax). Browsers always send Origin on
+        POST/PATCH/DELETE; the puller/backup authenticate with the
+        X-Upload-Token custom header instead, which a cross-site form
+        cannot set, so those pass through to their own auth check."""
+        if self.headers.get("X-Upload-Token"):
+            return True
+        origin = self.headers.get("Origin", "")
+        referer = self.headers.get("Referer", "")
+        src = origin or referer
+        if not src:
+            return False
+        host = (urllib.parse.urlparse(src).hostname or "").lower()
+        if not host:
+            return False
+        own = {(self.headers.get("Host", "") or "").split(":")[0].lower(),
+               (self.headers.get("X-Forwarded-Host", "")
+                or "").split(":")[0].lower()}
+        return host in ALLOWED_HOSTS or host in own
+    def request_is_https(self):
+        if self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() == "https":
+            return True
+        for h in ("Origin", "Referer"):
+            if (self.headers.get(h, "") or "").startswith("https://"):
+                return True
+        return False
+    def cookie_path(self, base_hint=""):
+        """Session cookie Path for the entry point in use. The gallery is
+        reachable both under a /gallery/ path prefix (nginx strips
+        the prefix) and at the domain root, so the path
+        cannot be hard-coded. The frontend sends its base path; fall back
+        to the Referer directory, then Host. Only whitelisted values."""
+        if base_hint in ("/", "/gallery/"): return base_hint
+        ref = urllib.parse.urlparse(self.headers.get("Referer", "")).path
+        if ref.startswith("/gallery/") or ref == "/gallery": return "/gallery/"
+        if ref: return "/"
+        host = (self.headers.get("Host", "") or "").split(":")[0].lower()
+        return "/gallery/" if host.startswith("status.") else "/"
+    def session_cookie(self, tok, base_hint=""):
+        secure = "; Secure" if self.request_is_https() else ""
+        return (f"gallery_session={tok}; Path={self.cookie_path(base_hint)}; "
+                f"HttpOnly; SameSite=Lax; Max-Age=2592000{secure}")
+    def token_ok(self, supplied=""):
+        tok = self.headers.get("X-Upload-Token", "") or supplied
+        return bool(tok) and hmac.compare_digest(hash_secret(CFG.get("salt", ""), tok), CFG.get("token_hash", ""))
+    def read_body(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return self.rfile.read(n) if n else b""
+    def find_item(self, iid):
+        return next((i for i in load_json(INDEX, []) if i["id"] == iid), None)
+    def serve_file(self, fp, ctype, download_name=None, cache_control=None,
+                   extra_headers=None):
+        size = os.path.getsize(fp)
+        etag = '"%x-%x"' % (size, int(os.path.getmtime(fp)))
+        if (not download_name and not cache_control
+                and self.headers.get("If-None-Match") == etag):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers(); return
+        self.send_response(200); self.send_header("Content-Type", ctype)
+        if getattr(self, "_cors", False):
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(size))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", cache_control or "private, max-age=86400")
+        for k, v in (extra_headers or {}).items(): self.send_header(k, v)
+        if download_name:
+            self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
+        self.end_headers()
+        with open(fp, "rb") as f:
+            while True:
+                chunk = f.read(262144)
+                if not chunk: break
+                self.wfile.write(chunk)
+
+    def send_share_html(self, html, code=200):
+        body = html.encode()
+        self._referrer_policy = "no-referrer"
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Robots-Tag", "noindex")
+        self.end_headers(); self.wfile.write(body)
+
+    def serve_share(self, token, kind):
+        """Public (no login) share page / preview / download. Every
+        failure except download-not-allowed returns the same generic
+        gone page so links cannot be probed for existence."""
+        share = find_share(token)
+        if not share or share["expires_at"] <= time.time():
+            return self.send_share_html(share_gone_html(), 410)
+        item = self.find_item(share["image_id"])
+        if not item or item.get("deleted_at"):
+            return self.send_share_html(share_gone_html(), 410)
+        fp = item_path(item)
+        if not os.path.isfile(fp) and not (item.get("lfs") or {}).get("oid"):
+            return self.send_share_html(share_gone_html(), 410)
+        self._referrer_policy = "no-referrer"
+        noindex = {"X-Robots-Tag": "noindex"}
+        if kind is None:
+            return self.send_share_html(
+                share_page_html(token, bool(share.get("allow_download"))))
+        if kind == "preview":
+            # 1600px preview only; never fall back to the original
+            # (it carries full resolution + generation metadata).
+            pv = preview_file(item["id"]) or (make_preview(fp, item["id"]) if os.path.isfile(fp) else None)
+            if pv:
+                return self.serve_file(
+                    pv, "image/webp" if pv.endswith(".webp") else "image/jpeg",
+                    cache_control="no-store", extra_headers=noindex)
+            if os.path.isfile(thumb_path(item["id"])):
+                return self.serve_file(thumb_path(item["id"]), "image/jpeg",
+                                       cache_control="no-store",
+                                       extra_headers=noindex)
+            return self.send_share_html(share_gone_html(), 410)
+        # kind == "download"
+        if not share.get("allow_download"):
+            return self.send_share_html(share_gone_html(), 403)
+        try: fp = ensure_original_path(item)
+        except Exception: fp = None
+        if not fp:
+            return self.send_share_html(share_gone_html(), 410)
+        ext = os.path.splitext(fp)[1].lower() or ".png"
+        return self.serve_file(
+            fp, CTYPE.get(ext, "application/octet-stream"),
+            download_name="shared-image" + ext,
+            cache_control="no-store", extra_headers=noindex)
+
+    # ---- public API v1 ----
+    def api_error(self, code, message, status, extra=None):
+        return self.send_json({"error": {"code": code, "message": message}},
+                              status, extra=extra)
+
+    def api_base_url(self):
+        host = (self.headers.get("X-Forwarded-Host")
+                or self.headers.get("Host") or "127.0.0.1:8090")
+        host = host.split(",")[0].strip()
+        proto = self.headers.get("X-Forwarded-Proto") or (
+            "https" if self.request_is_https() else "http")
+        prefix = "/gallery" if host.startswith("status.") else ""
+        return "%s://%s%s" % (proto, host, prefix)
+
+    def api_image(self, item):
+        gen = item.get("gen") or {}
+        base = self.api_base_url()
+        return {
+            "id": item["id"], "filename": item.get("original_name", ""),
+            "category": item.get("category", ""),
+            "tags": item.get("tags", []),
+            "width": item.get("width"), "height": item.get("height"),
+            "size": item.get("size"),
+            "prompt": item.get("prompt", ""),
+            "model": gen.get("model", ""), "loras": gen.get("loras", []),
+            "seed": gen.get("seed"), "steps": gen.get("steps"),
+            "cfg": gen.get("cfg"), "sampler": gen.get("sampler", ""),
+            "favorite": bool(item.get("favorite")),
+            "date": item.get("date", ""),
+            "created_at": item.get("uploaded_at"),
+            "urls": {
+                "thumb": "%s/api/v1/images/%s/file?variant=thumb"
+                         % (base, item["id"]),
+                "preview": "%s/api/v1/images/%s/file?variant=preview"
+                           % (base, item["id"]),
+                "original": "%s/api/v1/images/%s/file?variant=original"
+                            % (base, item["id"])}}
+
+    def api_package(self, pkg):
+        return {"id": pkg["id"], "created_at": pkg.get("created_at"),
+                "status": pkg.get("status", "pending"),
+                "image_ids": pkg.get("image_ids", []),
+                "title": pkg.get("title", ""), "body": pkg.get("body", ""),
+                "hashtags": pkg.get("hashtags", []),
+                "source": pkg.get("source", ""),
+                "scheduled_date": pkg.get("scheduled_date", ""),
+                "download_url": "%s/api/v1/packages/%s/download"
+                                % (self.api_base_url(), pkg["id"])}
+
+    def do_OPTIONS(self):
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/v1"):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods",
+                             "GET, POST, PATCH, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers",
+                             "Authorization, X-API-Key, Content-Type")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Content-Length", "0")
+            self.end_headers(); return
+        self.send_json({"error": "not found"}, 404)
+
+    def handle_api_v1(self, method):
+        """Returns True if the request was an /api/v1 request."""
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+        if not (path == "/api/v1" or path.startswith("/api/v1/")):
+            return False
+        self._cors = True
+        sub = path[len("/api/v1"):] or "/"
+        q = urllib.parse.parse_qs(u.query)
+        def q1(name, default=""):
+            v = q.get(name, [default])
+            return v[0] if v else default
+        # public endpoints
+        if sub == "/health" and method == "GET":
+            self.send_json({"ok": True, "service": "sorrel-gallery",
+                            "version": "v1", "time": int(time.time())})
+            return True
+        if sub == "/openapi.json" and method == "GET":
+            self.send_json(openapi_spec()); return True
+        if sub == "/docs" and method == "GET":
+            fp = os.path.join(BASE, "API.md")
+            if os.path.isfile(fp):
+                with open(fp, "rb") as f: body = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type",
+                                 "text/markdown; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers(); self.wfile.write(body)
+            else:
+                self.api_error("not_found", "docs not deployed", 404)
+            return True
+        # auth
+        auth = self.headers.get("Authorization", "")
+        plain = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        plain = plain or self.headers.get("X-API-Key", "").strip()
+        key = find_api_key(plain)
+        if not key:
+            self.api_error("unauthorized",
+                           "missing or invalid API key", 401,
+                           extra={"WWW-Authenticate": "Bearer"})
+            return True
+        allowed, remaining, retry = api_rate_check(key["id"])
+        self._rate_headers = {
+            "X-RateLimit-Limit": str(API_RATE_LIMIT),
+            "X-RateLimit-Remaining": str(remaining)}
+        if not allowed:
+            self.api_error("rate_limited", "too many requests", 429,
+                           extra={"Retry-After": str(retry)})
+            return True
+        touch_api_key(key["id"])
+        if method != "GET" and key.get("scope") != "write":
+            self.api_error("forbidden",
+                           "this API key is read-only", 403)
+            return True
+        try:
+            self.route_api_v1(method, sub, q1)
+        except BrokenPipeError:
+            pass
+        except Exception as e:
+            try:
+                self.api_error("internal_error", str(e)[:200], 500)
+            except Exception:
+                pass
+        return True
+
+    def route_api_v1(self, method, sub, q1):
+        items_all = lambda: [i for i in load_json(INDEX, [])
+                             if not i.get("deleted_at")]
+        if sub == "/images" and method == "GET":
+            try:
+                page = max(1, int(q1("page", "1")))
+                page_size = min(200, max(1, int(q1("page_size", "50"))))
+            except ValueError:
+                return self.api_error("bad_request",
+                                      "page/page_size must be integers", 400)
+            items = items_all()
+            needle = q1("q").strip().lower()
+            if needle:
+                items = [i for i in items if needle in (
+                    (i.get("prompt") or "") + " " +
+                    (i.get("original_name") or "") + " " +
+                    " ".join(i.get("tags") or []) + " " +
+                    ((i.get("gen") or {}).get("model") or "")).lower()]
+            if q1("category"):
+                items = [i for i in items
+                         if i.get("category") == q1("category")]
+            if q1("favorite") in ("1", "true", "yes"):
+                items = [i for i in items if i.get("favorite")]
+            if q1("date_from"):
+                items = [i for i in items
+                         if (i.get("date") or "") >= q1("date_from")]
+            if q1("date_to"):
+                items = [i for i in items
+                         if (i.get("date") or "") <= q1("date_to")]
+            sort = q1("sort", "newest")
+            if sort == "oldest":
+                items.sort(key=lambda i: i.get("uploaded_at", 0))
+            elif sort == "size_desc":
+                items.sort(key=lambda i: i.get("size", 0), reverse=True)
+            elif sort == "size_asc":
+                items.sort(key=lambda i: i.get("size", 0))
+            else:
+                items.sort(key=lambda i: i.get("uploaded_at", 0),
+                           reverse=True)
+            total = len(items)
+            chunk = items[(page - 1) * page_size: page * page_size]
+            return self.send_json({
+                "items": [self.api_image(i) for i in chunk],
+                "page": page, "page_size": page_size, "total": total,
+                "total_pages": (total + page_size - 1) // page_size})
+        if sub == "/images" and method == "POST":
+            body = self.read_body()
+            fields, files = parse_multipart(
+                body, self.headers.get("Content-Type", ""))
+            if "file" not in files:
+                return self.api_error("bad_request",
+                                      "multipart field 'file' required", 400)
+            orig, data = files["file"]
+            if not data:
+                return self.api_error("bad_request", "empty file", 400)
+            item, dup, restored = ingest_image(orig, data, fields)
+            return self.send_json(
+                {"item": self.api_image(item), "duplicate": dup,
+                 "restored_from_trash": restored},
+                200 if dup else 201)
+        m = re.match(r"^/images/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            item = self.find_item(m.group(1))
+            if not item or item.get("deleted_at"):
+                return self.api_error("not_found", "image not found", 404)
+            return self.send_json({"item": self.api_image(item)})
+        if m and method == "PATCH":
+            try: patch = json.loads(self.read_body() or b"{}")
+            except Exception: patch = None
+            if not isinstance(patch, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                item = next((i for i in items if i["id"] == m.group(1)
+                             and not i.get("deleted_at")), None)
+                if not item:
+                    return self.api_error("not_found",
+                                          "image not found", 404)
+                if "tags" in patch:
+                    tags = patch["tags"]
+                    if isinstance(tags, str):
+                        tags = re.split(r"[,，]", tags)
+                    item["tags"] = [str(t).strip() for t in tags
+                                    if str(t).strip()]
+                if "favorite" in patch:
+                    item["favorite"] = bool(patch["favorite"])
+                newcat = patch.get("category")
+                if isinstance(newcat, str) and newcat.strip() \
+                        and newcat.strip() != item["category"]:
+                    newcat = newcat.strip()
+                    ext = os.path.splitext(item["relpath"])[1]
+                    rel = os.path.join(newcat, item["date"],
+                                       item["id"] + ext)
+                    fp = os.path.join(DATA, rel)
+                    os.makedirs(os.path.dirname(fp), exist_ok=True)
+                    try:
+                        os.replace(os.path.join(DATA, item["relpath"]), fp)
+                        item["relpath"] = rel
+                    except OSError:
+                        pass
+                    item["category"] = newcat
+                save_index(items)
+            return self.send_json({"item": self.api_image(item)})
+        if m and method == "DELETE":
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                item = next((i for i in items if i["id"] == m.group(1)
+                             and not i.get("deleted_at")), None)
+                if not item:
+                    return self.api_error("not_found",
+                                          "image not found", 404)
+                trash_item(item); save_index(items)
+            return self.send_json({"ok": True, "trashed": True,
+                                   "id": m.group(1)})
+        m = re.match(r"^/images/([0-9a-f]+)/file$", sub)
+        if m and method == "GET":
+            item = self.find_item(m.group(1))
+            if not item or item.get("deleted_at"):
+                return self.api_error("not_found", "image not found", 404)
+            variant = q1("variant", "original")
+            if variant not in ("thumb", "preview", "original"):
+                return self.api_error(
+                    "bad_request",
+                    "variant must be thumb|preview|original", 400)
+            fp = item_path(item)
+            if variant == "thumb":
+                if not os.path.isfile(fp):
+                    try: fp = ensure_original_path(item) or fp
+                    except Exception: pass
+                if make_thumb(fp, item["id"]):
+                    return self.serve_file(thumb_path(item["id"]),
+                                           "image/jpeg",
+                                           cache_control="no-store")
+                return self.api_error("gone", "thumbnail unavailable", 404)
+            if variant == "preview":
+                if not os.path.isfile(fp) and not preview_file(item["id"]):
+                    try: fp = ensure_original_path(item) or fp
+                    except Exception: pass
+                pv = make_preview(fp, item["id"])
+                if pv:
+                    return self.serve_file(
+                        pv, "image/webp" if pv.endswith(".webp")
+                        else "image/jpeg", cache_control="no-store")
+                return self.api_error("gone", "preview unavailable", 404)
+            try:
+                fp = ensure_original_path(item)
+            except LfsError as e:
+                return self.api_error("upstream_error",
+                                      "original fetch failed: %s" % e, 422)
+            if not fp or not os.path.isfile(fp):
+                return self.api_error("gone", "original unavailable", 404)
+            return self.serve_file(
+                fp, CTYPE.get(os.path.splitext(fp)[1].lower(),
+                              "application/octet-stream"),
+                download_name=item.get("original_name"),
+                cache_control="no-store")
+        if sub == "/categories" and method == "GET":
+            counts = {}
+            for i in items_all():
+                counts[i.get("category", "")] = \
+                    counts.get(i.get("category", ""), 0) + 1
+            return self.send_json({"categories": [
+                {"name": k, "count": v} for k, v in
+                sorted(counts.items(), key=lambda x: -x[1])]})
+        if sub == "/stats" and method == "GET":
+            items = items_all()
+            counts = {}
+            for i in items:
+                counts[i.get("category", "")] = \
+                    counts.get(i.get("category", ""), 0) + 1
+            st = storage_info()
+            return self.send_json({
+                "total_images": len(items),
+                "favorites": sum(1 for i in items if i.get("favorite")),
+                "categories": counts,
+                "storage": {"total_bytes": st["total"],
+                            "quota_bytes": st["quota"],
+                            "percent": st["percent"],
+                            "parts": st["parts"]}})
+        if sub == "/refresh" and method == "POST":
+            self.read_body()
+            now = int(time.time())
+            with REFRESH_LOCK:
+                st = load_refresh(); pub = refresh_public(st)
+                if pub["pending"] and not pub["stale"]:
+                    return self.send_json({**pub, "deduped": True})
+                if pub["cooldown_left"] > 0:
+                    return self.send_json({**pub, "cooldown": True})
+                st = {"status": "requested", "requested_at": now,
+                      "started_at": 0, "finished_at": 0, "added": 0,
+                      "sources": []}
+                save_refresh(st)
+            return self.send_json(refresh_public(st), 202)
+        if sub == "/refresh/status" and method == "GET":
+            with REFRESH_LOCK: st = load_refresh()
+            return self.send_json(refresh_public(st))
+        if sub == "/packages" and method == "GET":
+            pkgs = sorted(load_json(PKG_INDEX, []),
+                          key=lambda p: p["created_at"], reverse=True)
+            return self.send_json(
+                {"packages": [self.api_package(p) for p in pkgs]})
+        if sub == "/packages" and method == "POST":
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            ids = d.get("image_ids") or d.get("ids") or []
+            if not isinstance(ids, list) or not ids:
+                return self.api_error(
+                    "bad_request", "image_ids (non-empty list) required",
+                    400)
+            with INDEX_LOCK:
+                all_items = {i["id"]: i for i in items_all()}
+                items = [all_items[i] for i in ids if i in all_items]
+            if not items:
+                return self.api_error("bad_request",
+                                      "none of the images exist", 400)
+            source, copy = "template", None
+            if d.get("ai"):
+                try:
+                    copy = ai_copy(items); source = "ai"
+                except RuntimeError as e:
+                    return self.api_error("ai_failed", str(e), 422)
+            if copy is None:
+                copy = template_copy(items)
+            pkg = {"id": secrets.token_hex(8),
+                   "created_at": int(time.time()),
+                   "image_ids": [i["id"] for i in items],
+                   "status": "pending", "source": source, **copy}
+            pkg["missing"] = len(ids) - len(items)
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                pkgs.append(pkg); save_packages(pkgs)
+            return self.send_json({"package": self.api_package(pkg)}, 201)
+        m = re.match(r"^/packages/([0-9a-f]+)/download$", sub)
+        if m and method == "GET":
+            pkg = next((p for p in load_json(PKG_INDEX, [])
+                        if p["id"] == m.group(1)), None)
+            if not pkg:
+                return self.api_error("not_found", "package not found", 404)
+            all_items = {i["id"]: i for i in items_all()}
+            items = [all_items[i] for i in pkg["image_ids"]
+                     if i in all_items]
+            gone = len(pkg["image_ids"]) - len(items)
+            if gone:
+                return self.api_error(
+                    "gone", "%d image(s) in package no longer exist" % gone,
+                    422)
+            fd, tmp = tempfile.mkstemp(prefix="douyin_pkg_",
+                                       suffix=".zip")
+            os.close(fd)
+            try:
+                build_package_zip_to(pkg, items, tmp)
+            except PackageBuildError as e:
+                try: os.remove(tmp)
+                except OSError: pass
+                return self.api_error("build_failed", str(e), 422)
+            fname = "douyin_%s.zip" % time.strftime(
+                "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
+            try:
+                return self.serve_file(tmp, "application/zip", fname,
+                                       cache_control="no-store")
+            finally:
+                try: os.remove(tmp)
+                except OSError: pass
+        return self.api_error("not_found", "unknown endpoint", 404)
+
+    def do_GET(self):
+        if self.handle_api_v1("GET"): return
+        u = urllib.parse.urlparse(self.path); path = u.path
+        if path in ("/", "/index.html"):
+            body = page_html().encode()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+        if path in PWA_FILES:
+            fname, ctype, cache = PWA_FILES[path]
+            fp = os.path.join(BASE, "static", fname)
+            if os.path.isfile(fp):
+                with open(fp, "rb") as f: body = f.read()
+            elif fname.startswith("icon-") or fname == "apple-touch-icon.png":
+                size = 512 if "512" in fname else 192
+                body = icon_png_bytes(size)
+                if not body: return self.send_json({"error": "not found"}, 404)
+            else:
+                return self.send_json({"error": "not found"}, 404)
+            self.send_response(200); self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers(); self.wfile.write(body); return
+        if path == "/api/images":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            items = sorted((i for i in load_json(INDEX, []) if not i.get("deleted_at")),
+                           key=lambda i: i["uploaded_at"], reverse=True)
+            return self.send_json({"items": items})
+        if path == "/api/images/changes":
+            # lightweight live-refresh poll: client sends its newest
+            # uploaded_at watermark + known total, server returns only
+            # items at/after the watermark (client dedupes by id, so
+            # same-second uploads are not missed). since=0 (empty
+            # gallery) returns just the newest (total-known) items.
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            q = urllib.parse.parse_qs(u.query)
+            def qint(name):
+                try: return int(q.get(name, ["0"])[0])
+                except ValueError: return 0
+            since, known = qint("since"), qint("total")
+            items = sorted((i for i in load_json(INDEX, [])
+                            if not i.get("deleted_at")),
+                           key=lambda i: i["uploaded_at"], reverse=True)
+            if since > 0:
+                new = [i for i in items if i["uploaded_at"] >= since][:100]
+            else:
+                new = items[:max(0, min(len(items) - known, 100))]
+            return self.send_json({
+                "total": len(items),
+                "latest": items[0]["uploaded_at"] if items else 0,
+                "items": new})
+        if path == "/api/prompt-favs":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json({"favorites": load_json(PROMPT_FAVS, [])})
+        if path == "/api/trash":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            with INDEX_LOCK:
+                cleanup_expired_trash()
+                items = sorted((i for i in load_json(INDEX, []) if i.get("deleted_at")),
+                               key=lambda i: i["deleted_at"], reverse=True)
+            return self.send_json({"items": items, "keep_days": TRASH_KEEP_DAYS})
+        if path == "/api/storage":
+            if not (self.authed() or self.token_ok()):
+                return self.send_json({"error": "unauthorized"}, 401)
+            with INDEX_LOCK: cleanup_expired_trash()
+            return self.send_json(storage_info())
+        if path == "/api/api-keys":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json({"keys": [api_key_public(k)
+                                            for k in load_api_keys()]})
+        if path == "/api/sessions":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(
+                {"sessions": session_list(self.session_token())})
+        if path == "/api/github/status":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(gh_status())
+        if path == "/api/filebase/status":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(fb_status())
+        if path == "/api/ai/settings":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            cfg = ai_settings(); key = cfg["api_key"]
+            return self.send_json({"base_url": cfg["base_url"], "model": cfg["model"],
+                                   "style": cfg["style"],
+                                   "configured": bool(key),
+                                   "masked": ("••••" + key[-4:]) if len(key) >= 4 else ("••••" if key else "")})
+        if path == "/api/sources":
+            # puller authenticates with the upload token; UI with session
+            if not (self.authed() or self.token_ok()):
+                return self.send_json({"error": "unauthorized"}, 401)
+            with INDEX_LOCK: sources = load_sources()
+            return self.send_json({"sources": sources})
+        if path == "/api/refresh":
+            # UI polls status; puller daemon polls for pending requests
+            if not (self.authed() or self.token_ok()):
+                return self.send_json({"error": "unauthorized"}, 401)
+            with REFRESH_LOCK: st = load_refresh()
+            return self.send_json(refresh_public(st))
+        if path == "/api/packages":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            pkgs = sorted(load_json(PKG_INDEX, []), key=lambda p: p["created_at"], reverse=True)
+            return self.send_json({"packages": pkgs})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/download$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            pkg = next((p for p in load_json(PKG_INDEX, []) if p["id"] == m.group(1)), None)
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            all_items = {i["id"]: i for i in load_json(INDEX, [])
+                         if not i.get("deleted_at")}
+            items = [all_items[i] for i in pkg["image_ids"] if i in all_items]
+            gone = len(pkg["image_ids"]) - len(items)
+            if gone:
+                return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
+                                       "（可能已删除），无法打包下载" % gone}, 422)
+            # lazy packaging: build into a temp file only now, pulling
+            # originals from local disk or GitHub LFS; nothing is kept
+            # in packages/ afterwards
+            fd, tmp = tempfile.mkstemp(prefix="douyin_pkg_", suffix=".zip")
+            os.close(fd)
+            try:
+                build_package_zip_to(pkg, items, tmp)
+            except PackageBuildError as e:
+                try: os.remove(tmp)
+                except OSError: pass
+                return self.send_json({"error": str(e)}, 422)
+            drop_legacy_package_zip(pkg["id"])
+            fname = "douyin_%s.zip" % time.strftime("%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
+            try:
+                return self.serve_file(tmp, "application/zip", fname)
+            finally:
+                try: os.remove(tmp)
+                except OSError: pass
+        m = re.match(r"^/s/([A-Za-z0-9_-]+)(?:/(preview|download))?$", path)
+        if m:
+            return self.serve_share(m.group(1), m.group(2))
+        if path == "/api/shares":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            now = time.time()
+            shares = sorted(load_shares(), key=lambda x: x["created_at"],
+                            reverse=True)
+            return self.send_json(
+                {"shares": [share_public(x, now) for x in shares]})
+        if path.startswith("/thumb/"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            iid = path[7:]
+            item = self.find_item(iid)
+            if not item: return self.send_json({"error": "not found"}, 404)
+            fp = item_path(item)
+            if not os.path.isfile(fp):
+                try: fp = ensure_original_path(item) or fp
+                except Exception: pass
+            if make_thumb(fp, iid):
+                return self.serve_file(thumb_path(iid), "image/jpeg")
+            if not os.path.isfile(fp): return self.send_json({"error": "gone"}, 404)
+            return self.serve_file(fp, CTYPE.get(os.path.splitext(fp)[1].lower(), "application/octet-stream"))
+        if path.startswith("/preview/"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            iid = path[9:]
+            item = self.find_item(iid)
+            if not item: return self.send_json({"error": "not found"}, 404)
+            fp = item_path(item)
+            if not os.path.isfile(fp) and not preview_file(iid):
+                try: fp = ensure_original_path(item) or fp
+                except Exception: pass
+            pv = make_preview(fp, iid)
+            if pv:
+                return self.serve_file(pv, "image/webp" if pv.endswith(".webp") else "image/jpeg")
+            if not os.path.isfile(fp): return self.send_json({"error": "gone"}, 404)
+            return self.serve_file(fp, CTYPE.get(os.path.splitext(fp)[1].lower(), "application/octet-stream"))
+        if path.startswith("/img/"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            item = self.find_item(path[5:])
+            if not item: return self.send_json({"error": "not found"}, 404)
+            try: fp = ensure_original_path(item)
+            except LfsError as e:
+                return self.send_json({"error": "原图在 GitHub LFS，拉取失败：%s" % e}, 422)
+            if not fp or not os.path.isfile(fp): return self.send_json({"error": "gone"}, 404)
+            dl = item["original_name"] if "dl=1" in u.query else None
+            return self.serve_file(fp, CTYPE.get(os.path.splitext(fp)[1].lower(), "application/octet-stream"), dl)
+        self.send_json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if self.handle_api_v1("POST"): return
+        path = urllib.parse.urlparse(self.path).path
+        if not self.csrf_ok():
+            return self.send_json({"error": "forbidden"}, 403)
+        if path == "/api/login":
+            ip = self.client_ip()
+            remaining = login_lock_remaining(ip)
+            if remaining > 0:
+                return self.send_json(
+                    {"error": "尝试次数过多，请 %d 分钟后再试"
+                              % max(1, (remaining + 59) // 60)},
+                    429, extra={"Retry-After": str(remaining)})
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            pw = d.get("password", "") if isinstance(d, dict) else ""
+            if isinstance(pw, str) and pw and verify_password(pw):
+                login_record_success(ip)
+                tok = session_create(self.headers.get("User-Agent", ""))
+                return self.send_json(
+                    {"ok": True},
+                    extra={"Set-Cookie": self.session_cookie(
+                        tok, d.get("base", ""))})
+            locked = login_record_failure(ip)
+            # progressive delay blunts IP-rotation attacks; the error
+            # stays generic either way
+            time.sleep(1.0 if locked else 0.5)
+            if locked:
+                return self.send_json(
+                    {"error": "尝试次数过多，请 %d 分钟后再试"
+                              % max(1, (locked + 59) // 60)},
+                    429, extra={"Retry-After": str(locked)})
+            return self.send_json({"error": "密码不对"}, 401)
+        if path == "/api/sessions/revoke-others":
+            if not self.authed():
+                return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            n = session_revoke_others(self.session_token())
+            return self.send_json({"ok": True, "revoked": n})
+        m = re.match(r"^/api/images/([^/]+)/shares$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            days = d.get("days", 7)
+            if isinstance(days, bool) or days not in SHARE_DAYS:
+                return self.send_json(
+                    {"error": "有效期只能选 1 / 7 / 30 天"}, 400)
+            item = self.find_item(m.group(1))
+            if not item or item.get("deleted_at"):
+                return self.send_json({"error": "图片不存在"}, 404)
+            token = secrets.token_urlsafe(32)
+            now = int(time.time())
+            share = {"id": secrets.token_hex(8),
+                     "token_hash": share_token_hash(token),
+                     "image_id": item["id"], "created_at": now,
+                     "expires_at": now + int(days) * 86400,
+                     "allow_download": bool(d.get("allow_download", False))}
+            with SHARES_LOCK:
+                shares = load_shares()
+                while any(x["id"] == share["id"] for x in shares):
+                    share["id"] = secrets.token_hex(8)
+                shares.append(share); save_shares(shares)
+            public = {k: share[k] for k in
+                      ("id", "image_id", "created_at", "expires_at",
+                       "allow_download")}
+            # plaintext token appears only in this creation response
+            return self.send_json({"ok": True, "share": public,
+                                   "token": token, "path": "s/" + token})
+        if path == "/api/api-keys":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            if not isinstance(d, dict): d = {}
+            rec, plain = create_api_key(str(d.get("name", "")),
+                                        d.get("scope", "read"))
+            # plaintext key appears only in this creation response
+            return self.send_json({"ok": True, "key": plain,
+                                   "record": api_key_public(rec)})
+        if path == "/api/prompt-favs":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            prompt = str(d.get("prompt", "")).strip()
+            if not prompt: return self.send_json({"error": "empty"}, 400)
+            with INDEX_LOCK:
+                favs = load_json(PROMPT_FAVS, [])
+                if prompt in favs: favs.remove(prompt); on = False
+                else: favs.insert(0, prompt); on = True
+                tmp = PROMPT_FAVS + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f: json.dump(favs, f, ensure_ascii=False)
+                os.replace(tmp, PROMPT_FAVS)
+            return self.send_json({"ok": True, "favorite": on, "favorites": favs})
+        if path == "/api/logout":
+            self.read_body()
+            # server-side revocation: the cookie value is useless after
+            # this even if copied; clear both entry-point paths
+            session_revoke(self.session_token())
+            secure = "; Secure" if self.request_is_https() else ""
+            clear = ["gallery_session=; Path=%s; HttpOnly; SameSite=Lax; "
+                     "Max-Age=0%s" % (p, secure) for p in ("/", "/gallery/")]
+            return self.send_json({"ok": True},
+                                  extra={"Set-Cookie": clear})
+        if path in ("/api/batch/delete", "/api/batch/zip"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: ids = json.loads(self.read_body() or b"{}").get("ids", [])
+            except Exception: ids = []
+            if path == "/api/batch/delete":
+                with INDEX_LOCK:
+                    items = load_json(INDEX, [])
+                    removed = 0
+                    for i in items:
+                        if i["id"] in ids and trash_item(i): removed += 1
+                    save_index(items)
+                return self.send_json({"ok": True, "removed": removed, "trashed": True})
+            items = [i for i in load_json(INDEX, []) if i["id"] in ids and not i.get("deleted_at")]
+            buf = io.BytesIO(); used = {}
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+                for i in items:
+                    try: fp = ensure_original_path(i)
+                    except Exception: fp = None
+                    if not fp or not os.path.isfile(fp): continue
+                    name = i["original_name"] or (i["id"] + os.path.splitext(fp)[1])
+                    if name in used:
+                        stem, ext = os.path.splitext(name)
+                        used[name] += 1; name = f"{stem}_{used[name]}{ext}"
+                    else:
+                        used[name] = 1
+                    z.write(fp, name)
+            data = buf.getvalue()
+            self.send_response(200); self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", 'attachment; filename="gallery.zip"')
+            self.end_headers(); self.wfile.write(data); return
+        m = re.match(r"^/api/trash/([0-9a-f]+)/restore$", path)
+        if m or path == "/api/trash/empty":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                if path == "/api/trash/empty":
+                    n = 0; keep = []
+                    for i in items:
+                        if i.get("deleted_at"): purge_item(i); n += 1
+                        else: keep.append(i)
+                    save_index(keep)
+                    return self.send_json({"ok": True, "purged": n})
+                item = next((i for i in items if i["id"] == m.group(1)), None)
+                if not item or not restore_item(item):
+                    return self.send_json({"error": "not found"}, 404)
+                save_index(items)
+            return self.send_json({"ok": True, "item": item})
+        if path == "/api/backup/status":
+            if not self.token_ok(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            status = {"at": int(d.get("at") or time.time()),
+                      "ok": bool(d.get("ok")), "files": int(d.get("files") or 0),
+                      "bytes": int(d.get("bytes") or 0),
+                      "error": str(d.get("error", ""))[:300]}
+            tmp = BACKUP_STATUS + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f: json.dump(status, f)
+            os.replace(tmp, BACKUP_STATUS)
+            return self.send_json({"ok": True})
+        if path == "/api/packages/cleanup-old":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            cutoff = time.time() - 30 * 86400
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, []); keep, n, freed = [], 0, 0
+                for pkg in pkgs:
+                    ts = pkg.get("published_at") or pkg.get("created_at", 0)
+                    if pkg.get("status") == "published" and ts < cutoff:
+                        zp = os.path.join(PACKAGES, pkg["id"] + ".zip")
+                        try: freed += os.path.getsize(zp); os.remove(zp)
+                        except OSError: pass
+                        n += 1
+                    else: keep.append(pkg)
+                save_packages(keep)
+            return self.send_json({"ok": True, "removed": n, "freed": freed})
+        if path == "/api/refresh":
+            # manual "pull new images now" from the UI (login + CSRF
+            # already enforced by do_POST); dedupe + cooldown here
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            now = int(time.time())
+            with REFRESH_LOCK:
+                st = load_refresh()
+                pub = refresh_public(st)
+                if pub["pending"] and not pub["stale"]:
+                    return self.send_json({**pub, "deduped": True})
+                if pub["cooldown_left"] > 0:
+                    return self.send_json({**pub, "cooldown": True})
+                st = {"status": "requested", "requested_at": now,
+                      "started_at": 0, "finished_at": 0, "added": 0,
+                      "sources": []}
+                save_refresh(st)
+            return self.send_json(refresh_public(st))
+        if path == "/api/refresh/report":
+            # puller daemon reports running/done/error (upload token)
+            if not self.token_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            now = int(time.time())
+            with REFRESH_LOCK:
+                st = load_refresh()
+                status = d.get("status")
+                if status == "running":
+                    st["status"] = "running"; st["started_at"] = now
+                elif status in ("done", "error"):
+                    st["status"] = status; st["finished_at"] = now
+                    try: st["added"] = max(0, int(d.get("added") or 0))
+                    except Exception: st["added"] = 0
+                    srcs = []
+                    for x in (d.get("sources") or [])[:20]:
+                        if isinstance(x, dict):
+                            srcs.append({
+                                "name": str(x.get("name") or "")[:60],
+                                "status": "ok" if x.get("status") == "ok" else "error",
+                                "added": max(0, int(x.get("added") or 0))
+                                if str(x.get("added") or "0").isdigit() else 0})
+                    st["sources"] = srcs
+                save_refresh(st)
+            return self.send_json(refresh_public(st))
+        if path == "/api/sources":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            url = normalize_source_url(d.get("url", ""))
+            if not url:
+                return self.send_json({"error": "链接格式不对，请粘贴完整的 notebook 链接"}, 400)
+            with INDEX_LOCK:
+                sources = load_sources()
+                existing = next((s for s in sources if s["url"] == url), None)
+                if existing:
+                    return self.send_json({"ok": True, "existed": True, "source": existing})
+                src = {"id": secrets.token_hex(6),
+                       "name": (d.get("name") or "").strip() or default_source_name(url),
+                       "url": url, "enabled": True, "status": "unknown",
+                       "last_ok_at": None, "last_check_at": None, "last_error": "",
+                       "pulled_count": 0, "created_at": int(time.time())}
+                sources.append(src); save_sources(sources)
+            return self.send_json({"ok": True, "source": src})
+        if path == "/api/sources/status":
+            # puller reports per-source connectivity after each cycle
+            if not (self.authed() or self.token_ok()):
+                return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            now = int(time.time())
+            with INDEX_LOCK:
+                sources = load_sources()
+                for res in d.get("results", []):
+                    src = next((s for s in sources
+                                if s["id"] == res.get("id") or s["url"] == res.get("url")), None)
+                    if not src: continue
+                    src["last_check_at"] = int(res.get("checked_at") or now)
+                    if res.get("status") == "ok":
+                        src["status"] = "ok"; src["last_error"] = ""
+                        src["last_ok_at"] = int(res.get("last_ok_at") or now)
+                    elif res.get("status") == "error":
+                        src["status"] = "error"
+                        src["last_error"] = str(res.get("error", ""))[:200]
+                    delta = res.get("pulled_delta") or 0
+                    if isinstance(delta, int) and delta > 0:
+                        src["pulled_count"] = src.get("pulled_count", 0) + delta
+                save_sources(sources)
+            return self.send_json({"ok": True, "sources": sources})
+        if path in ("/api/github/settings", "/api/github/test",
+                    "/api/github/migrate", "/api/github/cleanup-local"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            if path == "/api/github/settings":
+                cur = gh_settings()
+                owner = (d.get("owner") or cur["owner"]).strip()
+                repo = (d.get("repo") or cur["repo"]).strip()
+                branch = (d.get("branch") or cur["branch"]).strip() or "main"
+                if d.get("clear_token"): token = ""
+                elif (d.get("token") or "").strip(): token = d["token"].strip()
+                else: token = cur["token"]
+                if not re.match(r"^[A-Za-z0-9_.-]+$", owner) or not re.match(r"^[A-Za-z0-9_.-]+$", repo):
+                    return self.send_json({"error": "owner/repo 格式不对"}, 400)
+                save_gh_settings(owner, repo, branch, token)
+                return self.send_json({"ok": True, **gh_status()})
+            if not gh_configured():
+                return self.send_json({"error": "尚未配置 GitHub LFS：请先填仓库和 PAT"}, 400)
+            if path == "/api/github/test":
+                cfg = gh_settings()
+                try:
+                    repo = gh_api("GET", "/repos/%s/%s" % (cfg["owner"], cfg["repo"]))
+                except LfsError as e:
+                    return self.send_json({"error": str(e)}, 422)
+                return self.send_json({"ok": True, "private": bool(repo.get("private")),
+                                       "default_branch": repo.get("default_branch", ""),
+                                       "warning": "" if repo.get("private") else "警告：该仓库不是私有仓库，原图会公开！请改用私有仓库。"})
+            if path == "/api/github/migrate":
+                started = enqueue_lfs()
+                return self.send_json({"ok": True, "started": started, **gh_status()})
+            # cleanup-local: destructive, needs explicit confirmation
+            if not d.get("confirm"):
+                return self.send_json({"error": "清理本地原图需要二次确认"}, 400)
+            n, freed = cleanup_local_originals()
+            return self.send_json({"ok": True, "cleaned": n, "freed": freed, **gh_status()})
+        if path in ("/api/filebase/settings", "/api/filebase/test",
+                    "/api/filebase/sync"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            if path == "/api/filebase/settings":
+                cur = fb_settings()
+                access = (d.get("access_key") or "").strip() or cur["access_key"]
+                if d.get("clear_secret"): secret = ""
+                elif (d.get("secret_key") or "").strip():
+                    secret = d["secret_key"].strip()
+                else: secret = cur["secret_key"]
+                bucket = (d.get("bucket") or cur["bucket"]).strip()
+                endpoint = (d.get("endpoint") or cur["endpoint"]).strip()
+                if not re.match(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", bucket):
+                    return self.send_json({"error": "bucket 名称格式不对"}, 400)
+                if not re.match(r"^https://", endpoint):
+                    return self.send_json({"error": "endpoint 需以 https:// 开头"}, 400)
+                save_fb_settings(access, secret, bucket, endpoint)
+                return self.send_json({"ok": True, **fb_status()})
+            if not fb_configured():
+                return self.send_json(
+                    {"error": "尚未配置 Filebase：请先填 Access Key 和 Secret Key"}, 400)
+            if path == "/api/filebase/test":
+                try: fb_test()
+                except LfsError as e:
+                    return self.send_json({"error": str(e)}, 422)
+                return self.send_json({"ok": True, **fb_status()})
+            if not gh_configured():
+                return self.send_json(
+                    {"error": "GitHub LFS 未配置，无法读取密文"}, 400)
+            started = fb_sync_all()
+            return self.send_json({"ok": True, "started": started,
+                                   **fb_status()})
+        if path == "/api/ai/settings":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            cur = ai_settings()
+            base = (d.get("base_url") or cur["base_url"]).strip()
+            model = (d.get("model") or cur["model"]).strip()
+            if d.get("clear_key"): key = ""
+            elif (d.get("api_key") or "").strip(): key = d["api_key"].strip()
+            else: key = cur["api_key"]
+            if not re.match(r"^https?://", base):
+                return self.send_json({"error": "Base URL 需以 http(s):// 开头"}, 400)
+            style = cur["style"]
+            if isinstance(d.get("style"), dict):
+                for k in DEFAULT_STYLE:
+                    if isinstance(d["style"].get(k), str):
+                        style[k] = d["style"][k][:1000]
+            save_ai_settings(base, model, key, style)
+            return self.send_json({"ok": True, "configured": bool(key)})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/candidates$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            with INDEX_LOCK:
+                pkg = next((p for p in load_json(PKG_INDEX, [])
+                            if p["id"] == m.group(1)), None)
+                if not pkg: return self.send_json({"error": "not found"}, 404)
+                all_items = {i["id"]: i for i in load_json(INDEX, [])
+                             if not i.get("deleted_at")}
+                items = [all_items[i] for i in pkg["image_ids"] if i in all_items]
+                if not items: return self.send_json({"error": "所选图片不存在"}, 400)
+            # AI call outside the lock; any failure (incl. no key) falls
+            # back to 3 template candidates instead of erroring out
+            try:
+                candidates = ai_candidates(items)
+                return self.send_json({"ok": True, "source": "ai",
+                                       "note": "AI 已生成 3 篇候选文案",
+                                       "candidates": candidates})
+            except RuntimeError as e:
+                return self.send_json({"ok": True, "source": "template",
+                                       "note": "模板兜底：%s" % e,
+                                       "candidates": template_candidates(items)})
+        if path == "/api/packages" or re.match(r"^/api/packages/[0-9a-f]+/regenerate$", path):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            use_template = bool(d.get("template"))
+            regen_id = path.split("/")[3] if path.endswith("/regenerate") else None
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                if regen_id:
+                    pkg = next((p for p in pkgs if p["id"] == regen_id), None)
+                    if not pkg: return self.send_json({"error": "not found"}, 404)
+                    ids = pkg["image_ids"]
+                else:
+                    ids = d.get("ids", [])
+                    pkg = None
+                all_items = {i["id"]: i for i in load_json(INDEX, []) if not i.get("deleted_at")}
+                items = [all_items[i] for i in ids if i in all_items]
+                if not items: return self.send_json({"error": "所选图片不存在"}, 400)
+            # AI call outside the lock (can take seconds)
+            source, copy = "template", None
+            if not use_template:
+                try:
+                    copy = ai_copy(items); source = "ai"
+                except RuntimeError as e:
+                    # 422 not 502: Cloudflare replaces origin 502 bodies
+                    return self.send_json({"error": str(e), "can_template": True}, 422)
+            if copy is None: copy = template_copy(items)
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                if regen_id:
+                    pkg = next((p for p in pkgs if p["id"] == regen_id), None)
+                    if not pkg: return self.send_json({"error": "not found"}, 404)
+                    pkg.update(copy); pkg["source"] = source
+                else:
+                    pkg = {"id": secrets.token_hex(8), "created_at": int(time.time()),
+                           "image_ids": [i["id"] for i in items], "status": "pending",
+                           "source": source, **copy}
+                    pkgs.append(pkg)
+                # lazy: store only refs + copy; ZIP is built on download
+                pkg["missing"] = len(pkg["image_ids"]) - len(items)
+                drop_legacy_package_zip(pkg["id"])
+                save_packages(pkgs)
+            return self.send_json({"ok": True, "package": pkg,
+                                   "note": "模板文案（未用 AI）" if source == "template" else "AI 文案已生成"})
+        if path == "/api/upload":
+            body = self.read_body()
+            fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
+            if not (self.authed() or self.token_ok(fields.get("token", ""))):
+                return self.send_json({"error": "unauthorized"}, 401)
+            if "file" not in files: return self.send_json({"error": "no file"}, 400)
+            orig, data = files["file"]
+            if not data: return self.send_json({"error": "empty"}, 400)
+            item, dup, restored = ingest_image(orig, data, fields)
+            if dup:
+                return self.send_json({"ok": True, "duplicate": True,
+                                       "restored_from_trash": restored,
+                                       "item": item})
+            return self.send_json({"ok": True, "item": item})
+        self.send_json({"error": "not found"}, 404)
+
+    def do_DELETE(self):
+        if self.handle_api_v1("DELETE"): return
+        if not self.csrf_ok():
+            return self.send_json({"error": "forbidden"}, 403)
+        if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+        m = re.match(r"^/api/api-keys/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with API_KEYS_LOCK:
+                keys = load_api_keys()
+                keep = [k for k in keys if k["id"] != m.group(1)]
+                if len(keep) == len(keys):
+                    return self.send_json({"error": "not found"}, 404)
+                save_api_keys(keep)
+            return self.send_json({"ok": True})
+        m = re.match(r"^/api/shares/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with SHARES_LOCK:
+                shares = load_shares()
+                keep = [x for x in shares if x["id"] != m.group(1)]
+                if len(keep) == len(shares):
+                    return self.send_json({"error": "not found"}, 404)
+                save_shares(keep)
+            return self.send_json({"ok": True})
+        m = re.match(r"^/api/sources/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with INDEX_LOCK:
+                save_sources([s for s in load_sources() if s["id"] != m.group(1)])
+            return self.send_json({"ok": True})
+        m = re.match(r"^/api/packages/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                save_packages([p for p in pkgs if p["id"] != m.group(1)])
+                try: os.remove(os.path.join(PACKAGES, m.group(1) + ".zip"))
+                except OSError: pass
+            return self.send_json({"ok": True})
+        m = re.match(r"^/api/trash/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                item = next((i for i in items if i["id"] == m.group(1) and i.get("deleted_at")), None)
+                if item:
+                    purge_item(item)
+                    save_index([i for i in items if i["id"] != m.group(1)])
+            return self.send_json({"ok": True, "purged": bool(item)})
+        iid = urllib.parse.urlparse(self.path).path.replace("/api/images/", "")
+        with INDEX_LOCK:
+            items = load_json(INDEX, [])
+            item = next((i for i in items if i["id"] == iid), None)
+            if item and trash_item(item): save_index(items)
+        self.send_json({"ok": True, "trashed": True})
+
+    def do_PATCH(self):
+        if self.handle_api_v1("PATCH"): return
+        if not self.csrf_ok():
+            return self.send_json({"error": "forbidden"}, 403)
+        if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+        try: patch = json.loads(self.read_body() or b"{}")
+        except Exception: patch = {}
+        m = re.match(r"^/api/sources/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with INDEX_LOCK:
+                sources = load_sources()
+                src = next((s for s in sources if s["id"] == m.group(1)), None)
+                if not src: return self.send_json({"error": "not found"}, 404)
+                url_changed = False
+                if "url" in patch:
+                    url = normalize_source_url(patch.get("url") or "")
+                    if not url:
+                        return self.send_json(
+                            {"error": "链接格式不对，请粘贴完整的 notebook 链接"}, 400)
+                    dup = next((x for x in sources
+                                if x["id"] != src["id"] and x["url"] == url), None)
+                    if dup:
+                        return self.send_json(
+                            {"error": "这个地址已经在了（" + dup.get("name", "") + "）"}, 409)
+                    if url != src["url"]:
+                        src["url"] = url; url_changed = True
+                        # new address: connectivity unknown until puller checks;
+                        # pulled_count is kept as historical stat
+                        src["status"] = "unknown"; src["last_error"] = ""
+                        src["last_check_at"] = None; src["last_ok_at"] = None
+                if "enabled" in patch: src["enabled"] = bool(patch["enabled"])
+                if isinstance(patch.get("name"), str):
+                    src["name"] = patch["name"].strip() or default_source_name(src["url"])
+                save_sources(sources)
+                return self.send_json({"ok": True, "source": src,
+                                       "url_changed": url_changed})
+        m = re.match(r"^/api/packages/([0-9a-f]+)$", urllib.parse.urlparse(self.path).path)
+        if m:
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                pkg = next((p for p in pkgs if p["id"] == m.group(1)), None)
+                if not pkg: return self.send_json({"error": "not found"}, 404)
+                copy_changed = False
+                for f in ("title", "body"):
+                    if f in patch and str(patch[f]) != pkg.get(f, ""):
+                        pkg[f] = str(patch[f]); copy_changed = True
+                if "hashtags" in patch:
+                    tags = patch["hashtags"]
+                    if isinstance(tags, str): tags = re.split(r"[\s,，]+", tags)
+                    tags = [t if t.startswith("#") else "#" + t for t in (str(t).strip() for t in tags) if t]
+                    if tags != pkg.get("hashtags"): pkg["hashtags"] = tags; copy_changed = True
+                if "scheduled_date" in patch:
+                    sd = str(patch.get("scheduled_date") or "").strip()
+                    if sd and not re.match(r"^\d{4}-\d{2}-\d{2}$", sd):
+                        return self.send_json({"error": "日期格式应为 YYYY-MM-DD"}, 400)
+                    pkg["scheduled_date"] = sd
+                if patch.get("status") in ("pending", "published"):
+                    pkg["status"] = patch["status"]
+                    if patch["status"] == "published":
+                        pkg["published_at"] = int(time.time())
+                    else:
+                        pkg.pop("published_at", None)
+                if copy_changed:
+                    all_items = {i["id"]: i for i in load_json(INDEX, []) if not i.get("deleted_at")}
+                    items = [all_items[i] for i in pkg["image_ids"] if i in all_items]
+                    pkg["missing"] = len(pkg["image_ids"]) - len(items)
+                    drop_legacy_package_zip(pkg["id"])
+                    # applying a generated candidate records its real
+                    # source; a plain manual edit stays "edited"
+                    pkg["source"] = (patch["source"] if patch.get("source")
+                                     in ("ai", "template", "edited") else "edited")
+                save_packages(pkgs)
+                return self.send_json({"ok": True, "package": pkg})
+        iid = urllib.parse.urlparse(self.path).path.replace("/api/images/", "")
+        with INDEX_LOCK:
+            items = load_json(INDEX, [])
+            for item in items:
+                if item["id"] == iid:
+                    if "tags" in patch: item["tags"] = patch["tags"]
+                    if "favorite" in patch: item["favorite"] = bool(patch["favorite"])
+                    newcat = patch.get("category", "").strip() if isinstance(patch.get("category"), str) else ""
+                    if newcat and newcat != item["category"]:
+                        ext = os.path.splitext(item["relpath"])[1]
+                        rel = os.path.join(newcat, item["date"], item["id"] + ext)
+                        fp = os.path.join(DATA, rel); os.makedirs(os.path.dirname(fp), exist_ok=True)
+                        try: os.replace(os.path.join(DATA, item["relpath"]), fp); item["relpath"] = rel
+                        except OSError: pass
+                        item["category"] = newcat
+                    save_index(items); return self.send_json({"ok": True, "item": item})
+        self.send_json({"error": "not found"}, 404)
+
+def _startup_backfill():
+    # seed ComfyUI sources + backfill content hashes off the request path
+    try:
+        with INDEX_LOCK:
+            load_sources()
+            if not os.path.isfile(SHARES_FILE): save_shares([])
+            if not os.path.isfile(GITHUB_CONFIG): save_gh_settings("", "gallery-originals", "main", "")
+            if not os.path.isfile(LFS_LEDGER): save_ledger(load_ledger())
+            cleanup_expired_trash()
+            sweep_legacy_package_zips()
+            items = load_json(INDEX, [])
+            if ensure_hashes(items): save_index(items)
+        # gen-meta backfill reads image files: do it off-lock so requests
+        # are not blocked, then merge by id under the lock
+        todo = [i for i in load_json(INDEX, []) if "gen" not in i]
+        if todo:
+            parsed = {}
+            for i in todo:
+                try: parsed[i["id"]] = extract_gen_meta_file(item_path(i))
+                except Exception:
+                    parsed[i["id"]] = {"model": "", "loras": [], "seed": None,
+                                       "steps": None, "cfg": None,
+                                       "sampler": "", "scheduler": ""}
+            with INDEX_LOCK:
+                items = load_json(INDEX, []); changed = False
+                for i in items:
+                    if "gen" not in i and i["id"] in parsed:
+                        i["gen"] = parsed[i["id"]]; changed = True
+                if changed: save_index(items)
+    except Exception:
+        pass
+
+if __name__ == "__main__":
+    with _sessions_lock:
+        _load_sessions(); _save_sessions(force=True)
+    threading.Thread(target=_startup_backfill, daemon=True).start()
+    if gh_configured():
+        try: encryption_key(create=True)
+        except Exception: pass
+        enqueue_lfs()  # retry queue + plaintext->encrypted migration
+    host = os.environ.get("GALLERY_HOST", "127.0.0.1")
+    port = int(os.environ.get("GALLERY_PORT", "8090"))
+    print("gallery listening on %s:%d" % (host, port), flush=True)
+    ThreadingHTTPServer((host, port), H).serve_forever()

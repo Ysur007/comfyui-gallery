@@ -1,0 +1,7 @@
+{
+  "gallery_url": "http://127.0.0.1:8090/api/upload",
+  "upload_token": "PASTE_UPLOAD_TOKEN_HERE",
+  "tags": "SaveToGallery",
+  "timeout_seconds": 120,
+  "retries": 3
+}
