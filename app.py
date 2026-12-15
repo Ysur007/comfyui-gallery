@@ -5263,7 +5263,18 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); path = u.path
         if path in ("/", "/index.html"):
             body = page_html().encode()
+            etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+            # no-cache + ETag: browsers must revalidate the shell on every
+            # load, so a deployed update takes effect without hard refresh
+            # (previously no cache headers -> heuristic caching served the
+            # old page, incl. pre-autofill-fix search box, for hours).
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("ETag", etag); self.end_headers(); return
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", etag)
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
         if path in PWA_FILES:
             fname, ctype, cache = PWA_FILES[path]
