@@ -6,6 +6,10 @@ the websocket (ProgressBar preview channel, exactly like the built-in
 node), and additionally encoded as a PNG with prompt/workflow metadata
 (like SaveImage) and uploaded asynchronously to the gallery, so the
 image is kept even though nothing is written to the ComfyUI output dir.
+
+Multiple gallery targets are supported (config "gallery_urls"): the same
+PNG is uploaded to every target in parallel, each with its own retries,
+so one gallery being unreachable never blocks saving to the others.
 """
 import hashlib
 import io
@@ -31,7 +35,11 @@ log = logging.getLogger("SaveToGallery")
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _CONFIG_PATH = os.path.join(_HERE, "config.json")
 _DEFAULTS = {
+    # Single target (legacy) and/or multiple targets. Each gallery_urls
+    # entry is either a URL string or {"name": ..., "url": ...,
+    # "upload_token": ...} (token defaults to the top-level one).
     "gallery_url": "http://127.0.0.1:8090/api/upload",
+    "gallery_urls": [],
     "upload_token": "",
     "tags": "SaveToGallery",
     "timeout_seconds": 120,
@@ -53,7 +61,40 @@ def _load_config():
     # Environment overrides win, so the token need not live in the file.
     cfg["gallery_url"] = os.environ.get("GALLERY_UPLOAD_URL", cfg["gallery_url"])
     cfg["upload_token"] = os.environ.get("GALLERY_UPLOAD_TOKEN", cfg["upload_token"])
+    env_urls = os.environ.get("GALLERY_UPLOAD_URLS", "").strip()
+    if env_urls:
+        cfg["gallery_urls"] = [u.strip() for u in env_urls.split(",") if u.strip()]
     return cfg
+
+
+def _targets(cfg):
+    """Normalized upload targets: [{name, url, upload_token}, ...].
+
+    gallery_urls (when non-empty) wins over the legacy gallery_url.
+    Duplicate URLs are dropped, order is kept.
+    """
+    raw = cfg.get("gallery_urls") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    targets, seen = [], set()
+    for entry in raw:
+        if isinstance(entry, dict):
+            url = str(entry.get("url") or "").strip()
+            name = str(entry.get("name") or "").strip()
+            token = str(entry.get("upload_token") or cfg.get("upload_token") or "")
+        else:
+            url, name = str(entry or "").strip(), ""
+            token = str(cfg.get("upload_token") or "")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        targets.append({"name": name or url, "url": url, "upload_token": token})
+    if not targets:
+        url = str(cfg.get("gallery_url") or "").strip()
+        if url:
+            targets.append({"name": url, "url": url,
+                            "upload_token": str(cfg.get("upload_token") or "")})
+    return targets
 
 
 def _metadata_disabled():
@@ -78,7 +119,7 @@ def _encode_png(img, prompt, extra_pnginfo):
     return buf.getvalue()
 
 
-def _upload_once(cfg, filename, data):
+def _upload_once(cfg, target, filename, data):
     boundary = uuid.uuid4().hex
     parts = []
     tags = str(cfg.get("tags") or "").strip()
@@ -92,11 +133,11 @@ def _upload_once(cfg, filename, data):
         + data + b"\r\n")
     parts.append(f"--{boundary}--\r\n".encode())
     req = urllib.request.Request(
-        cfg["gallery_url"], data=b"".join(parts), method="POST",
+        target["url"], data=b"".join(parts), method="POST",
         headers={
             "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "X-Upload-Token": cfg["upload_token"],
-            "User-Agent": "SaveToGallery/1.0",
+            "X-Upload-Token": target["upload_token"],
+            "User-Agent": "SaveToGallery/2.0",
         })
     timeout = float(cfg.get("timeout_seconds") or 120)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -107,32 +148,47 @@ def _upload_once(cfg, filename, data):
 
 
 def _upload_async(cfg, filename, data):
-    def run():
+    """Upload to every configured gallery target in parallel.
+
+    Each target retries independently; one gallery being down never
+    blocks or duplicates saving to the others (galleries dedupe by
+    content hash, so re-uploading the same PNG is safe).
+    """
+    targets = _targets(cfg)
+    if not targets:
+        log.error("[SaveToGallery] no gallery target configured; %s NOT saved",
+                  filename)
+        return
+
+    def run(target):
         retries = max(1, int(cfg.get("retries") or 3))
         last_err = None
         for attempt in range(1, retries + 1):
             try:
-                result = _upload_once(cfg, filename, data)
+                result = _upload_once(cfg, target, filename, data)
                 if result.get("duplicate"):
-                    log.info("[SaveToGallery] %s already in gallery (duplicate)",
-                             filename)
+                    log.info("[SaveToGallery] %s already in %s (duplicate)",
+                             filename, target["name"])
                 else:
                     item = result.get("item") or {}
-                    log.info("[SaveToGallery] uploaded %s -> %s/%s",
-                             filename, item.get("category"), item.get("date"))
+                    log.info("[SaveToGallery] uploaded %s -> %s %s/%s",
+                             filename, target["name"],
+                             item.get("category"), item.get("date"))
                 return
             except Exception as e:
                 last_err = e
-                log.warning("[SaveToGallery] upload %s attempt %d/%d failed: %s",
-                            filename, attempt, retries, e)
+                log.warning("[SaveToGallery] upload %s to %s attempt %d/%d "
+                            "failed: %s", filename, target["name"],
+                            attempt, retries, e)
                 if attempt < retries:
                     time.sleep(min(30, 2 ** attempt))
-        log.error("[SaveToGallery] upload %s FAILED after %d attempts: %s "
-                  "(image was shown in frontend but NOT saved to gallery)",
-                  filename, retries, last_err)
+        log.error("[SaveToGallery] upload %s to %s FAILED after %d attempts: "
+                  "%s (image was shown in frontend but NOT saved there)",
+                  filename, target["name"], retries, last_err)
 
-    threading.Thread(target=run, daemon=True,
-                     name=f"SaveToGallery-{filename}").start()
+    for target in targets:
+        threading.Thread(target=run, args=(target,), daemon=True,
+                         name=f"SaveToGallery-{target['name']}-{filename}").start()
 
 
 def _safe_prefix(prefix):
@@ -166,7 +222,7 @@ class SaveToGallery:
     def save_images(self, images, filename_prefix="ComfyUI", enabled=True,
                     prompt=None, extra_pnginfo=None):
         cfg = _load_config()
-        if enabled and not cfg.get("upload_token"):
+        if enabled and not any(t["upload_token"] for t in _targets(cfg)):
             log.error("[SaveToGallery] no upload_token in config.json and no "
                       "GALLERY_UPLOAD_TOKEN env; images will NOT be saved "
                       "to the gallery")

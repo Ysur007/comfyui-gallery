@@ -1,7 +1,16 @@
 {
-  "gallery_url": "http://127.0.0.1:8090/api/upload",
-  "upload_token": "PASTE_UPLOAD_TOKEN_HERE",
-  "tags": "SaveToGallery",
-  "timeout_seconds": 120,
-  "retries": 3
+    "gallery_urls": [
+        {
+            "name": "altare",
+            "url": "https://gallery.example.com/api/upload"
+        },
+        {
+            "name": "teleagent2",
+            "url": "https://gallery2.example.com/api/upload"
+        }
+    ],
+    "retries": 3,
+    "tags": "SaveToGallery",
+    "timeout_seconds": 120,
+    "upload_token": "PASTE_UPLOAD_TOKEN_HERE"
 }

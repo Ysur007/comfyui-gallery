@@ -42,6 +42,36 @@ def _gallery_upload_url():
         pass
     return "http://127.0.0.1:8090/api/upload"
 GALLERY_UPLOAD = _gallery_upload_url()
+def _gallery_upload_url_2():
+    """Optional second gallery (replica) for dual upload: env
+    GALLERY_UPLOAD_URL_2, else puller_config.json gallery_upload_url_2."""
+    if os.environ.get("GALLERY_UPLOAD_URL_2"):
+        return os.environ["GALLERY_UPLOAD_URL_2"]
+    try:
+        with open(os.path.join(BASE_DIR, "puller_config.json"),
+                  encoding="utf-8") as f:
+            return json.load(f).get("gallery_upload_url_2", "") or ""
+    except Exception:
+        return ""
+GALLERY_UPLOAD_2 = _gallery_upload_url_2()
+def _tailscale_proxy():
+    if os.environ.get("TAILSCALE_PROXY"):
+        return os.environ["TAILSCALE_PROXY"]
+    u = urllib.parse.urlsplit(os.environ.get(
+        "HTTPS_PROXY", "http://hatch-egress-proxy:3128"))
+    return "http://%s:3130" % (u.hostname or "hatch-egress-proxy")
+def _proxy_for(url):
+    """Tailnet addresses (short name, *.ts.net, 100.64.0.0/10) must go
+    through the Tailscale proxy port; public URLs go direct/env."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if "." not in host or host.endswith(".ts.net"):
+        return _tailscale_proxy()
+    parts = host.split(".")
+    if len(parts) == 4 and all(p.isdigit() for p in parts):
+        n = int(parts[0]) * 256 + int(parts[1])
+        if 100 * 256 + 64 <= n <= 100 * 256 + 127:
+            return _tailscale_proxy()
+    return ""
 GALLERY_BASE = os.environ.get(
     "GALLERY_BASE_URL",
     GALLERY_UPLOAD[:-len("/api/upload")] if GALLERY_UPLOAD.endswith("/api/upload")
@@ -238,18 +268,20 @@ def download_image(base, subfolder, filename):
     return data
 
 
-def upload_to_gallery(token, filename, subfolder, data):
+def _upload_one(token, filename, subfolder, data, url, proxy):
     if shutil.which("curl"):
         with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(filename)[1]) as tf:
             tf.write(data)
             tmp = tf.name
         try:
             cmd = ["curl", "-fsS", "--max-time", "600",
-                   "--speed-limit", "10240", "--speed-time", "60", "-K", "-",
-                   "-F", f"file=@{tmp};filename={filename}"]
+                   "--speed-limit", "10240", "--speed-time", "60", "-K", "-"]
+            if proxy:
+                cmd += ["--proxy", proxy]
+            cmd += ["-F", f"file=@{tmp};filename={filename}"]
             if subfolder:
                 cmd += ["-F", f"tags={subfolder}"]
-            cmd.append(GALLERY_UPLOAD)
+            cmd.append(url)
             # token via stdin config, not argv (ps-visible)
             out = subprocess.run(
                 cmd, check=True, capture_output=True, timeout=660,
@@ -275,15 +307,44 @@ def upload_to_gallery(token, filename, subfolder, data):
         + data + b"\r\n")
     parts.append(f"--{boundary}--\r\n".encode())
     req = urllib.request.Request(
-        GALLERY_UPLOAD, data=b"".join(parts), method="POST",
+        url, data=b"".join(parts), method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
                  "X-Upload-Token": token})
-    with urllib.request.urlopen(req, timeout=180) as r:
+    opener = (urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        if proxy else urllib.request.build_opener())
+    with opener.open(req, timeout=180) as r:
         res = json.loads(r.read().decode())
     if not res.get("ok"):
         raise IOError(f"gallery rejected upload: {res}")
     return res["item"], bool(res.get("duplicate"))
 
+def upload_to_gallery(token, filename, subfolder, data):
+    """Upload to the primary gallery and, if configured, the replica
+    (dual save). Each target is independent: a replica failure is
+    logged and left for the Altare->replica sync to backfill; a primary
+    failure raises so the caller retries (replica dedupes by content).
+    Returns (item, duplicate) from the primary."""
+    primary_err = None
+    result = None
+    try:
+        result = _upload_one(token, filename, subfolder, data,
+                             GALLERY_UPLOAD, _proxy_for(GALLERY_UPLOAD))
+    except Exception as e:
+        primary_err = e
+    if GALLERY_UPLOAD_2:
+        try:
+            _item2, dup2 = _upload_one(
+                token, filename, subfolder, data,
+                GALLERY_UPLOAD_2, _proxy_for(GALLERY_UPLOAD_2))
+            log(f"dual upload replica {'duplicate' if dup2 else 'ok'} "
+                f"{filename}")
+        except Exception as e:
+            log(f"dual upload replica FAILED {filename}: {e} "
+                f"(sync will backfill)")
+    if primary_err is not None:
+        raise primary_err
+    return result
 
 def pull_once(state, token):
     """One polling cycle. Returns (any_url_ok, pulled_count, detail).

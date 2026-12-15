@@ -5,13 +5,20 @@
 同时把带 prompt/workflow 元数据的 PNG 异步上传到图库
 （你的图库地址），自动分类入库，内容去重。
 
+支持**双边保存**：`config.json` 的 `gallery_urls` 可填多个图库
+（primary + replica），同一张图并行上传到每一边，各自重试、
+互不阻塞；一边连不上另一边照常保存。旧版单地址 `gallery_url`
+仍兼容（`gallery_urls` 非空时以它为准）。
+
 ## 安装
 
 1. 把 `SaveToGallery` 文件夹放进 ComfyUI 的 `custom_nodes/` 目录
    （即 `ComfyUI/custom_nodes/SaveToGallery/__init__.py` 存在）。
-2. 确认同目录 `config.json` 里 `upload_token` 已填（交付包已预填；
-   也可以改用环境变量 `GALLERY_UPLOAD_TOKEN`，图库地址可用
-   `GALLERY_UPLOAD_URL` 覆盖）。
+2. 确认同目录 `config.json` 里 `upload_token` 已填（交付包已预填
+   双边地址：primary 公网 + replica 公网域名；也可以改用环境变量
+   `GALLERY_UPLOAD_TOKEN`，地址可用 `GALLERY_UPLOAD_URLS`
+   逗号分隔覆盖）。replica 走公网 HTTPS 域名，
+   OpenI notebook 里也能直达双投。
 3. 重启 ComfyUI。
 4. 工作流里把 `SaveImageWebsocket` 换成 `Save to Gallery`
    （分类 image/gallery），images 输入接法不变。
