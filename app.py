@@ -38,6 +38,7 @@ FILEBASE_STATE = os.path.join(BASE, "filebase_state.json")
 QUARK_CONFIG = os.path.join(BASE, "quark_config.json")
 QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
+PREFERENCES_FILE = os.path.join(BASE, "preferences.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
 os.makedirs(DATA, exist_ok=True)
@@ -72,6 +73,26 @@ def save_private_json(path, obj):
     os.replace(tmp, path)
     try: os.chmod(path, 0o600)
     except OSError: pass
+
+PREFS_LOCK = threading.Lock()
+def load_preferences():
+    d = load_json(PREFERENCES_FILE, {})
+    if not isinstance(d, dict): d = {}
+    theme = d.get("theme") if d.get("theme") in (
+        "system", "light", "dark") else None
+    density = d.get("density") if d.get("density") in (
+        "comfortable", "compact") else None
+    return {"theme": theme, "density": density}
+
+def save_preferences(theme, density):
+    if theme not in ("system", "light", "dark"):
+        raise ValueError("theme")
+    if density not in ("comfortable", "compact"):
+        raise ValueError("density")
+    with PREFS_LOCK:
+        save_private_json(PREFERENCES_FILE,
+                          {"theme": theme, "density": density})
+    return {"theme": theme, "density": density}
 
 def valid_rating(v):
     """Star rating: int 0-5 (0 = unrated). bool is an int subclass,
@@ -3751,6 +3772,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/filebase/status":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json(fb_status())
+        if path == "/api/preferences":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(load_preferences())
         if path == "/api/quark/status":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json(qk_status())
@@ -4443,6 +4467,25 @@ class H(BaseHTTPRequestHandler):
                                        "item": item})
             return self.send_json({"ok": True, "item": item})
         self.send_json({"error": "not found"}, 404)
+
+    def do_PUT(self):
+        if not self.csrf_ok():
+            return self.send_json({"error": "forbidden"}, 403)
+        if not self.authed():
+            return self.send_json({"error": "unauthorized"}, 401)
+        path = urllib.parse.urlparse(self.path).path
+        if path != "/api/preferences":
+            return self.send_json({"error": "not found"}, 404)
+        try: d = json.loads(self.read_body() or b"{}")
+        except Exception: d = {}
+        if not isinstance(d, dict): d = {}
+        cur = load_preferences()
+        theme = d.get("theme", cur["theme"] or "system")
+        density = d.get("density", cur["density"] or "comfortable")
+        try:
+            return self.send_json(save_preferences(theme, density))
+        except ValueError:
+            return self.send_json({"error": "偏好值不对"}, 400)
 
     def do_DELETE(self):
         if self.handle_api_v1("DELETE"): return
