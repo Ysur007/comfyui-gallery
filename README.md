@@ -20,6 +20,8 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   model/LoRA filtering, similar-image grouping.
 - **Browsing**: light minimalist UI, thumbnails + 1600px previews,
   lightbox zoom/swipe, multi-select, favorites, search, sorting,
+  advanced filters (orientation / resolution / date range / rating),
+  1-5 star ratings, two-image A/B compare with a draggable divider,
   slideshow, batch ZIP, trash with 30-day recovery, live refresh when
   new images arrive, PWA installable.
 - **Publish packages** （抖音发布包）: pick images, generate copy

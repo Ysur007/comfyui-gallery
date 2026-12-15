@@ -73,6 +73,17 @@ def save_private_json(path, obj):
     try: os.chmod(path, 0o600)
     except OSError: pass
 
+def valid_rating(v):
+    """Star rating: int 0-5 (0 = unrated). bool is an int subclass,
+    reject it explicitly; anything else -> None (invalid)."""
+    if isinstance(v, bool) or not isinstance(v, int):
+        return None
+    return v if 0 <= v <= 5 else None
+
+def rating_of(item):
+    r = valid_rating(item.get("rating"))
+    return r if r is not None else 0
+
 def hash_secret(salt, secret):
     # Legacy fast hash. Still used for the upload token only: that token
     # is 43 chars of randomness, so preimage resistance of sha256 is
@@ -2801,7 +2812,7 @@ def ingest_image(orig, data, fields):
     item = {"id": iid, "original_name": orig, "relpath": rel,
             "category": category, "tags": tags, "prompt": prompt,
             "date": date, "size": len(data), "width": w, "height": h,
-            "uploaded_at": int(time.time()), "favorite": False,
+            "uploaded_at": int(time.time()), "favorite": False, "rating": 0,
             "sha256": digest, "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
         items = load_json(INDEX, [])
@@ -2833,7 +2844,7 @@ def openapi_spec():
         "/images": {"get": op("List images (paginated, searchable)"),
                     "post": op("Upload image (multipart)", "write")},
         "/images/{id}": {"get": op("Image detail"),
-                         "patch": op("Update tags/category/favorite", "write"),
+                         "patch": op("Update tags/category/favorite/rating (0-5)", "write"),
                          "delete": op("Move image to trash", "write")},
         "/images/{id}/file": {"get": op("Download thumb/preview/original")},
         "/categories": {"get": op("Category counts")},
@@ -3192,6 +3203,7 @@ class H(BaseHTTPRequestHandler):
             "seed": gen.get("seed"), "steps": gen.get("steps"),
             "cfg": gen.get("cfg"), "sampler": gen.get("sampler", ""),
             "favorite": bool(item.get("favorite")),
+            "rating": rating_of(item),
             "date": item.get("date", ""),
             "created_at": item.get("uploaded_at"),
             "urls": {
@@ -3319,6 +3331,14 @@ class H(BaseHTTPRequestHandler):
                          if i.get("category") == q1("category")]
             if q1("favorite") in ("1", "true", "yes"):
                 items = [i for i in items if i.get("favorite")]
+            if q1("min_rating"):
+                try:
+                    min_rating = int(q1("min_rating"))
+                    if not 0 <= min_rating <= 5: raise ValueError
+                except ValueError:
+                    return self.api_error(
+                        "bad_request", "min_rating must be 0-5", 400)
+                items = [i for i in items if rating_of(i) >= min_rating]
             if q1("date_from"):
                 items = [i for i in items
                          if (i.get("date") or "") >= q1("date_from")]
@@ -3332,6 +3352,10 @@ class H(BaseHTTPRequestHandler):
                 items.sort(key=lambda i: i.get("size", 0), reverse=True)
             elif sort == "size_asc":
                 items.sort(key=lambda i: i.get("size", 0))
+            elif sort == "rating_desc":
+                items.sort(key=lambda i: (rating_of(i),
+                                          i.get("uploaded_at", 0)),
+                           reverse=True)
             else:
                 items.sort(key=lambda i: i.get("uploaded_at", 0),
                            reverse=True)
@@ -3367,6 +3391,9 @@ class H(BaseHTTPRequestHandler):
             except Exception: patch = None
             if not isinstance(patch, dict):
                 return self.api_error("bad_request", "invalid JSON", 400)
+            if "rating" in patch and valid_rating(patch["rating"]) is None:
+                return self.api_error(
+                    "bad_request", "rating must be an integer 0-5", 400)
             with INDEX_LOCK:
                 items = load_json(INDEX, [])
                 item = next((i for i in items if i["id"] == m.group(1)
@@ -3382,6 +3409,8 @@ class H(BaseHTTPRequestHandler):
                                     if str(t).strip()]
                 if "favorite" in patch:
                     item["favorite"] = bool(patch["favorite"])
+                if "rating" in patch:
+                    item["rating"] = patch["rating"]
                 newcat = patch.get("category")
                 if isinstance(newcat, str) and newcat.strip() \
                         and newcat.strip() != item["category"]:
@@ -4408,12 +4437,16 @@ class H(BaseHTTPRequestHandler):
                 save_packages(pkgs)
                 return self.send_json({"ok": True, "package": pkg})
         iid = urllib.parse.urlparse(self.path).path.replace("/api/images/", "")
+        if "rating" in patch and valid_rating(patch["rating"]) is None:
+            return self.send_json(
+                {"error": "rating must be an integer 0-5"}, 400)
         with INDEX_LOCK:
             items = load_json(INDEX, [])
             for item in items:
                 if item["id"] == iid:
                     if "tags" in patch: item["tags"] = patch["tags"]
                     if "favorite" in patch: item["favorite"] = bool(patch["favorite"])
+                    if "rating" in patch: item["rating"] = patch["rating"]
                     newcat = patch.get("category", "").strip() if isinstance(patch.get("category"), str) else ""
                     if newcat and newcat != item["category"]:
                         ext = os.path.splitext(item["relpath"])[1]
