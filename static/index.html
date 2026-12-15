@@ -832,9 +832,10 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 @media(max-width:699px){.fg-new button{padding:10px 12px}
  .fg-manage-row button{padding:10px 11px}}
 </style></head><body>
-<div id="login" style="display:none"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
-<input id="pw" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')login()">
-<button class="primary" onclick="login()">登录</button><p id="lerr"></p></div>
+<form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
+<input id="loginuser" type="text" name="username" autocomplete="username" value="gallery" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;pointer-events:none;height:0;margin:0;padding:0;border:0">
+<input id="pw" type="password" name="password" autocomplete="current-password" placeholder="密码" aria-label="密码">
+<button class="primary" type="submit">登录</button><p id="lerr"></p></form>
 <div id="app" style="display:none"><div id="view-home">
 <header><div class="wrap">
 <div class="topbar"><h1>sorrel 图库<span id="count"></span></h1>
@@ -859,7 +860,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button role="menuitem"  onclick="closeMore();openLogout()"><span class="mi-icon" style="background:#636366"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 17l5-5-5-5M21 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mi-txt"><b>退出登录</b><small>仅退出当前设备</small></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
 </div></div></div></div>
 <div class="toolbar">
-<input id="q" placeholder="搜索提示词 / 文件名 / 标签 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
+<input id="q" type="search" name="gallery-search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
 <div class="filters">
 <span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')">横向瀑布流</button><button id="layout-masonry" onclick="setLayout('masonry')">纵向瀑布流</button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
@@ -907,9 +908,9 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button class="danger" onclick="revokeOthers(this)">退出所有其他设备</button></div>
 </section><section class="set-sec" data-setsec="account"><h3>修改登录密码</h3>
 <p class="note">改密码后当前设备保持登录，其他所有设备会被退出登录，旧密码立即失效。新密码至少 8 位。</p>
-<label>当前密码</label><input id="pwcur" type="password" autocomplete="current-password" placeholder="当前密码">
-<label>新密码（至少 8 位）</label><input id="pwnew" type="password" autocomplete="new-password" minlength="8" maxlength="256" placeholder="新密码">
-<label>确认新密码</label><input id="pwconfirm" type="password" autocomplete="new-password" minlength="8" maxlength="256" placeholder="再输入一次新密码">
+<label>当前密码</label><input id="pwcur" type="password" name="current-password" autocomplete="current-password" placeholder="当前密码">
+<label>新密码（至少 8 位）</label><input id="pwnew" type="password" name="new-password" autocomplete="new-password" minlength="8" maxlength="256" placeholder="新密码">
+<label>确认新密码</label><input id="pwconfirm" type="password" name="confirm-new-password" autocomplete="new-password" minlength="8" maxlength="256" placeholder="再输入一次新密码">
 <p class="note" id="pwmsg" role="status"></p>
 <div class="row" style="margin-top:14px;justify-content:flex-end">
 <button class="primary" id="pwchange" onclick="changePassword(this)">修改密码</button></div>
@@ -928,10 +929,10 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 </section><section class="set-sec" data-setsec="github"><h3>GitHub LFS 存储（原图）</h3>
 <p class="note">把原图存到你自己的 GitHub 私有仓库（LFS 免费额度 10GiB），释放这里的空间。未填 Token 前完全不启用，本地存储不受影响。先在 GitHub 建私有仓库，再建仅该仓库 Contents 读写的细粒度 PAT 填进来。</p>
 <p id="ghstatus" class="note">加载中…</p>
-<label>仓库 owner</label><input id="ghowner" placeholder="your-github-username" autocomplete="off">
+<label>仓库 owner</label><input id="ghowner" placeholder="your-github-username" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <label>仓库名</label><input id="ghrepo" placeholder="gallery-originals" autocomplete="off">
 <label>分支</label><input id="ghbranch" placeholder="main" autocomplete="off">
-<label>PAT（细粒度 Token，留空表示不修改）</label><input id="ghtoken" type="password" placeholder="github_pat_..." autocomplete="off">
+<label>PAT（细粒度 Token，留空表示不修改）</label><input id="ghtoken" type="password" placeholder="github_pat_..." autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px">
 <button class="primary" onclick="saveGithub(this)">保存</button>
 <button onclick="testGithub(this)">连接测试</button>
@@ -942,8 +943,8 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 </section><section class="set-sec" data-setsec="filebase"><h3>Filebase 第二备份（密文）</h3>
 <p class="note">把 GitHub LFS 里的加密原图（.enc 密文）再同步一份到 Filebase 私有 bucket 做第二备份。只传密文，加密密钥不会放进 Filebase；新图加密上传后会自动顺带同步。密钥在 Filebase 控制台 Keys 页查看，只保存在服务器上，页面只显示掩码。</p>
 <p id="fbstatus" class="note">加载中…</p>
-<label>Access Key（留空表示不修改）</label><input id="fbaccess" type="password" placeholder="Access Key" autocomplete="off">
-<label>Secret Key（留空表示不修改）</label><input id="fbsecret" type="password" placeholder="Secret Key" autocomplete="off">
+<label>Access Key（留空表示不修改）</label><input id="fbaccess" type="password" placeholder="Access Key" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<label>Secret Key（留空表示不修改）</label><input id="fbsecret" type="password" placeholder="Secret Key" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <label>Bucket</label><input id="fbbucket" placeholder="sorrel-backup" autocomplete="off">
 <label>Endpoint</label><input id="fbendpoint" placeholder="https://s3.filebase.io" autocomplete="off">
 <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px">
@@ -957,9 +958,9 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <p class="note">⚠️ 明文图会存在第三方网盘上，请确认夸克账号安全（强密码、不要分享该文件夹）；介意隐私的图片不要选。</p>
 <p id="qkstatus" class="note">加载中…</p>
 <label>OpenList 地址</label><input id="qkbase" placeholder="http://127.0.0.1:5244" autocomplete="off">
-<label>OpenList 用户名</label><input id="qkuser" placeholder="admin" autocomplete="off">
-<label>OpenList 密码（留空表示不修改）</label><input id="qkpass" type="password" placeholder="密码" autocomplete="off">
-<label>或 OpenList Token（留空表示不修改，填了优先用 Token）</label><input id="qktoken" type="password" placeholder="Token" autocomplete="off">
+<label>OpenList 用户名</label><input id="qkuser" placeholder="admin" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<label>OpenList 密码（留空表示不修改）</label><input id="qkpass" type="password" placeholder="密码" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<label>或 OpenList Token（留空表示不修改，填了优先用 Token）</label><input id="qktoken" type="password" placeholder="Token" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <label>默认远程文件夹（OpenList 里的路径，每次同步可临时改选）</label><input id="qkremote" placeholder="/夸克/comfyui-gallery" autocomplete="off">
 <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px">
 <button class="primary" onclick="saveQuark(this)">保存</button>
@@ -968,18 +969,18 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <p class="note">连接测试只登录并列一下远程文件夹，不写任何文件；文件夹不存在时会在第一次手动同步时自动创建。已存在且大小一致的图片会跳过；只新增不删除。密码 / Token 只保存在服务器上，页面只显示掩码。</p>
 </section><section class="set-sec" data-setsec="ai"><h3>AI 文案设置</h3>
 <p id="aistatus"></p>
-<label>API Base URL</label><input id="aibase" placeholder="https://api.example.com/v1">
-<label>模型名</label><input id="aimodel" placeholder="model-name">
-<label>API Key（留空表示不修改）</label><input id="aikey" type="password" placeholder="sk-..." autocomplete="off">
+<label>API Base URL</label><input id="aibase" placeholder="https://api.example.com/v1" autocomplete="off">
+<label>模型名</label><input id="aimodel" placeholder="model-name" autocomplete="off">
+<label>API Key（留空表示不修改）</label><input id="aikey" type="password" placeholder="sk-..." autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <div class="row" style="margin-top:18px"><button class="primary" onclick="saveSettings()">保存</button>
 <button onclick="clearKey()">清除 Key</button></div>
 <p class="note">Key 只保存在服务器上，页面不会回显。兼容 OpenAI Chat Completions 格式接口。</p></section><section class="set-sec" data-setsec="style"><h3>文案风格模板</h3>
 <p class="note">生成抖音文案时按这个模板写（AI 和模板兜底都套用固定标签与禁用词）。</p>
-<label>账号人设</label><textarea id="stpersona" rows="2"></textarea>
-<label>标题风格</label><textarea id="sttitle" rows="2"></textarea>
-<label>正文结构</label><textarea id="stbody" rows="2"></textarea>
-<label>固定话题标签（空格分隔）</label><input id="sttags" placeholder="#AI绘画 #ComfyUI">
-<label>禁用词（逗号分隔，可留空）</label><input id="stbanned" placeholder="例如：绝绝子，家人们">
+<label>账号人设</label><textarea id="stpersona" rows="2" autocomplete="off"></textarea>
+<label>标题风格</label><textarea id="sttitle" rows="2" autocomplete="off"></textarea>
+<label>正文结构</label><textarea id="stbody" rows="2" autocomplete="off"></textarea>
+<label>固定话题标签（空格分隔）</label><input id="sttags" placeholder="#AI绘画 #ComfyUI" autocomplete="off">
+<label>禁用词（逗号分隔，可留空）</label><input id="stbanned" placeholder="例如：绝绝子，家人们" autocomplete="off">
 <div class="row" style="margin-top:18px"><button class="primary" onclick="saveSettings()">保存</button></div></section><section class="set-sec" data-setsec="api"><h3>API 接口</h3>
 <p class="note">对外 REST API（<code>/api/v1</code>），用 API Key 鉴权：请求头 <code>Authorization: Bearer &lt;key&gt;</code>。只读 Key 只能查询/下载，读写 Key 还能上传、改标签、删图、触发拉图和生成发布包。每 Key 限流 120 请求/分钟。完整文档见 <a href="api/v1/docs" target="_blank" rel="noopener">接口文档</a> · <a href="api/v1/openapi.json" target="_blank" rel="noopener">OpenAPI</a>。</p>
 <div id="apikeylist"><p class="note">加载中…</p></div>
@@ -1000,7 +1001,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <div class="qktools"><button id="qkup" onclick="qkPickUp()">↑ 返回上级</button>
 <button onclick="qkPickLoad(qkPick.path)">刷新</button></div>
 <div class="qklist" id="qklist" aria-live="polite"></div>
-<div class="qknew"><input id="qknewname" placeholder="新建文件夹名称" maxlength="100" aria-label="新建文件夹名称" onkeydown="if(event.key==='Enter')qkPickMkdir()">
+<div class="qknew"><input id="qknewname" placeholder="新建文件夹名称" maxlength="100" aria-label="新建文件夹名称" onkeydown="if(event.key==='Enter')qkPickMkdir()" autocomplete="off">
 <button onclick="qkPickMkdir()">新建文件夹</button></div>
 <div class="qkopts">
 <label><input type="checkbox" id="qkdate" checked onchange="qkPickPreview()"> 按日期分子文件夹</label>
@@ -1106,7 +1107,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <p class="share-note" id="sharedlnote">关闭时对方只能看预览图，无法下载原图。</p></div>
 <button id="sharedl" class="switch" role="switch" aria-checked="false" aria-label="允许下载原图" onclick="toggleShareDl()"></button></div>
 <button id="sharegen" class="primary share-gen" onclick="createShare()">生成链接</button>
-<div id="sharelinkrow"><input id="sharelink" readonly aria-label="分享链接" onclick="this.select()">
+<div id="sharelinkrow"><input id="sharelink" readonly aria-label="分享链接" onclick="this.select()" autocomplete="off">
 <button class="primary" onclick="copyText($('sharelink').value,'分享链接已复制')">复制</button></div>
 <p class="share-note" id="sharehint">链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。</p>
 <div class="share-list-head"><h4 id="sharelisttitle">这张图的分享链接</h4><span class="spacer"></span>
@@ -1119,7 +1120,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <h3 id="favgrouptitle">收藏分组</h3>
 <p class="fg-sub" id="favgroupsub"></p>
 <div class="fg-list" id="favgroup-list"></div>
-<div class="fg-new"><input id="favgroup-newname" placeholder="新建分组名称" maxlength="40" aria-label="新建分组名称" onkeydown="if(event.key==='Enter')createGroupFromPicker()">
+<div class="fg-new"><input id="favgroup-newname" placeholder="新建分组名称" maxlength="40" aria-label="新建分组名称" onkeydown="if(event.key==='Enter')createGroupFromPicker()" autocomplete="off">
 <button class="primary" onclick="createGroupFromPicker()">新建并加入</button></div>
 <p class="fg-note">加入分组会自动收藏这张图；取消收藏会把它移出全部分组。一张图可以同时在多个分组里。</p>
 <div class="modal-actions"><button onclick="closeGroupPicker()">完成</button></div>
@@ -1129,7 +1130,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <h3 id="favgroupmanagetitle">管理收藏分组</h3>
 <p class="fg-sub">重命名或删除分组。删除只删分组，图片保留且仍收藏。</p>
 <div class="fg-list" id="favgroup-manage-list"></div>
-<div class="fg-new"><input id="favgroup-manage-newname" placeholder="新建分组名称" maxlength="40" aria-label="新建分组名称" onkeydown="if(event.key==='Enter')createGroupFromManage()">
+<div class="fg-new"><input id="favgroup-manage-newname" placeholder="新建分组名称" maxlength="40" aria-label="新建分组名称" onkeydown="if(event.key==='Enter')createGroupFromManage()" autocomplete="off">
 <button class="primary" onclick="createGroupFromManage()">新建分组</button></div>
 <div class="modal-actions"><button onclick="closeGroupManage()">完成</button></div>
 </div></div>
@@ -1353,7 +1354,7 @@ async function loadSettingsData(){
   $('stbanned').value=st.banned_words||''}catch(e){}}
 function basePath(){const p=location.pathname;return p.endsWith('/')?p:p.slice(0,p.lastIndexOf('/')+1)}
 async function login(){const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,base:basePath()})});
- if(r.ok){$('login').style.display='none';$('app').style.display='block';fetchPreferences(true);load().then(applyRoute)}
+ if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute)}
  else{let m='密码不对';try{m=(await r.json()).error||m}catch(e){}$('lerr').textContent=m}}
 function openLogout(){$('logoutsheet').classList.add('show')}
 function closeLogout(){$('logoutsheet').classList.remove('show')}
@@ -1959,7 +1960,7 @@ function renderFavGroupBar(){
  let html=chip('all','全部收藏',total)+chip('none','未分组',ungrouped)
   +favGroups.map(g=>chip(g.id,g.name,counts.get(g.id)||0)).join('');
  if(favGroupCreating)
-  html+=`<span class="fg-barnew"><input id="fgbar-newname" placeholder="分组名称" maxlength="40" aria-label="分组名称" value="${esc(prevVal)}" onkeydown="if(event.key==='Enter')createGroupFromBar();if(event.key==='Escape')toggleBarCreate()"><button class="primary" onclick="createGroupFromBar()">创建</button><button onclick="toggleBarCreate()">取消</button></span>`;
+  html+=`<span class="fg-barnew"><input id="fgbar-newname" placeholder="分组名称" maxlength="40" aria-label="分组名称" value="${esc(prevVal)}" onkeydown="if(event.key==='Enter')createGroupFromBar();if(event.key==='Escape')toggleBarCreate()" autocomplete="off"><button class="primary" onclick="createGroupFromBar()">创建</button><button onclick="toggleBarCreate()">取消</button></span>`;
  else
   html+='<button class="chip" id="fgbar-new" onclick="toggleBarCreate()">＋ 新建分组</button>';
  html+='<button class="chip" id="fgbar-manage" onclick="openGroupManage()">管理</button>';
@@ -2076,7 +2077,7 @@ function renderGroupManage(){
  const{counts}=favGroupCounts();
  $('favgroup-manage-list').innerHTML=favGroups.length
   ?favGroups.map(g=>`<div class="fg-manage-row" data-fg-manage="${esc(g.id)}">
-     <input id="fgmanage-${esc(g.id)}" value="${esc(g.name)}" maxlength="40" aria-label="分组名称" onkeydown="if(event.key==='Enter')renameGroup('${esc(g.id)}')">
+     <input id="fgmanage-${esc(g.id)}" value="${esc(g.name)}" maxlength="40" aria-label="分组名称" onkeydown="if(event.key==='Enter')renameGroup('${esc(g.id)}')" autocomplete="off">
      <span class="fg-mcount">${counts.get(g.id)||0} 张</span>
      <button onclick="renameGroup('${esc(g.id)}')">保存</button>
      <button class="danger" onclick="deleteGroup('${esc(g.id)}')">删除</button></div>`).join('')
@@ -2140,7 +2141,7 @@ function renderPromptLib(){
   return sort==='recent'?b.last-a.last:(b.count-a.count||b.last-a.last)});
  $('promptlib').innerHTML=`<div class="plib-head">
   <span class="note" style="color:var(--muted);font-size:13px">${list.length} 条 · ★ 收藏置顶，点封面或「看图」回到图库筛选</span></div>
-  <div class="plib-tools"><input id="plibq" placeholder="搜索提示词" value="${esc(q)}" oninput="renderPromptLib()">
+  <div class="plib-tools"><input id="plibq" type="search" name="prompt-search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索提示词" placeholder="搜索提示词" value="${esc(q)}" oninput="renderPromptLib()">
   <select id="plibsort" aria-label="提示词排序" onchange="renderPromptLib()">
   <option value="count" ${sort==='count'?'selected':''}>按使用次数</option>
   <option value="recent" ${sort==='recent'?'selected':''}>按最近使用</option></select></div>`
@@ -2293,6 +2294,7 @@ document.addEventListener('click',e=>{
  if(el&&$('lbinfo').contains(el))
   filterFromDetail(el.dataset.filterKind,el.dataset.filterValue)});
 function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
+ if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
  const seq=++lbSeq;lbOrigBusy=false;lbLevel='thumb';
  lbW=i.width||0;lbH=i.height||0;
  $('lb').style.display='block';document.body.classList.add('lb-open'); /* stage must have size before fitting */
@@ -2536,9 +2538,9 @@ function pkgCard(p){
  <button class="ghost" onclick="togglePublished('${p.id}')">${p.status==='published'?'改回待发布':'标记已发布'}</button>
  <button class="ghost danger" onclick="deletePkg('${p.id}')">删除</button></div>
  <div id="edit-${p.id}" style="display:none">
- <input type="text" id="et-${p.id}" value="${esc(p.title)}" placeholder="标题">
- <textarea id="eb-${p.id}" rows="4" placeholder="正文">${esc(p.body)}</textarea>
- <input type="text" id="eh-${p.id}" value="${esc((p.hashtags||[]).join(' '))}" placeholder="话题标签，空格分隔">
+ <input type="text" id="et-${p.id}" value="${esc(p.title)}" placeholder="标题" autocomplete="off">
+ <textarea id="eb-${p.id}" rows="4" placeholder="正文" autocomplete="off">${esc(p.body)}</textarea>
+ <input type="text" id="eh-${p.id}" value="${esc((p.hashtags||[]).join(' '))}" placeholder="话题标签，空格分隔" autocomplete="off">
  <div class="row"><button onclick="savePkg('${p.id}')">保存文案</button>
  <button onclick="document.getElementById('edit-${p.id}').style.display='none'">取消</button></div></div>
  <div id="cands-${p.id}">${candSection(p.id)}</div>
@@ -3184,6 +3186,7 @@ else if(e.key==='?'){
  if($('shortcutssheet').classList.contains('show'))closeShortcuts();
  else openShortcuts()}};
 observeLoadMore();
+$('q').value=''; /* drop browser-autofilled username/password-manager text */
 $('app').style.display='block';
 load().then(()=>{applyRoute();resumeRefresh();startLiveRefresh()}).catch(e=>{startLiveRefresh();
  if(e!==0){$('grid').removeAttribute('aria-busy');$('grid').innerHTML='<div class="empty"><h2>加载失败</h2><p>网络或服务器暂时不可用，刷新页面重试。</p></div>'}});
