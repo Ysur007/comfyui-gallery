@@ -736,6 +736,10 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 #lbinfo button.lbval{background:none;border:none;padding:0;min-height:0;text-align:left;
  font-size:13.5px;color:#7dc4ff;cursor:pointer;word-break:break-word;line-height:1.45}
 #lbinfo button.lbval:hover{text-decoration:underline}
+#lbinfo .lborarow{display:flex;align-items:baseline;gap:8px;padding:2px 0}
+#lbinfo .lborarow .lbval{flex:1;min-width:0;word-break:break-word}
+#lbinfo .lbw{flex:none;font-size:12px;color:#ffd60a;background:rgba(255,214,10,.14);
+ border-radius:999px;padding:1px 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #lbinfo .lbseed{display:flex;align-items:center;gap:8px}
 #lbinfo .lbcopy{flex:none;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.1);
  color:#fff;border-radius:999px;padding:3px 12px;min-height:28px;font-size:12.5px;cursor:pointer}
@@ -2139,6 +2143,18 @@ function toggleLbInfo(force){
  panel.classList.toggle('show',show);
  const b=$('lbinfobtn');if(b)b.setAttribute('aria-pressed',String(show));
  return show}
+function loraRowsHtml(g){
+ const fmtW=w=>w==null?'':'×'+Number(w).toFixed(2);
+ const details=(g.lora_details&&g.lora_details.length)?g.lora_details
+  :(g.loras||[]).map(n=>({name:n,strength_model:null,strength_clip:null}));
+ return details.map(d=>{
+  const sm=d.strength_model,sc=d.strength_clip;
+  let badge='';
+  if(sm!=null&&sc!=null&&sm!==sc)
+   badge=`<span class="lbw" title="模型 / CLIP 权重">${fmtW(sm)} / ${Number(sc).toFixed(2)}</span>`;
+  else if(sm!=null)badge=`<span class="lbw" title="权重">${fmtW(sm)}</span>`;
+  else if(sc!=null)badge=`<span class="lbw" title="CLIP 权重">CLIP ${fmtW(sc)}</span>`;
+  return `<span class="lborarow"><button type="button" class="lbval" data-filter-kind="lora" data-filter-value="${esc(d.name)}" title="按此筛选图库">${esc(shortName(d.name))}</button>${badge}</span>`}).join('')}
 function renderLbInfo(i){
  if(!i)return;
  const g=genOf(i),r=ratingOf(i);
@@ -2161,7 +2177,7 @@ function renderLbInfo(i){
   `<button type="button" class="lbval" data-filter-kind="${kind}" data-filter-value="${esc(val)}" title="按此筛选图库">${esc(label)}</button>`;
  const genItems=[
   g.model?kv('模型',filterVal('model',g.model,shortName(g.model)),true):'',
-  (g.loras||[]).length?kv('LoRA',(g.loras||[]).map(l=>filterVal('lora',l,shortName(l))).join('<br>'),true):'',
+  (g.loras||[]).length?kv('LoRA',loraRowsHtml(g),true):'',
   g.seed!=null?kv('Seed',`<span class="lbseed"><span>${esc(g.seed)}</span><button type="button" class="lbcopy" data-copy-seed="${esc(g.seed)}">复制</button></span>`):'',
   kv('Steps',g.steps!=null?esc(g.steps):null),
   kv('CFG',g.cfg!=null?esc(g.cfg):null),

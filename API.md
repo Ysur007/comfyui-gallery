@@ -127,6 +127,8 @@ Key 泄露或不用了，在设置页吊销即刻失效。
   "width": 3840, "height": 2176, "size": 11070052,
   "prompt": "a girl in a surreal landscape...",
   "model": "krea2_turbo_int8", "loras": ["style-lora"],
+  "lora_details": [{"name": "style-lora.safetensors",
+                    "strength_model": 0.8, "strength_clip": 0.6}],
   "seed": 123456, "steps": 8, "cfg": 1.0, "sampler": "euler",
   "favorite": false,
   "group_ids": [],
@@ -143,6 +145,10 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 ```
 
 `group_ids` 是图片所属的收藏分组 id 列表（一张图可属于多个分组，见下「收藏分组」）。
+
+`loras` 是去重后的 LoRA 名字列表（筛选/统计用）；`lora_details` 是每次出现的
+明细 `[{name, strength_model, strength_clip}]`，权重未知（连线引用/旧图无本地
+原图）时为 `null`。rgthree Power Lora Loader 中 `on=false` 的条目不计入。
 `urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
 `original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
 `original_clean` 为去掉元数据的原图（见下）；

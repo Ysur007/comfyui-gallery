@@ -2175,7 +2175,7 @@ def extract_gen_meta(data):
     Conservative: anything unparseable stays empty, never raises.
     Main sampler = the KSampler with the most steps (base pass, not the
     low-denoise refine pass). Upscale models are not the main model."""
-    meta = {"model": "", "loras": [], "seed": None, "steps": None,
+    meta = {"model": "", "loras": [], "lora_details": [], "seed": None, "steps": None,
             "cfg": None, "sampler": "", "scheduler": ""}
     try:
         chunks = png_text_chunks(data)
@@ -2208,27 +2208,63 @@ def png_text_from_file(fp):
 
 def extract_gen_meta_file(fp):
     chunks = png_text_from_file(fp)
-    if not chunks: return {"model": "", "loras": [], "seed": None, "steps": None,
+    if not chunks: return {"model": "", "loras": [], "lora_details": [], "seed": None, "steps": None,
                             "cfg": None, "sampler": "", "scheduler": ""}
     return _gen_meta_from_chunks(chunks)
 
 def _gen_meta_from_chunks(chunks):
-    meta = {"model": "", "loras": [], "seed": None, "steps": None,
+    meta = {"model": "", "loras": [], "lora_details": [], "seed": None, "steps": None,
             "cfg": None, "sampler": "", "scheduler": ""}
     raw = chunks.get("prompt")
     if raw:
         try:
             graph = json.loads(raw); samplers = []
+            def _w(v):
+                if isinstance(v, bool): return None
+                if isinstance(v, (int, float)): return float(v)
+                if isinstance(v, str):
+                    try: return float(v.strip())
+                    except ValueError: return None
+                return None  # link reference [node, slot] etc: unknown
+            def _add_lora(name, sm, sc):
+                if not isinstance(name, str) or not name: return
+                meta["lora_details"].append(
+                    {"name": name, "strength_model": _w(sm),
+                     "strength_clip": _w(sc)})
+                if name not in meta["loras"]: meta["loras"].append(name)
             for node in graph.values():
                 if not isinstance(node, dict): continue
                 inp = node.get("inputs", {}) or {}
+                if not isinstance(inp, dict): inp = {}
                 ct = str(node.get("class_type", ""))
                 for k in ("ckpt_name", "unet_name"):
                     if isinstance(inp.get(k), str) and inp[k] and not meta["model"]:
                         meta["model"] = inp[k]
-                if isinstance(inp.get("lora_name"), str) and inp["lora_name"] \
-                        and inp["lora_name"] not in meta["loras"]:
-                    meta["loras"].append(inp["lora_name"])
+                if isinstance(inp.get("lora_name"), str) and inp["lora_name"]:
+                    _add_lora(inp["lora_name"], inp.get("strength_model"),
+                              inp.get("strength_clip"))
+                # rgthree Power Lora Loader: lora_1/lora_2... dicts;
+                # on=false entries are skipped (not applied to image)
+                for k, v in inp.items():
+                    if re.fullmatch(r"lora_\d+", str(k)) and isinstance(v, dict):
+                        if v.get("on") is False: continue
+                        _add_lora(v.get("lora"), v.get("strength"),
+                                  v.get("strengthTwo"))
+                    elif isinstance(v, list):
+                        # generic custom-node lora lists, conservative:
+                        # dict entries naming a lora file + a weight
+                        for e in v:
+                            if not isinstance(e, dict): continue
+                            nm = e.get("lora") or e.get("name") or e.get("lora_name")
+                            if not isinstance(nm, str): continue
+                            if not re.search(r"\.(safetensors|pt|ckpt|bin)$", nm, re.I):
+                                continue
+                            if e.get("on") is False or e.get("enabled") is False:
+                                continue
+                            _add_lora(nm,
+                                      e.get("strength_model", e.get("strength",
+                                              e.get("weight"))),
+                                      e.get("strength_clip", e.get("strengthTwo")))
                 if "sampler" in ct.lower() and ("seed" in inp or "steps" in inp):
                     samplers.append(inp)
             if samplers:
@@ -2253,18 +2289,36 @@ def _gen_meta_from_chunks(chunks):
         if m: meta["sampler"] = m.group(1).strip()
         m = re.search(r"Model:\s*([^,]+)", params)
         if m: meta["model"] = m.group(1).strip()
-        meta["loras"] = re.findall(r"<lora:([^:>]+)", params)
+        for nm, w1, w2 in re.findall(
+                r"<lora:([^:>]+)(?::(-?[0-9.]+))?(?::(-?[0-9.]+))?>", params):
+            def _f(x):
+                try: return float(x) if x else None
+                except ValueError: return None
+            meta["lora_details"].append(
+                {"name": nm, "strength_model": _f(w1),
+                 "strength_clip": _f(w2)})
+            if nm not in meta["loras"]: meta["loras"].append(nm)
     return meta
 
 def ensure_gen_meta(items):
-    """Backfill generation metadata for items lacking it. Caller holds lock."""
+    """Backfill generation metadata / lora_details. Caller holds lock.
+    lora_details re-parsed from local original text chunks only;
+    original not local (cleaned/LFS) -> stays [], no download."""
     changed = False
     for i in items:
-        if "gen" in i: continue
-        try: i["gen"] = extract_gen_meta_file(item_path(i))
+        gen = i.get("gen")
+        if isinstance(gen, dict) and "lora_details" in gen: continue
+        try: parsed = extract_gen_meta_file(item_path(i))
         except Exception:
-            i["gen"] = {"model": "", "loras": [], "seed": None, "steps": None,
-                        "cfg": None, "sampler": "", "scheduler": ""}
+            parsed = {"model": "", "loras": [], "lora_details": [],
+                      "seed": None, "steps": None, "cfg": None,
+                      "sampler": "", "scheduler": ""}
+        if isinstance(gen, dict):
+            gen["lora_details"] = parsed.get("lora_details") or []
+            if not gen.get("loras") and parsed.get("loras"):
+                gen["loras"] = parsed["loras"]
+        else:
+            i["gen"] = parsed
         changed = True
     return changed
 
@@ -3983,6 +4037,7 @@ class H(BaseHTTPRequestHandler):
             "size": item.get("size"),
             "prompt": item.get("prompt", ""),
             "model": gen.get("model", ""), "loras": gen.get("loras", []),
+            "lora_details": gen.get("lora_details", []),
             "seed": gen.get("seed"), "steps": gen.get("steps"),
             "cfg": gen.get("cfg"), "sampler": gen.get("sampler", ""),
             "favorite": bool(item.get("favorite")),
@@ -6345,19 +6400,30 @@ def _startup_backfill():
             if ensure_hashes(items): save_index(items)
         # gen-meta backfill reads image files: do it off-lock so requests
         # are not blocked, then merge by id under the lock
-        todo = [i for i in load_json(INDEX, []) if "gen" not in i]
+        todo = [i for i in load_json(INDEX, [])
+                if not isinstance(i.get("gen"), dict)
+                or "lora_details" not in i["gen"]]
         if todo:
             parsed = {}
             for i in todo:
                 try: parsed[i["id"]] = extract_gen_meta_file(item_path(i))
                 except Exception:
-                    parsed[i["id"]] = {"model": "", "loras": [], "seed": None,
+                    parsed[i["id"]] = {"model": "", "loras": [], "lora_details": [], "seed": None,
                                        "steps": None, "cfg": None,
                                        "sampler": "", "scheduler": ""}
             with INDEX_LOCK:
                 items = load_json(INDEX, []); changed = False
                 for i in items:
-                    if "gen" not in i and i["id"] in parsed:
+                    if i["id"] not in parsed: continue
+                    gen = i.get("gen")
+                    if isinstance(gen, dict):
+                        if "lora_details" not in gen:
+                            gen["lora_details"] = \
+                                parsed[i["id"]].get("lora_details") or []
+                            if not gen.get("loras") and parsed[i["id"]].get("loras"):
+                                gen["loras"] = parsed[i["id"]]["loras"]
+                            changed = True
+                    else:
                         i["gen"] = parsed[i["id"]]; changed = True
                 if changed: save_index(items)
     except Exception:
