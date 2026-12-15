@@ -282,6 +282,46 @@ button.ghost.danger:hover{background:rgba(215,0,21,.06)}
 .groupbar b{font-size:15px}.groupbar .note{color:var(--muted);font-size:13px}
 .groupbar .spacer{flex:1}.groupbar button{min-height:40px;padding:7px 15px;font-size:13.5px}
 .filters select{max-width:190px}
+/* ---- horizontal waterfall (justified rows): images flow left->right,
+   top->bottom in list order; each row is equal-height, widths follow the
+   original aspect ratio, rows fill the container width (Google Photos
+   style). Vertical waterfall = the CSS-columns masonry above. ---- */
+#grid.rows{columns:auto}
+.jrow{display:flex;margin-bottom:12px}
+.jrow:last-child{margin-bottom:0}
+#grid.rows .card{margin-bottom:0;flex:none;border-radius:12px}
+#grid.rows .card:hover{transform:none}
+#grid.rows .card img{width:100%;height:100%;object-fit:cover}
+#grid.rows .gstack{height:100%}
+#grid.rows .meta{position:absolute;left:0;right:0;bottom:0;padding:22px 10px 7px;
+ background:linear-gradient(transparent,rgba(0,0,0,.52));color:#fff;pointer-events:none}
+#grid.rows .meta b{color:#fff}
+#grid.rows .meta-top{font-size:12px;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+#grid.rows .meta-top span{color:rgba(255,255,255,.88)}
+#grid.rows .meta-prompt{display:none;color:rgba(255,255,255,.85)}
+@media(hover:hover){#grid.rows .card:hover .meta-prompt{display:-webkit-box;-webkit-line-clamp:1}}
+#grid.rows .meta-top{flex-wrap:nowrap;white-space:nowrap}
+#grid.rows .meta-top b{overflow:hidden;text-overflow:ellipsis}
+#grid.rows .meta-top span{flex:none}
+#grid.rows .card.narrow .meta{padding:16px 8px 6px}
+#grid.rows .card.narrow .meta b{display:none}
+#grid.rows .card.narrow .meta-top{justify-content:flex-end;font-size:11px}
+#grid.rows .card.narrow .star{width:34px;height:34px;min-height:34px;top:5px;right:5px;font-size:15px}
+#grid.rows .card.narrow .check{width:36px;height:36px;min-height:36px;top:2px;left:2px}
+#grid.rows .card.narrow .check span{width:23px;height:23px;font-size:13px}
+#grid.rows .gbadge{bottom:auto;top:8px;right:8px}
+#grid.rows .card.narrow .star{width:30px;height:30px;min-height:30px;font-size:14px}
+#grid.rows .card.narrow .check{width:32px;height:32px;min-height:32px}
+#grid.rows .groupbar{margin-bottom:12px}
+#grid.noanim .card{animation:none}
+#grid.noanim .card img{animation:none}
+.layoutseg{display:inline-flex;flex:none;background:var(--canvas);border:1px solid var(--hairline);border-radius:999px;padding:3px;gap:2px}
+.layoutseg button{border:none;background:transparent;min-height:34px;padding:6px 13px;border-radius:999px;font-size:13.5px;color:var(--muted);white-space:nowrap}
+.layoutseg button:hover{background:rgba(0,0,0,.05)}
+.layoutseg button.on{background:var(--ink);color:#fff}
+@media(max-width:699px){.jrow{margin-bottom:8px}#grid.rows .groupbar{margin-bottom:8px}
+ .layoutseg button{min-height:32px;padding:5px 11px;font-size:13px}}
+
 #settings textarea{width:100%}
 .pkg-cal{column-span:all;grid-column:1/-1}
 .pkg-cal h3{font-size:17px;font-weight:600;margin:18px 0 12px}
@@ -458,6 +498,7 @@ button.danger-solid:hover{background:#b80012}
 <div class="toolbar">
 <input id="q" placeholder="搜索提示词 / 文件名 / 标签 / 模型 / 种子" oninput="render()">
 <div class="filters">
+<span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')">横向瀑布流</button><button id="layout-masonry" onclick="setLayout('masonry')">纵向瀑布流</button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
 <select id="sort" aria-label="排序" onchange="render()">
 <option value="new">时间 新→旧</option><option value="old">时间 旧→新</option>
@@ -637,6 +678,9 @@ function fmtDateTime(ts,sec){if(!ts)return'';
  const y=d.getFullYear()===new Date().getFullYear()?'':d.getFullYear()+'年';
  return y+(d.getMonth()+1)+'月'+d.getDate()+'日 '+p(d.getHours())+':'+p(d.getMinutes())+(sec?':'+p(d.getSeconds()):'')}
 const fmtImgTime=i=>i.uploaded_at?fmtDateTime(i.uploaded_at):(i.date||'');
+const fmtTimeOnly=i=>{if(!i.uploaded_at)return i.date||'';
+ const d=new Date(i.uploaded_at*1000),p=n=>String(n).padStart(2,'0');
+ return p(d.getHours())+':'+p(d.getMinutes())};
 async function api(p,o){const r=await fetch(p,o);if(r.status===401){showLogin();throw 0}return r}
 function showLogin(){$('login').style.display='block';$('app').style.display='none'}
 function toggleMore(e){e.stopPropagation();const m=$('moremenu');
@@ -802,7 +846,8 @@ function applyRoute(){
  $('view-home').style.display=name==='home'?'':'none';
  PAGE_IDS.forEach(p=>$('page-'+p).classList.toggle('open',p===name));
  $('pkgbtn').classList.toggle('on',name==='packages');
- if(name==='home'){window.scrollTo(0,homeScrollY);return}
+ if(name==='home'){if(layoutMode==='rows')render();
+  window.scrollTo(0,homeScrollY);return}
  window.scrollTo(0,0);
  if(name==='prompts')openPromptLib();
  else if(name==='trash')openTrash();
@@ -869,11 +914,73 @@ function matchesFilter(i){
   &&(!lora||(genOf(i).loras||[]).includes(lora))
   &&(!q||(i.prompt+' '+i.original_name+' '+(i.tags||[]).join(' ')+' '+genOf(i).model
     +' '+(genOf(i).loras||[]).join(' ')+' '+(genOf(i).seed??'')).toLowerCase().includes(q))}
-function cardHtml(i,x){return `<div class="card ${selected.has(i.id)?'sel':''}" data-id="${i.id}" onclick="cardClick(event,${x})">
+
+/* ---- layout: 横向瀑布流 (justified rows, default) / 纵向瀑布流
+   (CSS-columns masonry). Choice persists in localStorage. Rows are
+   computed from stored width/height, so layout never waits on thumbs. */
+let layoutMode='rows';
+try{if(localStorage.getItem('gallery-layout')==='masonry')layoutMode='masonry'}catch(e){}
+function syncLayoutBtn(){
+ const r=$('layout-rows'),m=$('layout-masonry');if(!r||!m)return;
+ r.classList.toggle('on',layoutMode==='rows');
+ m.classList.toggle('on',layoutMode==='masonry');
+ r.setAttribute('aria-pressed',layoutMode==='rows');
+ m.setAttribute('aria-pressed',layoutMode==='masonry')}
+function setLayout(mode){
+ if(mode===layoutMode)return;
+ layoutMode=mode;
+ try{localStorage.setItem('gallery-layout',mode)}catch(e){}
+ syncLayoutBtn();
+ const y=window.scrollY;render();window.scrollTo(0,y)}
+const aspectOf=i=>(i.width>0&&i.height>0)?i.width/i.height:1;
+/* entries: [{aspect, make(w,h)->html}] in display order. Masonry just
+   concatenates; rows packs left->right into equal-height rows that fill
+   the container width. The last row keeps the target height (left
+   aligned) instead of stretching. */
+function assembleGrid(entries){
+ const grid=$('grid');
+ grid.classList.toggle('rows',layoutMode==='rows');
+ if(layoutMode!=='rows')return entries.map(e=>e.make(0,0)).join('');
+ const cs=getComputedStyle(grid);
+ let W=grid.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+ if(!(W>80))W=Math.min(window.innerWidth,1440)-24;
+ const gap=W<520?8:12;
+ const target=W<520?160:(W<900?205:252);
+ const rows=[];let row=[],sum=0;
+ const rowH=()=> (W-gap*(row.length-1))/sum;
+ for(const e of entries){
+  if(row.length){
+   const hBefore=rowH();
+   const hAfter=(W-gap*row.length)/(sum+e.aspect);
+   if(hBefore>target&&hAfter<target*0.68
+    &&Math.abs(Math.log(hBefore/target))<Math.abs(Math.log(hAfter/target))){
+    rows.push({items:row,h:hBefore});row=[];sum=0}}
+  row.push(e);sum+=e.aspect;
+  if(rowH()<=target){rows.push({items:row,h:rowH()});row=[];sum=0}}
+ if(row.length)rows.push({items:row,h:Math.min(target,rowH())});
+ return rows.map(r=>'<div class="jrow" style="gap:'+gap+'px">'
+  +r.items.map(e=>e.make(Math.floor(e.aspect*r.h*10)/10,Math.round(r.h))).join('')
+  +'</div>').join('')}
+/* re-pack rows when the container width actually changes (debounced,
+   animations suppressed so resize doesn't flicker) */
+let lastGridW=0,resizeTimer=null;
+window.addEventListener('resize',()=>{
+ if(layoutMode!=='rows'||curPage!=='home')return;
+ clearTimeout(resizeTimer);
+ resizeTimer=setTimeout(()=>{
+  const w=$('grid').clientWidth;
+  if(Math.abs(w-lastGridW)<2)return;
+  lastGridW=w;
+  const grid=$('grid');grid.classList.add('noanim');
+  const y=window.scrollY;render();window.scrollTo(0,y);
+  requestAnimationFrame(()=>grid.classList.remove('noanim'));
+ },160)});
+syncLayoutBtn();
+function cardHtml(i,x,w,h){return `<div class="card ${selected.has(i.id)?'sel':''}${w&&w<140?' narrow':''}"${w?` style="width:${w}px;height:${h}px"`:''} data-id="${i.id}" onclick="cardClick(event,${x})">
  <img loading="lazy" src="thumb/${i.id}" alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?'✓':''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${i.favorite?'★':'☆'}</button>
- <div class="meta"><div class="meta-top"><b>${esc(i.category)}</b><span>${esc(fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ <div class="meta"><div class="meta-top"><b>${esc(i.category)}</b><span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -909,7 +1016,7 @@ function selectGroup(){shown.forEach(i=>selected.add(i.id));
  if(!selecting)setSelecting(true);render();
  toast('已选中整组 '+shown.length+' 张')}
 let lastGroups=[];
-function render(){const s=$('sort').value;
+function render(){lastGridW=$('grid').clientWidth;const s=$('sort').value;
  let list=items.filter(matchesFilter);
  if(s==='new')list.sort((a,b)=>b.uploaded_at-a.uploaded_at);
  if(s==='old')list.sort((a,b)=>a.uploaded_at-b.uploaded_at);
@@ -924,14 +1031,16 @@ function render(){const s=$('sort').value;
   const {groups,singles}=groupImages(list);lastGroups=groups;
   shown=list;
   $('count').textContent=list.length+' 张 · '+groups.length+' 组';
-  const ghtml=groups.map((g,gi)=>{const cover=g[0];
+  const entries=groups.map((g,gi)=>{const cover=g[0];
    const samePrompt=g.every(i=>(i.prompt||'').trim()===(cover.prompt||'').trim());
-   return `<div class="card groupcard" onclick="openGroup(${gi})">
+   return {aspect:aspectOf(cover),make:(w,h)=>`<div class="card groupcard${w&&w<140?' narrow':''}"${w?` style="width:${w}px;height:${h}px"`:''} onclick="openGroup(${gi})">
    <div class="gstack"><img loading="lazy" src="thumb/${cover.id}" alt="">
    <span class="gbadge">${g.length} 张</span></div>
-   <div class="meta"><div class="meta-top"><b>${esc(cover.category)}</b><span>${esc(fmtImgTime(cover))}</span></div>
-   <div class="meta-prompt">${samePrompt?'同提示词':'相似提示词'} · ${esc(cover.prompt||cover.original_name)}</div></div></div>`}).join('');
-  $('grid').innerHTML=(ghtml+singles.map(i=>cardHtml(i,list.indexOf(i))).join(''))
+   <div class="meta"><div class="meta-top"><b>${esc(cover.category)}</b><span>${esc(w&&w<115?fmtTimeOnly(cover):fmtImgTime(cover))}</span></div>
+   <div class="meta-prompt">${samePrompt?'同提示词':'相似提示词'} · ${esc(cover.prompt||cover.original_name)}</div></div></div>`}})
+   .concat(singles.map(i=>({aspect:aspectOf(i),
+    make:(w,h)=>cardHtml(i,list.indexOf(i),w,h)})));
+  $('grid').innerHTML=assembleGrid(entries)
    ||'<div class="empty"><h2>没有图片</h2><p>换个筛选条件试试。</p></div>';
   updateSelCount();return}
  if(groupView&&activeGroup!==null&&lastGroups[activeGroup]){
@@ -941,11 +1050,13 @@ function render(){const s=$('sort').value;
   $('grid').innerHTML=`<div class="groupbar"><button onclick="closeGroup()">← 全部图片</button>
    <b>相似图组</b><span class="note">${shown.length} 张 · 同/相似提示词同批次</span>
    <span class="spacer"></span><button class="primary" onclick="selectGroup()">整组多选</button></div>`
-   +shown.map((i,x)=>cardHtml(i,x)).join('');
+   +assembleGrid(shown.map((i,x)=>({aspect:aspectOf(i),
+    make:(w,h)=>cardHtml(i,x,w,h)})));
   updateSelCount();return}
  shown=list;
  $('count').textContent=shown.length+' 张';
- $('grid').innerHTML=shown.map((i,x)=>cardHtml(i,x)).join('')
+ $('grid').innerHTML=assembleGrid(shown.map((i,x)=>({aspect:aspectOf(i),
+   make:(w,h)=>cardHtml(i,x,w,h)})))
  ||'<div class="empty"><h2>还没有图片</h2><p>拖拽图片到上方上传，或等 ComfyUI 新图自动拉取进来。</p></div>';
  updateSelCount()}
 /* selection updates in place: rebuilding the grid (innerHTML) on every
