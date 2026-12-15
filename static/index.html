@@ -1136,7 +1136,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <script>
 let items=[],cat='',cur=-1,shown=[],favOnly=false,selecting=false,selected=new Set();
 let promptFilter='',tagFilter='',groupView=false,activeGroup=null,promptFavs=[];
-let favGroups=[],favGroupFilter='all',favGroupCreating=false;
+let favGroups=[],favGroupFilter='all',favGroupCreating=false,favGroupsLoaded=false;
 const groupIdsOf=i=>Array.isArray(i&&i.group_ids)?i.group_ids:[];
 const genOf=i=>i.gen||{model:'',loras:[],seed:null,steps:null,cfg:null,sampler:'',scheduler:''};
 const shortName=n=>String(n||'').replace(/\.(safetensors|ckpt|pth|pt)$/i,'');
@@ -1391,14 +1391,18 @@ function buildFilters(){
  $('cats').innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" onclick="cat='${esc(c)}';buildFilters();render()">${esc(c||'全部')}</button>`).join('');
  const fillSel=(id,vals,label)=>{const cur=$(id).value;
   $(id).innerHTML='<option value="">'+label+'</option>'+vals.map(([v,n])=>
-   `<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(shortName(v))} (${n})</option>`).join('')};
+   `<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(shortName(v))} (${n})</option>`).join('');
+  /* a value that no longer exists (stale filter after reload/live-refresh)
+     must fall back to 全部 explicitly, never linger as a hidden filter */
+  $(id).value=vals.some(([v])=>v===cur)?cur:''};
  const countBy=fn=>{const m=new Map();items.forEach(i=>fn(i).forEach(v=>{if(v)m.set(v,(m.get(v)||0)+1)}));
   return [...m.entries()].sort((a,b)=>b[1]-a[1])};
  fillSel('model',countBy(i=>[genOf(i).model]),'全部模型');
  fillSel('lora',countBy(i=>genOf(i).loras||[]),'全部 LoRA');
  const curDate=$('date').value;
  const dates=[...new Set(items.map(i=>i.date))].sort().reverse();
- $('date').innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option ${d===curDate?'selected':''}>${esc(d)}</option>`).join('')}
+ $('date').innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option ${d===curDate?'selected':''}>${esc(d)}</option>`).join('');
+ $('date').value=dates.includes(curDate)?curDate:''}
 /* current filter predicate, shared by render() and live-refresh so new
    images are only inserted when they match what the user is looking at */
 
@@ -1437,7 +1441,11 @@ function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  if($('model').value)out.push('模型：'+shortName($('model').value));
  if($('lora').value)out.push('LoRA：'+shortName($('lora').value));
  if(favOnly)out.push('★ 收藏');
- if(groupView)out.push('相似图组');
+ if(favOnly&&favGroupFilter!=='all'){
+  if(favGroupFilter==='none')out.push('收藏分组：未分组');
+  else{const g=favGroups.find(v=>v.id===favGroupFilter);
+   out.push('收藏分组：'+(g?g.name:'（已删除的分组）'))}}
+ if(groupView)out.push(activeGroup!==null?'相似图组（组内）':'相似图组');
  if(promptFilter)out.push('提示词筛选：'+promptFilter);
  if(tagFilter)out.push('标签：'+tagFilter);
  if(f.orient)out.push({landscape:'横图',portrait:'竖图',square:'方图'}[f.orient]);
@@ -1458,8 +1466,10 @@ function clearAllFilters(){promptFilter='';tagFilter='';cat='';
  buildFilters();render()}
 function filteredEmptyHtml(){
  if(!items.length)return '';
+ const labels=activeFilterLabels();
  return '<div class="empty"><h2>没有符合条件的图片</h2>'
-  +'<p>图库里有 '+items.length+' 张图片，当前筛选把它们都过滤掉了。</p>'
+  +'<p>图库里有 '+items.length+' 张图片，当前筛选把它们都过滤掉了'
+  +(labels.length?'（'+esc(labels.join(' · '))+'）':'')+'。</p>'
   +'<button class="primary" onclick="clearAllFilters()">清除全部筛选</button></div>'}
 /* rating: click same star again to clear; keys 0-5 set exactly */
 function syncLbRating(){const i=shown[cur],box=$('lbrating');if(!box)return;
@@ -1517,7 +1527,7 @@ function closeCompare(){$('compare').classList.remove('show');cmpA=cmpB=null}
   document.addEventListener(t,()=>dragging=false))})();
 
 function matchesFilter(i){
- const q=$('q').value.toLowerCase(),d=$('date').value;
+ const q=$('q').value.trim().toLowerCase(),d=$('date').value;
  const model=$('model').value,lora=$('lora').value;
  return (!cat||i.category===cat)&&(!d||i.date===d)&&(!favOnly||i.favorite)
   &&matchesFavGroup(i)
@@ -1719,7 +1729,7 @@ let lastGroups=[];
 const RENDER_PAGE=120;
 let renderLimit=RENDER_PAGE,lastFilterSig=null;
 function filterSig(){const f=advancedFilterValues();
- return [$('q').value,$('date').value,$('sort').value,
+ return [$('q').value.trim(),$('date').value,$('sort').value,
  $('model').value,$('lora').value,cat,favOnly,favGroupFilter,promptFilter,tagFilter,groupView,
  activeGroup,f.orient,f.resmin,f.daterange,f.minrating].join('\u0001')}
 function syncLoadMore(rendered,total){
@@ -1744,7 +1754,14 @@ function observeLoadMore(){
   if(es.some(e=>e.isIntersecting)&&curPage==='home')expandRender()},
   {rootMargin:'600px 0px'});
  loadMoreObs.observe(el)}
-function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
+let healingFilter=false;
+function render(){
+ /* a fav-group filter pointing at a group that no longer exists
+    (deleted on another device / stale state) must not hide favorites */
+ if(favOnly&&favGroupFilter!=='all'&&favGroupFilter!=='none'
+  &&favGroupsLoaded&&!favGroups.some(g=>g.id===favGroupFilter))
+  favGroupFilter='all';
+ renderFavGroupBar();$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
  const sig=filterSig();
  if(sig!==lastFilterSig){lastFilterSig=sig;renderLimit=RENDER_PAGE}
  if(!(renderLimit>0))renderLimit=RENDER_PAGE;
@@ -1757,6 +1774,13 @@ function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');las
   ||b.uploaded_at-a.uploaded_at);
  const af=$('activefilter');
  const afLabels=activeFilterLabels();
+ /* self-heal: grid filtered to zero but NO active filter can be named
+    means filter state is inconsistent (the reported bug: all selects
+    showed 全部， no filter bar, yet every image was hidden). Reset to a
+    known-good state instead of leaving the user stuck. */
+ if(items.length&&!list.length&&!afLabels.length&&!healingFilter){
+  healingFilter=true;clearAllFilters();healingFilter=false;
+  toast('筛选状态已重置，图片已恢复显示');return}
  if(afLabels.length){af.className='show';
   af.innerHTML='<span class="txt">'+esc(afLabels.join(' · '))+'</span>'+
    '<button onclick="clearAllFilters()">清除全部筛选</button>'}
@@ -1945,7 +1969,7 @@ function toggleBarCreate(){
  if(favGroupCreating){const el=$('fgbar-newname');if(el)el.focus()}}
 async function loadFavGroups(){
  try{const r=await api('api/favorite-groups');
-  if(r.ok)favGroups=(await r.json()).groups||[]}catch(e){}
+  if(r.ok){favGroups=(await r.json()).groups||[];favGroupsLoaded=true}}catch(e){}
  renderFavGroupBar()}
 async function createFavGroup(name){
  const r=await api('api/favorite-groups',{method:'POST',
@@ -2133,7 +2157,14 @@ function renderPromptLib(){
  const inp=$('plibq');if(inp&&q){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length)}}
 let promptStatsCache=[];
 function filterByPrompt(idx){const e=promptStatsCache[idx];if(!e)return;
- promptFilter=e.text;cat='';activeGroup=null;homeScrollY=0;
+ promptFilter=e.text;tagFilter='';cat='';activeGroup=null;homeScrollY=0;
+ favOnly=false;favGroupFilter='all';groupView=false;
+ $('q').value='';$('date').value='';
+ ['orient','resmin','daterange','minrating','model','lora']
+  .forEach(id=>$(id).value='');
+ const fb=$('favonly');if(fb)fb.classList.remove('on');
+ const gb=$('groupbtn');if(gb)gb.classList.remove('on');
+ buildFilters();
  location.hash='#/';render();
  window.scrollTo({top:0,behavior:'smooth'})}
 async function togglePromptFav(idx){const e=promptStatsCache[idx];if(!e)return;
