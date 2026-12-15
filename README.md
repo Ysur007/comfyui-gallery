@@ -116,7 +116,9 @@ Back up the whole directory (minus caches) and you have everything.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0 — see [LICENSE](LICENSE). If you run a modified version of this
+software as a network service, you must offer its source code to the
+users of that service (AGPL section 13).
 
 No binary assets are shipped: PWA icons are generated on the fly, and
 the watermark signature uses a system italic serif font if available
