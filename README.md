@@ -18,7 +18,8 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
 - **Prompt-aware**: parses ComfyUI PNG metadata (prompt, model, LoRAs,
   seed, sampler...), auto-categorizes, prompt library with favorites,
   model/LoRA filtering, similar-image grouping.
-- **Browsing**: light minimalist UI, thumbnails + 1600px previews,
+- **Browsing**: minimalist UI with dark mode (system/light/dark) and
+  comfortable/compact grid density, thumbnails + 1600px previews,
   lightbox zoom/swipe, multi-select, favorites, search, sorting,
   slideshow, batch ZIP, trash with 30-day recovery, live refresh when
   new images arrive, PWA installable.
