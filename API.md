@@ -68,7 +68,7 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | GET | `/health` | 免鉴权 | 健康检查 |
 | GET | `/images` | 只读 | 图片列表（分页/搜索/筛选/排序） |
 | GET | `/images/{id}` | 只读 | 图片详情 |
-| GET | `/images/{id}/file?variant=thumb\|preview\|original` | 只读 | 下载图片 |
+| GET | `/images/{id}/file?variant=thumb\|preview\|original[&metadata=strip]` | 只读 | 下载图片（`metadata=strip` 为去元数据原图） |
 | POST | `/images` | 读写 | 上传图片（multipart） |
 | PATCH | `/images/{id}` | 读写 | 改标签/分类/收藏 |
 | DELETE | `/images/{id}` | 读写 | 移入回收站（30 天可恢复） |
@@ -99,13 +99,15 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
   "urls": {
     "thumb": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=thumb",
     "preview": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=preview",
-    "original": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original"
+    "original": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original",
+    "original_clean": "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original&metadata=strip"
   }
 }
 ```
 
 `urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
 `original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
+`original_clean` 为去掉元数据的原图（见下）；
 `preview` 为 1600px 预览图；`thumb` 为缩略图。
 
 ## 端点详情
@@ -147,10 +149,27 @@ curl -H "Authorization: Bearer $KEY" \
 
 `variant=thumb|preview|original`，默认 `original`（带附件文件名下载）。
 
+`metadata=keep|strip`（默认 `keep`，仅 `variant=original` 时可用，
+其它 variant 带 `metadata=strip` 或非法值返回 `400`）：
+
+- `keep`：原图逐字节下载，含 ComfyUI 提示词/工作流与 EXIF。
+- `strip`：去掉元数据的原图。无损容器级清理（PNG 去
+  tEXt/iTXt/zTXt/eXIf/tIME，JPEG 去 APP1/APP13/COM，WebP 去
+  EXIF/XMP chunk），不重编码、像素与尺寸不变，附件文件名为
+  原名加 `_clean` 后缀（如 `T4_00003__clean.png`）。图库里保存的
+  原图不受影响。只读 Key 即可下载。
+
 ```bash
+# 原图（含元数据）
 curl -H "Authorization: Bearer $KEY" -o out.png \
   "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original"
+# 去元数据原图
+curl -H "Authorization: Bearer $KEY" -OJ \
+  "https://gallery.example.com/api/v1/images/a358f784a1772d10/file?variant=original&metadata=strip"
 ```
+
+注：夸克网盘同步（网页端手动同步，非 API v1 端点）上传的也是
+去元数据后的明文原图，规则与 `metadata=strip` 相同。
 
 ### POST /images（读写）
 
