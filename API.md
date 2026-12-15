@@ -25,7 +25,7 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | 档位 | 说明 |
 |---|---|
 | 只读 `read` | 所有 GET 查询与下载 |
-| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏/评分、删图、批量操作、回收站恢复/彻底删除、触发拉图、生成发布包 |
+| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏/评分、删图、批量操作、回收站恢复/彻底删除、触发拉图、生成/管理发布包、收藏提示词、创建/撤销分享链接 |
 
 只读 Key 调用写接口返回 `403`。Key 泄露或不用了，在设置页吊销即刻失效。
 
@@ -85,7 +85,18 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | GET | `/refresh/status` | 只读 | 拉图状态 |
 | GET | `/packages` | 只读 | 抖音发布包列表 |
 | POST | `/packages` | 读写 | 生成发布包 |
+| GET | `/packages/{id}` | 只读 | 发布包详情 |
+| PATCH | `/packages/{id}` | 读写 | 改发布状态（`pending`/`published`） |
+| DELETE | `/packages/{id}` | 读写 | 删除发布包（不影响原图） |
+| POST | `/packages/{id}/regenerate` | 读写 | 重新生成文案（模板或 AI） |
 | GET | `/packages/{id}/download` | 只读 | 下载发布包 ZIP |
+| GET | `/prompts` | 只读 | 提示词库（去重、计数、最近使用、是否收藏） |
+| GET | `/prompt-favs` | 只读 | 收藏的提示词列表 |
+| POST | `/prompt-favs` | 读写 | 收藏一条提示词（幂等添加） |
+| DELETE | `/prompt-favs` | 读写 | 取消收藏（JSON 体或 `?prompt=`） |
+| GET | `/shares` | 只读 | 分享链接列表（管理用，见下） |
+| POST | `/shares` | 读写 | 创建分享链接（图片或发布包） |
+| DELETE | `/shares/{id}` | 读写 | 撤销分享链接 |
 
 ## 图片对象
 
@@ -334,10 +345,111 @@ curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"
 默认用模板文案；加 `"ai": true` 用图库配置的 AI 生成文案（失败返回 422）。
 生成只存引用与文案，下载时才打包。
 
+### GET /packages/{id}
+
+发布包详情，字段同列表项，另含 `published_at`（已发布时的时间戳，未发布为 `null`）、
+`image_count` 与 `missing`（包内已不在图库的图片数）。不存在返回 404。
+
+### PATCH /packages/{id}（读写）
+
+JSON 体只接受 `{"status": "pending" | "published"}`，与网页端一致：
+改为 `published` 时记录 `published_at` 为当前时间，改回 `pending` 时清除。
+带其它字段或非法状态返回 400，包不存在返回 404。文案（标题/正文/话题/排期）
+的编辑仍是网页端操作，API 不提供。
+
+### DELETE /packages/{id}（读写）
+
+删除发布包记录（图库原图不受影响），返回 `{"ok": true, "deleted": true, "id": "..."}`。
+不存在返回 404。指向该包的分享链接随之失效（打开显示已过期/撤销）。
+
+### POST /packages/{id}/regenerate（读写）
+
+重新生成文案，规则与 `POST /packages` 相同：默认模板文案，
+`{"ai": true}` 用图库已配置的 AI 生成（AI Key 只在服务器端使用、永不经 API 返回；
+生成失败返回 422 且不改动原有文案）。包不存在返回 404，
+包内图片已全部不在图库返回 422。AI 候选文案（一次生成 3 篇挑选）仍是网页端操作。
+
 ### GET /packages/{id}/download
 
 下载 ZIP：`原图/`（已清除 ComfyUI 元数据）+ `水印/`（右下角签名版）+ 约 16:9 图的 `分割/` 左右两半 + `文案.txt`。
 打包在后台进行（同包并发只打一次、结果缓存），响应为流式传输：大包首字节立即返回、边打边传，不会因打包慢超时。
+
+### GET /prompts
+
+提示词库：图库中所有不重复的提示词（已删除图片不计；收藏了但暂无对应图片的
+提示词也会出现，`count` 为 0）。按使用次数倒序、再按最近使用倒序。
+
+| 参数 | 说明 |
+|---|---|
+| `q` | 子串搜索（不区分大小写） |
+| `favorite` | `1` 只看已收藏 |
+| `page` / `page_size` | 分页，同 `GET /images`（默认 1 / 50，最大 200） |
+
+```json
+{"items": [{"text": "a girl in a surreal landscape...", "count": 3,
+            "last_used": 1765720000, "favorite": true}],
+ "page": 1, "page_size": 50, "total": 42, "total_pages": 1}
+```
+
+`last_used` 为使用该提示词的最新图片的入库时间戳（无对应图片时为 `null`）。
+
+### GET /prompt-favs
+
+`{"favorites": ["提示词...", ...], "total": 2}`，最近收藏的在前，与网页端同一份数据。
+
+### POST /prompt-favs（读写）
+
+JSON 体 `{"prompt": "..."}` 收藏一条提示词。**幂等添加**（不是网页端的开关式切换）：
+新收藏返回 `201` 且 `"created": true`，已收藏过返回 `200` 且 `"created": false`，
+都带最新 `favorites` 列表。空提示词、非字符串或带未知字段返回 400。
+
+### DELETE /prompt-favs（读写）
+
+取消收藏，提示词二选一传法：JSON 体 `{"prompt": "..."}`，或查询参数
+`DELETE /prompt-favs?prompt=<URL编码的提示词>`（两者都传且不一致返回 400；
+都不传返回 400）。该提示词未被收藏返回 404。成功返回
+`{"ok": true, "favorite": false, "favorites": [...]}`。
+
+### GET /shares
+
+分享链接列表（按创建时间倒序），供管理/撤销使用。每项含
+`id/type（image|package）/image_id/package_id/created_at/expires_at/allow_download/expired`
+（发布包分享另含 `package_title/image_count/thumb_id`），以及 `url` 字段。
+
+注意：分享 token 与网页端一样**只存哈希、明文只在创建响应里出现一次**，
+所以列表里的 `url` 恒为 `null`，无法从列表找回链接；丢了链接就撤销后重新创建。
+列表本身也只对持有 API Key 的调用方可见，不要把 Key 发到公开地方。
+已过期的链接仍会列出（`expired: true`），可随时撤销清理。
+
+### POST /shares（读写）
+
+为一张图片或一个发布包创建临时公开链接，规则与网页端分享完全一致：
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"image_id": "a358f784a1772d10", "days": 7, "allow_download": true}' \
+  https://gallery.example.com/api/v1/shares
+# 201 {"ok": true, "url": "https://gallery.example.com/s/<token>",
+#      "token": "<token>", "path": "s/<token>",
+#      "share": {"id": "...", "type": "image", "image_id": "...",
+#                "package_id": null, "url": "https://.../s/<token>",
+#                "created_at": ..., "expires_at": ...,
+#                "allow_download": true, "expired": false}}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `image_id` / `package_id` | 二选一必填（都传或都不传返回 400；目标不存在返回 404） |
+| `days` | 有效期天数，只接受 `1` / `7` / `30`，默认 `7` |
+| `allow_download` | 布尔，默认 `false`；为 `true` 时公开页可下载原图/发布包 ZIP |
+
+公开链接免登录打开：图片分享只显示预览图（不含提示词等元数据），
+发布包分享显示预览与文案。到期或撤销后链接立即失效。
+
+### DELETE /shares/{id}（读写）
+
+撤销分享链接，公开链接立即失效。返回 `{"ok": true, "revoked": true, "id": "..."}`；
+id 不存在返回 404。
 
 ## Python 示例
 
@@ -381,4 +493,5 @@ while True:
 - 图片 `id` 为 16 位十六进制字符串，长期稳定。
 - `DELETE /images/{id}` 与批量删除是软删除（回收站保留 30 天后自动彻底删除）；彻底删除走 `DELETE /trash/{id}` / `POST /trash/empty`（需读写 Key）。
 - API 不提供密码、API Key、会话、设置与偏好的读写；这些只能在网页端操作。
+- 发布包文案的手工编辑、AI 候选文案、清理旧发布包也仍是网页端操作；API 只提供状态切换与整篇重新生成。
 - 内部接口 `/api/*`（网页端/puller 使用）不在本文档范围，不要依赖。

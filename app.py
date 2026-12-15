@@ -342,6 +342,42 @@ def save_shares(shares):
     try: os.chmod(SHARES_FILE, 0o600)
     except OSError: pass
 
+def create_share(kind, target_id, days, allow_download):
+    """Create + persist a share exactly like the web UI does.
+    Returns (share_record, plaintext_token); only the token hash is
+    stored, the plaintext exists only in the creation response."""
+    token = secrets.token_urlsafe(24)
+    now = int(time.time())
+    share = {"id": secrets.token_hex(8),
+             "token_hash": share_token_hash(token),
+             "created_at": now,
+             "expires_at": now + int(days) * 86400,
+             "allow_download": bool(allow_download)}
+    if kind == "package":
+        share["kind"] = "package"; share["package_id"] = target_id
+    else:
+        share["image_id"] = target_id
+    with SHARES_LOCK:
+        shares = load_shares()
+        while any(x["id"] == share["id"] for x in shares):
+            share["id"] = secrets.token_hex(8)
+        shares.append(share); save_shares(shares)
+    return share, token
+
+# ---- prompt favorites (prompt_favs.json: list of prompt strings,
+# most recently favorited first; shared by web UI and API v1) ----
+def load_prompt_favs():
+    data = load_json(PROMPT_FAVS, [])
+    if not isinstance(data, list):
+        return []
+    return [p for p in data if isinstance(p, str) and p.strip()]
+
+def save_prompt_favs(favs):
+    tmp = PROMPT_FAVS + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(favs, f, ensure_ascii=False)
+    os.replace(tmp, PROMPT_FAVS)
+
 
 # ---- GitHub LFS original storage (optional; unconfigured = local only) ----
 # Originals can be pushed to a private GitHub repo via the LFS batch API
@@ -3149,7 +3185,46 @@ def openapi_spec():
         "/refresh/status": {"get": op("Pull status")},
         "/packages": {"get": op("List publish packages"),
                       "post": op("Create publish package", "write")},
+        "/packages/{id}": {
+            "get": op("Publish package detail"),
+            "patch": op("Update package status "
+                        "{status: pending|published} only", "write"),
+            "delete": op("Delete publish package (images kept)",
+                         "write")},
+        "/packages/{id}/regenerate": {"post": op(
+            "Regenerate package copy {ai?: bool}; default template, "
+            "ai=true uses the gallery's configured AI (key never "
+            "exposed), failure 422", "write")},
         "/packages/{id}/download": {"get": op("Download package ZIP")},
+        "/prompts": {"get": dict(
+            op("Prompt library: distinct prompts with count, "
+               "last_used, favorite"),
+            parameters=[
+                {"name": n, "in": "query", "schema": s}
+                for n, s in [
+                    ("page", {"type": "integer", "default": 1}),
+                    ("page_size", {"type": "integer", "default": 50,
+                                   "maximum": 200}),
+                    ("q", {"type": "string",
+                           "description": "substring search"}),
+                    ("favorite", {"type": "string", "enum": ["1"],
+                                  "description":
+                                      "only favorited prompts"})]])},
+        "/prompt-favs": {
+            "get": op("List favorited prompts"),
+            "post": op("Favorite a prompt {prompt} (idempotent add, "
+                       "not a toggle)", "write"),
+            "delete": op("Unfavorite a prompt: JSON body {prompt} "
+                         "or ?prompt= query", "write")},
+        "/shares": {
+            "get": op("List share links (id/type/target/expiry; "
+                      "url is null - tokens are hash-only and shown "
+                      "once at creation)"),
+            "post": op("Create share link {image_id XOR package_id, "
+                       "days: 1|7|30, allow_download}; returns the "
+                       "public url once", "write")},
+        "/shares/{id}": {"delete": op("Revoke a share link",
+                                      "write")},
     }
     return {"openapi": "3.0.3",
             "info": {"title": "sorrel Gallery API", "version": "1.0.0",
@@ -3534,9 +3609,14 @@ class H(BaseHTTPRequestHandler):
     def api_package(self, pkg):
         items_by_id = {i["id"]: i for i in load_json(INDEX, [])
                        if not i.get("deleted_at")}
+        image_ids = pkg.get("image_ids", [])
         return {"id": pkg["id"], "created_at": pkg.get("created_at"),
                 "status": pkg.get("status", "pending"),
-                "image_ids": pkg.get("image_ids", []),
+                "published_at": pkg.get("published_at"),
+                "image_ids": image_ids,
+                "image_count": len(image_ids),
+                "missing": sum(1 for i in image_ids
+                               if i not in items_by_id),
                 "split_count": package_split_count(pkg, items_by_id),
                 "title": pkg.get("title", ""), "body": pkg.get("body", ""),
                 "hashtags": pkg.get("hashtags", []),
@@ -3544,6 +3624,17 @@ class H(BaseHTTPRequestHandler):
                 "scheduled_date": pkg.get("scheduled_date", ""),
                 "download_url": "%s/api/v1/packages/%s/download"
                                 % (self.api_base_url(), pkg["id"])}
+
+    def api_share(self, share, token=None):
+        """Share as exposed to API-key holders. The plaintext token is
+        never stored (hash only, same as the web UI), so `url` is only
+        present in the creation response; list entries carry url=null
+        and are managed/revoked by `id`."""
+        out = share_public(share)
+        out["type"] = out["kind"]
+        out["url"] = ("%s/s/%s" % (self.api_base_url(), token)
+                      if token else None)
+        return out
 
     def do_OPTIONS(self):
         path = urllib.parse.urlparse(self.path).path
@@ -4134,6 +4225,281 @@ class H(BaseHTTPRequestHandler):
             fname = "douyin_%s.zip" % time.strftime(
                 "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
             return self.serve_package_download(pkg, items, fname)
+        # ---- prompt library + favorites ----
+        if sub == "/prompts" and method == "GET":
+            try:
+                page = max(1, int(q1("page", "1")))
+                page_size = min(200, max(1, int(q1("page_size", "50"))))
+            except ValueError:
+                return self.api_error(
+                    "bad_request",
+                    "page/page_size must be integers", 400)
+            if q1("favorite") and q1("favorite") not in (
+                    "1", "true", "yes"):
+                return self.api_error(
+                    "bad_request", "favorite must be 1", 400)
+            favs = load_prompt_favs()
+            fav_set = set(favs)
+            agg = {}
+            for i in items_all():
+                text = (i.get("prompt") or "").strip()
+                if not text:
+                    continue
+                e = agg.setdefault(text, {"text": text, "count": 0,
+                                          "last_used": None})
+                e["count"] += 1
+                ts = i.get("uploaded_at")
+                if isinstance(ts, (int, float)) and (
+                        e["last_used"] is None or ts > e["last_used"]):
+                    e["last_used"] = int(ts)
+            # favorited prompts with no (remaining) image still show
+            for text in favs:
+                agg.setdefault(text, {"text": text, "count": 0,
+                                      "last_used": None})
+            entries = list(agg.values())
+            for e in entries:
+                e["favorite"] = e["text"] in fav_set
+            needle = q1("q").strip().lower()
+            if needle:
+                entries = [e for e in entries
+                           if needle in e["text"].lower()]
+            if q1("favorite"):
+                entries = [e for e in entries if e["favorite"]]
+            entries.sort(key=lambda e: (-e["count"],
+                                        -(e["last_used"] or 0),
+                                        e["text"]))
+            total = len(entries)
+            chunk = entries[(page - 1) * page_size: page * page_size]
+            return self.send_json({
+                "items": chunk, "page": page, "page_size": page_size,
+                "total": total,
+                "total_pages": (total + page_size - 1) // page_size})
+        if sub == "/prompt-favs" and method == "GET":
+            favs = load_prompt_favs()
+            return self.send_json({"favorites": favs,
+                                   "total": len(favs)})
+        if sub == "/prompt-favs" and method in ("POST", "DELETE"):
+            raw = self.read_body()
+            body = {}
+            if raw:
+                try: body = json.loads(raw)
+                except Exception: body = None
+                if not isinstance(body, dict):
+                    return self.api_error(
+                        "bad_request", "invalid JSON", 400)
+            unknown = set(body) - {"prompt"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            prompt = body.get("prompt")
+            if method == "DELETE" and q1("prompt"):
+                if prompt is not None and prompt != q1("prompt"):
+                    return self.api_error(
+                        "bad_request",
+                        "prompt in body and query differ", 400)
+                prompt = q1("prompt")
+            if not isinstance(prompt, str) or not prompt.strip():
+                return self.api_error(
+                    "bad_request",
+                    "prompt (non-empty string) required"
+                    + (" in JSON body or ?prompt= query"
+                       if method == "DELETE" else ""), 400)
+            prompt = prompt.strip()
+            if len(prompt) > 20000:
+                return self.api_error(
+                    "bad_request", "prompt too long", 400)
+            with INDEX_LOCK:
+                favs = load_prompt_favs()
+                if method == "POST":
+                    # explicit add (idempotent), unlike the web
+                    # UI's toggle on the internal endpoint
+                    created = prompt not in favs
+                    if created:
+                        favs.insert(0, prompt); save_prompt_favs(favs)
+                    return self.send_json(
+                        {"ok": True, "favorite": True,
+                         "created": created, "favorites": favs},
+                        201 if created else 200)
+                if prompt not in favs:
+                    return self.api_error(
+                        "not_found", "prompt not favorited", 404)
+                favs.remove(prompt); save_prompt_favs(favs)
+            return self.send_json({"ok": True, "favorite": False,
+                                   "favorites": favs})
+        # ---- share links ----
+        if sub == "/shares" and method == "GET":
+            now = time.time()
+            shares = sorted(load_shares(),
+                            key=lambda x: x["created_at"],
+                            reverse=True)
+            return self.send_json({
+                "shares": [self.api_share(x) for x in shares],
+                "total": len(shares)})
+        if sub == "/shares" and method == "POST":
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"image_id", "package_id", "days",
+                                "allow_download"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            image_id, package_id = d.get("image_id"), d.get("package_id")
+            if bool(image_id) == bool(package_id):
+                return self.api_error(
+                    "bad_request",
+                    "exactly one of image_id / package_id required",
+                    400)
+            for name, val in (("image_id", image_id),
+                              ("package_id", package_id)):
+                if val is not None and (not isinstance(val, str)
+                                        or not val.strip()):
+                    return self.api_error(
+                        "bad_request",
+                        "%s must be a non-empty string" % name, 400)
+            days = d.get("days", 7)
+            if isinstance(days, bool) or days not in SHARE_DAYS:
+                return self.api_error(
+                    "bad_request", "days must be 1, 7 or 30", 400)
+            allow_download = d.get("allow_download", False)
+            if not isinstance(allow_download, bool):
+                return self.api_error(
+                    "bad_request",
+                    "allow_download must be a boolean", 400)
+            if image_id:
+                item = self.find_item(image_id)
+                if not item or item.get("deleted_at"):
+                    return self.api_error(
+                        "not_found", "image not found", 404)
+                kind, target = "image", item["id"]
+            else:
+                pkg, _items, _gone = self.resolve_package(package_id)
+                if not pkg:
+                    return self.api_error(
+                        "not_found", "package not found", 404)
+                kind, target = "package", pkg["id"]
+            share, token = create_share(kind, target, days,
+                                        allow_download)
+            public = self.api_share(share, token)
+            # plaintext token/url appear only in this response
+            return self.send_json(
+                {"ok": True, "share": public, "url": public["url"],
+                 "token": token, "path": "s/" + token}, 201)
+        m = re.match(r"^/shares/([0-9a-f]+)$", sub)
+        if m and method == "DELETE":
+            with SHARES_LOCK:
+                shares = load_shares()
+                keep = [x for x in shares if x["id"] != m.group(1)]
+                if len(keep) == len(shares):
+                    return self.api_error(
+                        "not_found", "share not found", 404)
+                save_shares(keep)
+            return self.send_json({"ok": True, "revoked": True,
+                                   "id": m.group(1)})
+        # ---- package detail / status / delete / regenerate ----
+        m = re.match(r"^/packages/([0-9a-f]+)/regenerate$", sub)
+        if m and method == "POST":
+            raw = self.read_body()
+            d = {}
+            if raw:
+                try: d = json.loads(raw)
+                except Exception: d = None
+                if not isinstance(d, dict):
+                    return self.api_error(
+                        "bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"ai"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            if "ai" in d and not isinstance(d["ai"], bool):
+                return self.api_error(
+                    "bad_request", "ai must be a boolean", 400)
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            if not pkg:
+                return self.api_error(
+                    "not_found", "package not found", 404)
+            if not items:
+                return self.api_error(
+                    "gone",
+                    "no images in package exist anymore", 422)
+            # same copy logic as POST /packages: template by
+            # default, ai=true uses the configured AI server-side;
+            # the AI key itself is never exposed
+            source, copy = "template", None
+            if d.get("ai"):
+                try:
+                    copy = ai_copy(items); source = "ai"
+                except RuntimeError as e:
+                    return self.api_error("ai_failed", str(e), 422)
+            if copy is None:
+                copy = template_copy(items)
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                pkg = next((p for p in pkgs
+                            if p["id"] == m.group(1)), None)
+                if not pkg:
+                    return self.api_error(
+                        "not_found", "package not found", 404)
+                pkg.update(copy); pkg["source"] = source
+                pkg["missing"] = len(pkg["image_ids"]) - len(items)
+                drop_legacy_package_zip(pkg["id"])
+                save_packages(pkgs)
+            return self.send_json(
+                {"ok": True, "package": self.api_package(pkg)})
+        m = re.match(r"^/packages/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            pkg = next((p for p in load_json(PKG_INDEX, [])
+                        if p["id"] == m.group(1)), None)
+            if not pkg:
+                return self.api_error(
+                    "not_found", "package not found", 404)
+            return self.send_json({"package": self.api_package(pkg)})
+        if m and method == "PATCH":
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"status"}
+            if unknown:
+                return self.api_error(
+                    "bad_request",
+                    "only status can be patched; unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            if d.get("status") not in ("pending", "published"):
+                return self.api_error(
+                    "bad_request",
+                    "status must be pending or published", 400)
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                pkg = next((p for p in pkgs
+                            if p["id"] == m.group(1)), None)
+                if not pkg:
+                    return self.api_error(
+                        "not_found", "package not found", 404)
+                # same semantics as the web UI package PATCH
+                pkg["status"] = d["status"]
+                if d["status"] == "published":
+                    pkg["published_at"] = int(time.time())
+                else:
+                    pkg.pop("published_at", None)
+                save_packages(pkgs)
+            return self.send_json(
+                {"ok": True, "package": self.api_package(pkg)})
+        if m and method == "DELETE":
+            with INDEX_LOCK:
+                pkgs = load_json(PKG_INDEX, [])
+                keep = [p for p in pkgs if p["id"] != m.group(1)]
+                if len(keep) == len(pkgs):
+                    return self.api_error(
+                        "not_found", "package not found", 404)
+                save_packages(keep)
+                drop_legacy_package_zip(m.group(1))
+            return self.send_json({"ok": True, "deleted": True,
+                                   "id": m.group(1)})
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
@@ -4188,7 +4554,7 @@ class H(BaseHTTPRequestHandler):
                 "items": new})
         if path == "/api/prompt-favs":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            return self.send_json({"favorites": load_json(PROMPT_FAVS, [])})
+            return self.send_json({"favorites": load_prompt_favs()})
         if path == "/api/trash":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             with INDEX_LOCK:
@@ -4482,12 +4848,10 @@ class H(BaseHTTPRequestHandler):
             prompt = str(d.get("prompt", "")).strip()
             if not prompt: return self.send_json({"error": "empty"}, 400)
             with INDEX_LOCK:
-                favs = load_json(PROMPT_FAVS, [])
+                favs = load_prompt_favs()
                 if prompt in favs: favs.remove(prompt); on = False
                 else: favs.insert(0, prompt); on = True
-                tmp = PROMPT_FAVS + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f: json.dump(favs, f, ensure_ascii=False)
-                os.replace(tmp, PROMPT_FAVS)
+                save_prompt_favs(favs)
             return self.send_json({"ok": True, "favorite": on, "favorites": favs})
         if path == "/api/logout":
             self.read_body()
