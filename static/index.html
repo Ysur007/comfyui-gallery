@@ -1,6 +1,18 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
+<script>/* pre-paint appearance: resolve theme/density before CSS paints */
+(function(){var pref='system',density='comfortable';
+ try{pref=localStorage.getItem('gallery-theme')||'system';
+  density=localStorage.getItem('gallery-density')||'comfortable'}catch(e){}
+ if(!['system','light','dark'].includes(pref))pref='system';
+ var dark=pref==='dark'||(pref==='system'
+  &&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
+ var el=document.documentElement;
+ el.dataset.theme=dark?'dark':'light';el.dataset.themePref=pref;
+ el.dataset.density=density==='compact'?'compact':'comfortable';
+ var m=document.querySelector('meta[name="theme-color"]');
+ if(m)m.content=dark?'#000000':'#f5f5f7'})();</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -471,6 +483,110 @@ button.cand-gen .spin{border-color:rgba(0,102,204,.25);border-top-color:var(--ac
 .modal-actions button{flex:1;min-height:48px;font-size:15px}
 button.danger-solid{background:#d70015;border-color:#d70015;color:#fff}
 button.danger-solid:hover{background:#b80012}
+
+/* ---- appearance: dark mode + grid density + skeleton (batch A) ----
+   Light values above are untouched; dark only re-points the design
+   tokens and the handful of hard-coded surfaces. Theme/density are
+   resolved pre-paint by the head script into html[data-*]. */
+:root{color-scheme:light;--skel:#e8e8ed;--skel-hi:#f7f7fa}
+body{transition:background-color .25s,color .25s}
+html[data-theme="dark"]{color-scheme:dark;--ink:#f5f5f7;--muted:#a1a1a6;
+ --accent:#2997ff;--focus:#2997ff;--parchment:#000;--canvas:#1c1c1e;
+ --pearl:#2c2c2e;--hairline:rgba(255,255,255,.14);
+ --chip:rgba(58,58,60,.72);--skel:#1c1c1e;--skel-hi:#2e2e30}
+html[data-theme="dark"] ::selection{background:rgba(41,151,255,.35)}
+html[data-theme="dark"] header,
+html[data-theme="dark"] .page-head{background:rgba(0,0,0,.72)}
+html[data-theme="dark"] button:hover{background:#3a3a3c}
+html[data-theme="dark"] button.primary:hover{background:#409cff}
+html[data-theme="dark"] button.on,html[data-theme="dark"] .chip.on,
+html[data-theme="dark"] .layoutseg button.on,
+html[data-theme="dark"] .set-nav button.on{background:#f5f5f7;
+ color:#1d1d1f;border-color:#f5f5f7}
+@media(min-width:900px){html[data-theme="dark"] .set-nav button.on{
+ background:rgba(41,151,255,.18);color:var(--accent);border-color:transparent}
+ html[data-theme="dark"] .set-nav button:hover{background:rgba(255,255,255,.08)}}
+html[data-theme="dark"] #moremenu{background:rgba(44,44,46,.97);
+ box-shadow:rgba(0,0,0,.55) 0 12px 32px}
+html[data-theme="dark"] #moremenu button:hover,
+html[data-theme="dark"] .layoutseg button:hover{background:rgba(255,255,255,.08)}
+html[data-theme="dark"] #moremenu button.on{background:transparent;color:var(--ink)}
+html[data-theme="dark"] .mi-chev{color:#636366}
+html[data-theme="dark"] input::placeholder{color:#8e8e93}
+html[data-theme="dark"] input:focus,html[data-theme="dark"] select:focus,
+html[data-theme="dark"] textarea:focus{box-shadow:0 0 0 4px rgba(41,151,255,.25)}
+html[data-theme="dark"] .card img,html[data-theme="dark"] .trow img,
+html[data-theme="dark"] .prow img,html[data-theme="dark"] .srow img{background:#2c2c2e}
+html[data-theme="dark"] .star:hover{background:rgba(72,72,74,.9)}
+html[data-theme="dark"] .pkg .body,html[data-theme="dark"] .cand .cbody,
+html[data-theme="dark"] .install-card ol{color:#e8e8ed}
+html[data-theme="dark"] .badge{background:rgba(255,159,10,.18);color:#ffb340}
+html[data-theme="dark"] .badge.done{background:rgba(48,209,88,.18);color:#30d158}
+html[data-theme="dark"] .badge.over{background:rgba(255,69,58,.18);color:#ff6961}
+html[data-theme="dark"] .badge.sched,html[data-theme="dark"] .cand-style{
+ background:rgba(41,151,255,.18);color:#7cc4ff}
+html[data-theme="dark"] #refreshbar{background:rgba(41,151,255,.16);color:#7cc4ff}
+html[data-theme="dark"] #refreshbar.done{background:rgba(48,209,88,.16);color:#30d158}
+html[data-theme="dark"] #refreshbar.err{background:rgba(255,69,58,.16);color:#ff6961}
+html[data-theme="dark"] #storewarn.warn{background:rgba(255,159,10,.16);color:#ffb340}
+html[data-theme="dark"] #storewarn.bad,html[data-theme="dark"] .cand-note.err{
+ background:rgba(255,69,58,.16);color:#ff6961}
+html[data-theme="dark"] #activefilter{background:rgba(41,151,255,.16)}
+html[data-theme="dark"] .groupcard .gstack::before{background:#3a3a3c}
+html[data-theme="dark"] .groupcard .gstack::after{background:#2c2c2e}
+html[data-theme="dark"] #drop{border-color:rgba(255,255,255,.22)}
+html[data-theme="dark"] #drop.over{background:rgba(41,151,255,.12)}
+html[data-theme="dark"] .seg{background:#2c2c2e}
+html[data-theme="dark"] .seg button:hover{background:rgba(255,255,255,.08)}
+html[data-theme="dark"] .seg button.on{background:#48484a;color:var(--ink);
+ box-shadow:rgba(0,0,0,.4) 0 1px 4px}
+html[data-theme="dark"] .switch,html[data-theme="dark"] .mi-switch{background:#39393d}
+html[data-theme="dark"] .switch:hover{background:#48484a}
+html[data-theme="dark"] .switch.on,html[data-theme="dark"] .mi-switch.on{background:#30d158}
+html[data-theme="dark"] .pfav{color:#636366}
+html[data-theme="dark"] .pfav.on{color:#ff9f0a}
+html[data-theme="dark"] .src-dot{background:#48484a}
+html[data-theme="dark"] .src-dot.ok{background:#30d158}
+html[data-theme="dark"] .src-dot.error{background:#ff453a}
+html[data-theme="dark"] .storebar{background:#2c2c2e}
+html[data-theme="dark"] button.danger,html[data-theme="dark"] button.ghost.danger,
+html[data-theme="dark"] #lerr,html[data-theme="dark"] .src-state.error,
+html[data-theme="dark"] .src-meta .err,
+html[data-theme="dark"] .src-edit .src-err{color:#ff6961}
+html[data-theme="dark"] button.ghost.danger:hover{background:rgba(255,105,97,.1)}
+html[data-theme="dark"] .src-state.ok{color:#30d158}
+html[data-theme="dark"] .src-editing{box-shadow:0 0 0 3px rgba(41,151,255,.25)}
+html[data-theme="dark"] #sharepanel{background:#1c1c1e}
+html[data-theme="dark"] button.ghost:hover{background:rgba(41,151,255,.12)}
+html[data-theme="dark"] .backbtn:hover{background:rgba(41,151,255,.12)}
+/* density: compact packs more, smaller cards in both layouts.
+   Masonry = more columns + tighter gaps; rows = lower target height
+   and gap in assembleGrid() plus tighter row spacing here. */
+html[data-density="compact"] #grid{padding:12px;column-gap:8px}
+html[data-density="compact"] .card{margin-bottom:8px;border-radius:12px}
+html[data-density="compact"] .meta{padding:8px 10px 10px}
+html[data-density="compact"] .meta-prompt{-webkit-line-clamp:1}
+html[data-density="compact"] .jrow{margin-bottom:6px}
+html[data-density="compact"] #grid.rows .groupbar{margin-bottom:6px}
+@media(min-width:700px){html[data-density="compact"] #grid{columns:4;padding:14px}}
+@media(min-width:1100px){html[data-density="compact"] #grid{columns:5}}
+@media(min-width:1400px){html[data-density="compact"] #grid{columns:6}}
+@media(max-width:699px){html[data-density="compact"] #grid{padding:8px;column-gap:6px}
+ html[data-density="compact"] .card{margin-bottom:6px}
+ html[data-density="compact"] .jrow{margin-bottom:5px}}
+/* loading skeleton + friendlier empty state */
+.skel{break-inside:avoid;margin-bottom:16px;border-radius:18px;
+ background:linear-gradient(100deg,var(--skel) 40%,var(--skel-hi) 50%,var(--skel) 60%);
+ background-size:200% 100%;animation:skelshine 1.4s ease-in-out infinite}
+@keyframes skelshine{from{background-position:120% 0}to{background-position:-80% 0}}
+html[data-density="compact"] .skel{margin-bottom:8px;border-radius:12px}
+.empty{background:var(--canvas);border:1px solid var(--hairline);
+ border-radius:18px;padding:40px 28px;margin:48px auto}
+.empty h2{font-size:20px}
+/* visible keyboard focus everywhere interactive */
+a:focus-visible,[tabindex]:focus-visible,.chip:focus-visible,
+.layoutseg button:focus-visible,.seg button:focus-visible,
+.set-nav button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 /* ---- incremental rendering / stats / shortcuts ---- */
 #loadmore{display:none;max-width:1440px;margin:0 auto;padding:4px 20px 36px;text-align:center}
 #loadmore.show{display:block}
@@ -491,7 +607,7 @@ body.selecting #loadmore{padding-bottom:120px}
 .bar-row:last-child{margin-bottom:0}
 .bar-row .bl{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar-row .bn{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bar-track{grid-column:1/-1;height:7px;border-radius:999px;background:#e8e8ed;overflow:hidden}
+.bar-track{grid-column:1/-1;height:7px;border-radius:999px;background:var(--skel,#e8e8ed);overflow:hidden}
 .bar-track i{display:block;height:100%;border-radius:999px;background:var(--accent)}
 .month-bars{display:flex;align-items:flex-end;gap:6px;height:120px;padding-top:8px}
 .month-col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px}
@@ -515,6 +631,8 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <div class="morewrap"><button id="morebtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleMore(event)">更多</button>
 <div id="moremenu" role="menu">
 <button role="menuitem" id="selbtn" onclick="closeMore();toggleSelect()"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mi-txt"><b>多选</b><small>批量选图打包 / 删除</small></span><span class="mi-switch" id="selswitch" role="switch" aria-checked="false" aria-label="多选模式"></span></button>
+<button role="menuitem" id="themebtn" onclick="cycleTheme()" aria-label="外观：跟随系统，点击切换"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span><span class="mi-txt"><b>外观</b><small id="themesub">跟随系统</small></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+<button role="menuitem" id="densitybtn" onclick="toggleDensity()" aria-pressed="false" aria-label="紧凑密度"><span class="mi-icon" style="background:#64d2ff"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="3" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="mi-txt"><b>网格密度</b><small id="densitysub">舒适</small></span><span class="mi-switch" id="densityswitch" aria-hidden="true"></span></button>
 <div class="mi-sep"></div>
 <button role="menuitem" id="plibbtn" onclick="closeMore();goPage('prompts')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="mi-txt"><b>提示词库</b><small>复用 / 收藏提示词</small></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
 <button role="menuitem" id="trashbtn" onclick="closeMore();goPage('trash')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 11v6M14 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="mi-txt"><b>回收站</b><small>30 天内可恢复</small></span><span class="mi-badge" id="trashbadge"></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
@@ -553,7 +671,7 @@ kbd{font-family:inherit;font-size:13px;background:var(--pearl);border:1px solid 
 <div id="storewarn"></div>
 <div id="drop">拖拽图片到这里上传（自动解析提示词并分类）</div>
 <input id="file" type="file" accept="image/*" multiple style="display:none">
-<div id="grid"></div>
+<div id="grid" role="status" aria-label="正在加载图片" aria-busy="true"><div class="skel" aria-hidden="true" style="height:220px"></div><div class="skel" aria-hidden="true" style="height:300px"></div><div class="skel" aria-hidden="true" style="height:180px"></div><div class="skel" aria-hidden="true" style="height:260px"></div><div class="skel" aria-hidden="true" style="height:340px"></div><div class="skel" aria-hidden="true" style="height:200px"></div><div class="skel" aria-hidden="true" style="height:280px"></div><div class="skel" aria-hidden="true" style="height:240px"></div><div class="skel" aria-hidden="true" style="height:190px"></div><div class="skel" aria-hidden="true" style="height:320px"></div><div class="skel" aria-hidden="true" style="height:230px"></div><div class="skel" aria-hidden="true" style="height:270px"></div></div>
 <div id="loadmore"><p class="lm-note" id="loadmorenote"></p><button onclick="expandRender()">加载更多</button></div>
 </div><section class="page" id="page-prompts"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>提示词库</h2><p>复用、收藏你用过的提示词</p></div></div></div><div class="page-body"><div id="promptlib"></div>
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
@@ -983,6 +1101,47 @@ function matchesFilter(i){
   &&(!q||(i.prompt+' '+i.original_name+' '+(i.tags||[]).join(' ')+' '+genOf(i).model
     +' '+(genOf(i).loras||[]).join(' ')+' '+(genOf(i).seed??'')).toLowerCase().includes(q))}
 
+
+/* ---- appearance: theme (system/light/dark) + grid density.
+   Pre-paint head script already set html[data-theme/density]; here we
+   sync the menu controls, persist choices, and follow OS changes
+   while pref is 'system'. ---- */
+let themePref=document.documentElement.dataset.themePref||'system';
+let densityMode=document.documentElement.dataset.density==='compact'
+ ?'compact':'comfortable';
+const THEME_LABEL={system:'跟随系统',light:'浅色',dark:'深色'};
+function applyTheme(){
+ const dark=themePref==='dark'||(themePref==='system'
+  &&matchMedia('(prefers-color-scheme: dark)').matches);
+ document.documentElement.dataset.theme=dark?'dark':'light';
+ document.documentElement.dataset.themePref=themePref;
+ const m=document.querySelector('meta[name="theme-color"]');
+ if(m)m.content=dark?'#000000':'#f5f5f7';
+ const sub=$('themesub'),btn=$('themebtn');
+ if(sub)sub.textContent=THEME_LABEL[themePref];
+ if(btn)btn.setAttribute('aria-label',
+  '外观：'+THEME_LABEL[themePref]+'，点击切换')}
+function cycleTheme(){
+ themePref=themePref==='system'?'light':themePref==='light'?'dark':'system';
+ try{localStorage.setItem('gallery-theme',themePref)}catch(e){}
+ applyTheme()}
+if(window.matchMedia)matchMedia('(prefers-color-scheme: dark)')
+ .addEventListener?.('change',()=>{if(themePref==='system')applyTheme()});
+function syncDensityBtn(){
+ const compact=densityMode==='compact';
+ const sub=$('densitysub'),btn=$('densitybtn'),sw=$('densityswitch');
+ if(sub)sub.textContent=compact?'紧凑':'舒适';
+ if(btn)btn.setAttribute('aria-pressed',compact);
+ if(sw)sw.classList.toggle('on',compact)}
+function toggleDensity(){
+ densityMode=densityMode==='compact'?'comfortable':'compact';
+ document.documentElement.dataset.density=densityMode;
+ try{localStorage.setItem('gallery-density',densityMode)}catch(e){}
+ syncDensityBtn();
+ if(document.querySelector('#grid .skel'))return; /* still loading */
+ const y=window.scrollY;render();window.scrollTo(0,y)}
+applyTheme();syncDensityBtn();
+
 /* ---- layout: 横向瀑布流 (justified rows, default) / 纵向瀑布流
    (CSS-columns masonry). Choice persists in localStorage. Rows are
    computed from stored width/height, so layout never waits on thumbs. */
@@ -1012,8 +1171,10 @@ function assembleGrid(entries){
  const cs=getComputedStyle(grid);
  let W=grid.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
  if(!(W>80))W=Math.min(window.innerWidth,1440)-24;
- const gap=W<520?8:12;
- const target=W<520?160:(W<900?205:252);
+ const compact=densityMode==='compact';
+ const gap=compact?(W<520?5:8):(W<520?8:12);
+ const target=compact?(W<520?118:(W<900?152:188))
+  :(W<520?160:(W<900?205:252));
  const rows=[];let row=[],sum=0;
  const rowH=()=> (W-gap*(row.length-1))/sum;
  for(const e of entries){
@@ -1116,7 +1277,7 @@ function observeLoadMore(){
   if(es.some(e=>e.isIntersecting)&&curPage==='home')expandRender()},
   {rootMargin:'600px 0px'});
  loadMoreObs.observe(el)}
-function render(){lastGridW=$('grid').clientWidth;const s=$('sort').value;
+function render(){$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
  const sig=filterSig();
  if(sig!==lastFilterSig){lastFilterSig=sig;renderLimit=RENDER_PAGE}
  let list=items.filter(matchesFilter);
@@ -2093,5 +2254,7 @@ else if(e.key==='?'){
  if($('shortcutssheet').classList.contains('show'))closeShortcuts();
  else openShortcuts()}};
 observeLoadMore();
-load().then(()=>{$('app').style.display='block';applyRoute();resumeRefresh();startLiveRefresh()}).catch(()=>{startLiveRefresh()});
+$('app').style.display='block';
+load().then(()=>{applyRoute();resumeRefresh();startLiveRefresh()}).catch(e=>{startLiveRefresh();
+ if(e!==0){$('grid').removeAttribute('aria-busy');$('grid').innerHTML='<div class="empty"><h2>加载失败</h2><p>网络或服务器暂时不可用，刷新页面重试。</p></div>'}});
 </script></body></html>
