@@ -18,7 +18,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-16.4"
+BUILD = "2026-12-16.5"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -5748,7 +5748,8 @@ class H(BaseHTTPRequestHandler):
                      "Max-Age=0%s" % (p, secure) for p in ("/", "/gallery/")]
             return self.send_json({"ok": True},
                                   extra={"Set-Cookie": clear})
-        if path in ("/api/batch/delete", "/api/batch/zip"):
+        if path in ("/api/batch/delete", "/api/batch/zip",
+                    "/api/batch/patch"):
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             try:
                 _bd = json.loads(self.read_body() or b"{}")
@@ -5756,6 +5757,25 @@ class H(BaseHTTPRequestHandler):
                 batch_clean = bool(_bd.get("clean"))
             except Exception:
                 ids = []; batch_clean = False
+            if path == "/api/batch/patch":
+                # web batch favorite/rating (whitelist; same validation
+                # and apply rules as single PATCH / API batch-patch)
+                patch = {k: _bd[k] for k in ("favorite", "rating")
+                         if k in _bd}
+                if not patch:
+                    return self.send_json(
+                        {"error": "favorite or rating required"}, 400)
+                clean, err = validate_image_patch(patch)
+                if err:
+                    return self.send_json({"error": err}, 400)
+                with INDEX_LOCK:
+                    items = load_json(INDEX, [])
+                    updated = 0
+                    for i in items:
+                        if i["id"] in ids and not i.get("deleted_at"):
+                            apply_image_patch(i, clean); updated += 1
+                    if updated: save_index(items)
+                return self.send_json({"ok": True, "updated": updated})
             if path == "/api/batch/delete":
                 with INDEX_LOCK:
                     items = load_json(INDEX, [])
