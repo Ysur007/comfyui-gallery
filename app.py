@@ -35,6 +35,8 @@ LFS_CACHE = os.path.join(BASE, "lfs_cache")
 ENC_KEY_FILE = os.path.join(BASE, "encryption_key.json")
 FILEBASE_CONFIG = os.path.join(BASE, "filebase_config.json")
 FILEBASE_STATE = os.path.join(BASE, "filebase_state.json")
+QUARK_CONFIG = os.path.join(BASE, "quark_config.json")
+QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
@@ -1014,6 +1016,376 @@ def fb_status():
             "last_run_at": FB_STATE["last_run_at"] or
                            state.get("last_run_at"),
             "last_result": FB_STATE["last_result"] or
+                           state.get("last_result")}
+
+
+# ---- Quark backup via OpenList (plaintext, manual, selected only) ----
+# The gallery talks only to the user's self-hosted OpenList/AList, which
+# holds the Quark storage (and its cookie); the gallery never sees the
+# Quark cookie. Unlike the Filebase backup this copies PLAINTEXT
+# originals, and only for images the user explicitly multi-selects and
+# confirms with the "同步到夸克" button: nothing is queued on ingest,
+# on LFS migration, or at startup. OpenList credentials live only in
+# quark_config.json (mode 600), never in Git, logs, or API responses
+# (masked only). Sync is additive: nothing is deleted on either side.
+# OpenList API (official docs, fox.oplist.org): POST /api/auth/login
+# {username,password} -> data.token, sent as the Authorization header
+# (raw JWT, no "Bearer"); POST /api/fs/list|get|mkdir {path,...};
+# PUT /api/fs/put with the URL-encoded File-Path header and the raw
+# body (As-Task: false for a synchronous upload). Responses are
+# {code, message, data} with code 200 on success.
+QK_LOCK = threading.Lock()
+QK_STATE = {"syncing": False, "last_error": "", "last_run_at": None,
+            "last_result": None}
+_QK_TOKEN = {"key": "", "token": "", "at": 0}
+
+def qk_validate_base_url(url):
+    """OpenList base URL: http/https only, no embedded credentials,
+    query or fragment. A path prefix is allowed (reverse-proxy
+    subpath deployments). Returns the normalized URL or raises."""
+    url = str(url or "").strip().rstrip("/")
+    if not url or any(ord(c) < 32 or c.isspace() for c in url):
+        raise LfsError("OpenList 地址格式不对")
+    u = urllib.parse.urlparse(url)
+    if u.scheme not in ("http", "https") or not u.netloc or not u.hostname:
+        raise LfsError("OpenList 地址需以 http:// 或 https:// 开头")
+    if u.username or u.password:
+        raise LfsError("OpenList 地址里不要带账号密码，请填在下面的字段里")
+    if u.query or u.fragment:
+        raise LfsError("OpenList 地址不要带 ? 或 # 后面的部分")
+    return url
+
+def qk_sanitize_remote_path(path, default="/comfyui-gallery"):
+    """Normalize an OpenList mount path and reject traversal. Keeps
+    unicode segments (e.g. a 夸克 mount name); drops empty and "."
+    segments, refuses "..", backslashes and control characters."""
+    path = str(path or "").strip() or default
+    if "\\" in path or any(ord(c) < 32 for c in path):
+        raise LfsError("远程目录格式不对")
+    parts = []
+    for seg in path.split("/"):
+        if seg in ("", "."): continue
+        if seg == "..":
+            raise LfsError("远程目录不能包含 ..")
+        parts.append(seg)
+    return "/" + "/".join(parts) if parts else "/"
+
+def _qk_safe_segment(name, fallback):
+    name = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    name = "".join(c for c in name if ord(c) >= 32)
+    if name in ("", ".", ".."): return fallback
+    return name
+
+def qk_settings():
+    cfg = load_json(QUARK_CONFIG, {})
+    if not isinstance(cfg, dict): cfg = {}
+    try: base_url = qk_validate_base_url(cfg.get("base_url") or "")
+    except LfsError: base_url = ""
+    try:
+        remote_dir = qk_sanitize_remote_path(cfg.get("remote_dir") or "")
+    except LfsError:
+        remote_dir = "/comfyui-gallery"
+    return {"base_url": base_url,
+            "username": str(cfg.get("username") or ""),
+            "password": str(cfg.get("password") or ""),
+            "token": str(cfg.get("token") or ""),
+            "remote_dir": remote_dir}
+
+def qk_configured(cfg=None):
+    cfg = cfg or qk_settings()
+    return bool(cfg["base_url"] and cfg["remote_dir"] and
+                (cfg["token"] or (cfg["username"] and cfg["password"])))
+
+def save_qk_settings(base_url, username, password, token, remote_dir):
+    cfg = {"base_url": qk_validate_base_url(base_url) if str(base_url or "").strip() else "",
+           "username": str(username or "").strip(),
+           "password": str(password or ""),
+           "token": str(token or "").strip(),
+           "remote_dir": qk_sanitize_remote_path(remote_dir)}
+    save_private_json(QUARK_CONFIG, cfg)
+    _QK_TOKEN.update({"key": "", "token": "", "at": 0})
+    return cfg
+
+def _qk_load_state():
+    d = load_json(QUARK_STATE, {})
+    if not isinstance(d, dict): d = {}
+    if not isinstance(d.get("synced"), dict): d["synced"] = {}
+    return d
+
+def _qk_save_state(state):
+    save_private_json(QUARK_STATE, state)
+
+def _qk_http(cfg, method, path, token="", body=None, data=None,
+             headers=None, timeout=120):
+    """One OpenList request. Returns the response `data`; raises
+    LfsError with the server message (never credentials) otherwise."""
+    hdrs = {"User-Agent": "sorrel-gallery"}
+    if token: hdrs["Authorization"] = token
+    if headers: hdrs.update(headers)
+    payload = data
+    if body is not None:
+        payload = json.dumps(body).encode()
+        hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(cfg["base_url"] + path, data=payload,
+                                 method=method, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            status, raw = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status = e.code
+        try: raw = e.read()
+        except Exception: raw = b""
+    except Exception as e:
+        raise LfsError("OpenList 连接失败：%s" % e)
+    try: resp = json.loads(raw.decode("utf-8", "ignore") or "{}")
+    except Exception: resp = {}
+    code = resp.get("code")
+    if status != 200 or (code is not None and code != 200):
+        msg = str(resp.get("message") or "").strip()
+        raise LfsError("OpenList 接口错误（HTTP %s%s）：%s" %
+                       (status, ("/code %s" % code) if code else "",
+                        (msg or raw.decode("utf-8", "ignore")[:200])[:200]))
+    return resp.get("data")
+
+def qk_login(cfg=None, force=False):
+    """JWT for OpenList: a configured token wins; otherwise log in
+    with username/password and cache the token in memory only."""
+    cfg = cfg or qk_settings()
+    if not qk_configured(cfg):
+        raise LfsError("尚未配置夸克备份：请先填 OpenList 地址和账号")
+    if cfg["token"]: return cfg["token"]
+    key = hashlib.sha256(("%s\0%s\0%s" % (cfg["base_url"], cfg["username"],
+                                           cfg["password"])).encode()).hexdigest()
+    if (not force and _QK_TOKEN["key"] == key and _QK_TOKEN["token"]
+            and time.time() - _QK_TOKEN["at"] < 1800):
+        return _QK_TOKEN["token"]
+    data = _qk_http(cfg, "POST", "/api/auth/login",
+                    body={"username": cfg["username"],
+                          "password": cfg["password"]}, timeout=60)
+    token = str((data or {}).get("token") or "")
+    if not token: raise LfsError("OpenList 登录未返回 token")
+    _QK_TOKEN.update({"key": key, "token": token, "at": time.time()})
+    return token
+
+def qk_api(method, path, body=None, data=None, headers=None, timeout=120,
+           cfg=None):
+    cfg = cfg or qk_settings()
+    token = qk_login(cfg)
+    try:
+        return _qk_http(cfg, method, path, token, body, data, headers,
+                        timeout)
+    except LfsError as e:
+        # cached JWT may have expired: re-login once and retry
+        if cfg["token"] or "401" not in str(e): raise
+        token = qk_login(cfg, force=True)
+        return _qk_http(cfg, method, path, token, body, data, headers,
+                        timeout)
+
+def _qk_not_found(e):
+    msg = str(e).lower()
+    return ("404" in msg or "not found" in msg or "不存在" in msg
+            or "object not found" in msg)
+
+def qk_fs_get(path, cfg=None):
+    """Remote object info ({name,size,is_dir,...}) or None."""
+    try:
+        return qk_api("POST", "/api/fs/get", body={"path": path},
+                      timeout=60, cfg=cfg)
+    except LfsError as e:
+        if _qk_not_found(e): return None
+        raise
+
+def qk_fs_list(path, cfg=None):
+    return qk_api("POST", "/api/fs/list",
+                  body={"path": path, "page": 1, "per_page": 1,
+                        "refresh": False}, timeout=60, cfg=cfg)
+
+def qk_test():
+    """Read-only connection test: login + list the remote folder.
+    Writes nothing; a missing folder is reported, not created
+    (creation happens only on a manual sync)."""
+    cfg = qk_settings()
+    qk_login(cfg, force=not cfg["token"])
+    try:
+        qk_fs_list(cfg["remote_dir"], cfg=cfg)
+        return {"remote_exists": True}
+    except LfsError as e:
+        if _qk_not_found(e): return {"remote_exists": False}
+        raise
+
+def qk_ensure_dir(path, cfg=None):
+    """Create a remote directory chain. Manual-sync only."""
+    path = qk_sanitize_remote_path(path, default="/")
+    cur = ""
+    for seg in [s for s in path.split("/") if s]:
+        cur += "/" + seg
+        info = qk_fs_get(cur, cfg=cfg)
+        if info is not None:
+            if not info.get("is_dir"):
+                raise LfsError("远程路径已存在且不是文件夹：%s" % cur)
+            continue
+        try:
+            qk_api("POST", "/api/fs/mkdir", body={"path": cur},
+                   timeout=60, cfg=cfg)
+        except LfsError as e:
+            if "exist" not in str(e).lower() and "已存在" not in str(e):
+                raise
+
+def qk_upload_blob(remote_path, blob, cfg=None):
+    """Upload one plaintext original unless a same-size object is
+    already there. Returns 'uploaded' or 'skipped'; verifies the
+    remote size after upload. Caller ensures the parent directory."""
+    cfg = cfg or qk_settings()
+    remote_path = qk_sanitize_remote_path(remote_path, default="/")
+    info = qk_fs_get(remote_path, cfg=cfg)
+    if info is not None and not info.get("is_dir") \
+            and int(info.get("size") or -1) == len(blob):
+        return "skipped"
+    last = None
+    for attempt in range(3):
+        try:
+            qk_api("PUT", "/api/fs/put", data=blob, timeout=900, cfg=cfg,
+                   headers={"File-Path": urllib.parse.quote(
+                                remote_path, safe=""),
+                            "As-Task": "false", "Overwrite": "true",
+                            "Content-Type": "application/octet-stream",
+                            "Content-Length": str(len(blob))})
+            info = qk_fs_get(remote_path, cfg=cfg)
+            if info is None or int(info.get("size") or -1) != len(blob):
+                raise LfsError("夸克上传后大小校验不一致：%s" % remote_path)
+            return "uploaded"
+        except Exception as e:
+            last = e
+            if attempt < 2: time.sleep(2 * (attempt + 1))
+    raise last
+
+def qk_remote_path(item, cfg=None):
+    """<remote_dir>/<date>/<original filename>, all sanitized."""
+    cfg = cfg or qk_settings()
+    date = _qk_safe_segment(item.get("date") or "", "")
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+        date = time.strftime("%Y-%m-%d",
+                             time.localtime(item.get("uploaded_at") or time.time()))
+    ext = os.path.splitext(item.get("relpath") or "")[1].lower()
+    name = _qk_safe_segment(item.get("original_name") or "",
+                            item["id"] + (ext or ".png"))
+    if ext and not name.lower().endswith(ext):
+        name += ext
+    return "%s/%s/%s" % (cfg["remote_dir"].rstrip("/"), date, name)
+
+def qk_original_bytes(item):
+    """Plaintext original bytes: local file first; when the local
+    copy was cleaned up, pull + decrypt from GitHub LFS via the
+    existing ensure_original_path. Raises when unavailable."""
+    fp = item_path(item)
+    if not os.path.isfile(fp):
+        fp = ensure_original_path(item)
+    if not fp or not os.path.isfile(fp):
+        raise LfsError("原图拿不到（本地已清理且 LFS 中也没有）")
+    with open(fp, "rb") as f: data = f.read()
+    sha = item.get("sha256")
+    if sha and hashlib.sha256(data).hexdigest() != sha:
+        raise LfsError("原图 sha256 校验不一致，已跳过")
+    return data
+
+def _qk_record(image_id, remote_path, size, sha):
+    state = _qk_load_state()
+    state["synced"][image_id] = {"remote_path": remote_path,
+                                 "size": size, "sha256": sha,
+                                 "at": int(time.time())}
+    _qk_save_state(state)
+
+def qk_sync_selected(ids):
+    """Background manual sync of exactly the selected images.
+    Returns False when a sync is already running."""
+    if not QK_LOCK.acquire(blocking=False):
+        return False
+    ids = list(dict.fromkeys(str(i) for i in ids))
+    def run():
+        QK_STATE["syncing"] = True
+        result = {"total": len(ids), "uploaded": 0, "skipped": 0,
+                  "failed": 0, "errors": []}
+        try:
+            cfg = qk_settings()
+            if not qk_configured(cfg):
+                raise LfsError("尚未配置夸克备份")
+            qk_login(cfg, force=not cfg["token"])
+            qk_ensure_dir(cfg["remote_dir"], cfg=cfg)
+            items = {i["id"]: i for i in load_json(INDEX, [])
+                     if not i.get("deleted_at")}
+            state = _qk_load_state()
+            ensured = {cfg["remote_dir"]}
+            for iid in ids:
+                item = items.get(iid)
+                try:
+                    if not item:
+                        raise LfsError("图片不存在或已删除")
+                    data = qk_original_bytes(item)
+                    sha = hashlib.sha256(data).hexdigest()
+                    remote = qk_remote_path(item, cfg)
+                    rec = state["synced"].get(iid) or {}
+                    if rec.get("sha256") == sha and rec.get("remote_path"):
+                        remote = qk_sanitize_remote_path(
+                            rec["remote_path"], default="/")
+                    else:
+                        # same name, different content: keep both
+                        info = qk_fs_get(remote, cfg=cfg)
+                        if info is not None and not info.get("is_dir") \
+                                and (int(info.get("size") or -1) != len(data)
+                                     or (rec.get("sha256")
+                                         and rec["sha256"] != sha)):
+                            stem, ext = os.path.splitext(remote)
+                            remote = "%s-%s%s" % (stem, iid[:8], ext)
+                    parent = remote.rsplit("/", 1)[0] or "/"
+                    if parent not in ensured:
+                        qk_ensure_dir(parent, cfg=cfg)
+                        ensured.add(parent)
+                    outcome = qk_upload_blob(remote, data, cfg=cfg)
+                    result[outcome] += 1
+                    _qk_record(iid, remote, len(data), sha)
+                    state = _qk_load_state()
+                except Exception as e:
+                    result["failed"] += 1
+                    if len(result["errors"]) < 5:
+                        result["errors"].append(
+                            {"id": iid, "error": str(e)[:200]})
+            QK_STATE["last_error"] = ("; ".join(
+                e["error"] for e in result["errors"]))[:300]
+        except Exception as e:
+            QK_STATE["last_error"] = str(e)[:300]
+            result["failed"] = result["total"] - result["uploaded"] \
+                - result["skipped"]
+            if not result["errors"]:
+                result["errors"].append({"id": "", "error": str(e)[:200]})
+        finally:
+            QK_STATE["syncing"] = False
+            QK_STATE["last_run_at"] = int(time.time())
+            QK_STATE["last_result"] = result
+            state = _qk_load_state()
+            state["last_run_at"] = QK_STATE["last_run_at"]
+            state["last_result"] = result
+            _qk_save_state(state)
+            QK_LOCK.release()
+    threading.Thread(target=run, daemon=True).start()
+    return True
+
+def qk_status():
+    cfg = qk_settings()
+    state = _qk_load_state()
+    def masked(s):
+        return ("••••" + s[-4:]) if len(s) >= 4 else ("••••" if s else "")
+    return {"configured": qk_configured(cfg), "base_url": cfg["base_url"],
+            "username": cfg["username"], "remote_dir": cfg["remote_dir"],
+            "password_configured": bool(cfg["password"]),
+            "password_masked": masked(cfg["password"]),
+            "token_configured": bool(cfg["token"]),
+            "token_masked": masked(cfg["token"]),
+            "synced": len(state["synced"]),
+            "syncing": QK_STATE["syncing"],
+            "last_error": QK_STATE["last_error"],
+            "last_run_at": QK_STATE["last_run_at"] or
+                           state.get("last_run_at"),
+            "last_result": QK_STATE["last_result"] or
                            state.get("last_result")}
 
 
@@ -3240,6 +3612,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/filebase/status":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json(fb_status())
+        if path == "/api/quark/status":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(qk_status())
         if path == "/api/ai/settings":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             cfg = ai_settings(); key = cfg["api_key"]
@@ -3743,6 +4118,53 @@ class H(BaseHTTPRequestHandler):
             started = fb_sync_all()
             return self.send_json({"ok": True, "started": started,
                                    **fb_status()})
+        if path in ("/api/quark/settings", "/api/quark/test",
+                    "/api/quark/sync"):
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            if not isinstance(d, dict): d = {}
+            if path == "/api/quark/settings":
+                cur = qk_settings()
+                base_url = (d.get("base_url") or cur["base_url"]).strip()
+                username = (d.get("username") or cur["username"]).strip()
+                if d.get("clear_secret"):
+                    password, token = "", ""
+                else:
+                    password = (d.get("password") or "").strip() \
+                        or cur["password"]
+                    token = (d.get("token") or "").strip() or cur["token"]
+                remote_dir = (d.get("remote_dir")
+                              or cur["remote_dir"]).strip()
+                try:
+                    save_qk_settings(base_url, username, password,
+                                     token, remote_dir)
+                except LfsError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                return self.send_json({"ok": True, **qk_status()})
+            if not qk_configured():
+                return self.send_json(
+                    {"error": "尚未配置夸克备份：请先在设置里填 OpenList 地址和账号",
+                     "configured": False}, 400)
+            if path == "/api/quark/test":
+                try: extra = qk_test()
+                except LfsError as e:
+                    return self.send_json({"error": str(e)}, 422)
+                return self.send_json({"ok": True, **extra, **qk_status()})
+            # manual sync of the multi-selected images only
+            ids = d.get("image_ids") or d.get("ids") or []
+            if not isinstance(ids, list) or not ids:
+                return self.send_json(
+                    {"error": "请先在图库里多选要同步的图片"}, 400)
+            if len(ids) > 500:
+                return self.send_json(
+                    {"error": "一次最多同步 500 张，请分批选择"}, 400)
+            if not all(isinstance(i, str) and re.match(
+                    r"^[A-Za-z0-9_-]{1,64}$", i) for i in ids):
+                return self.send_json({"error": "图片 id 格式不对"}, 400)
+            started = qk_sync_selected(ids)
+            return self.send_json({"ok": True, "started": started,
+                                   **qk_status()})
         if path == "/api/ai/settings":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             try: d = json.loads(self.read_body() or b"{}")

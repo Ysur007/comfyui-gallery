@@ -41,6 +41,9 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   repo via Git LFS (AES-256-GCM encrypted before upload, decrypted
   server-side on download), and/or back up ciphertext to a
   Filebase S3 bucket. Both off by default, configured in Settings.
+  Separately, hand-picked images can be copied as **plaintext**
+  originals to Quark Drive through a self-hosted OpenList — manual
+  multi-select only, never automatic (see below).
 - **Security**: PBKDF2 password hashing, persistent 30-day sessions
   with device management, login rate limiting/lockout, CSRF
   same-origin checks, CSP and other security headers.
@@ -107,6 +110,31 @@ it makes LFS originals undecryptable**. Set your GitHub LFS budget to
 $0 if you never want paid overage. Note deleting images does not
 reclaim LFS quota; the settings page tracks pending-reclaim bytes and
 a repo rebuild is the reclaim path.
+
+## Optional: Quark Drive backup via OpenList (plaintext, manual)
+
+Settings → 夸克备份： run your own [OpenList](https://docs.oplist.org/zh/)
+(or AList), add your Quark Drive as a storage there, then enter the
+OpenList address + account (or token) and the target remote folder
+(e.g. `/夸克/comfyui-gallery`) in the gallery. The gallery only talks
+to OpenList — it never sees your Quark cookie.
+
+This backup is **plaintext and manual-only**: nothing is uploaded
+automatically. Multi-select images in the gallery and press
+「同步到夸克」; exactly those originals are copied to the remote folder
+(under a per-date subfolder, original filenames kept). Images whose
+local original was cleaned up are pulled back from GitHub LFS and
+decrypted server-side first. Already-present same-size files are
+skipped; nothing is ever deleted on either side. The connection test
+is read-only (login + list); the remote folder is created on the
+first manual sync.
+
+⚠️ Plaintext images will live on a third-party drive: keep the Quark
+account secure, don't share that folder, and don't select images you
+wouldn't want there. Quark has no official API for this — OpenList's
+driver relies on a browser cookie that can expire or hit risk
+controls, so treat this as a convenience copy, not your only backup.
+OpenList credentials live in `quark_config.json` (mode 600, gitignored).
 
 ## Optional: AI copywriting
 
