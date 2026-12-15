@@ -683,6 +683,29 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
    so sideways swipes don't trigger page navigation / pull-refresh */
 #cats,.filters,.set-nav,#lbbar,.pkg .thumbs{
  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+/* ---- toolbar overflow fix: with 8 filter selects the single-row
+   toolbar squeezed #q to ~34px and overflowed the page at desktop
+   widths (the .wrap caps at 1440px, so it never fits one row).
+   Desktop/tablet: search gets its own full-width row, filters wrap
+   onto the next row(s) with slightly tighter controls. Mobile
+   (<=699px) keeps its existing stacked layout untouched. ---- */
+@media(min-width:700px){
+ .toolbar{flex-wrap:wrap}
+ #q{flex:1 1 320px;min-width:min(280px,100%)}
+ .filters{flex:1 1 100%;flex-wrap:wrap;min-width:0}
+ .filters select{max-width:150px;padding:10px 11px}
+ .filters .chip{padding:8px 13px;white-space:nowrap}
+ .layoutseg button{padding:6px 11px}
+ .topbar{flex-wrap:wrap}
+ .topbar h1{min-width:0}
+}
+/* narrower desktops: tighten further so the filter row fits one line */
+@media(min-width:700px) and (max-width:1450px){
+ .filters{gap:6px}
+ .filters select{max-width:122px;padding:9px 9px;font-size:13.5px}
+ .filters .chip{padding:7px 11px;font-size:13.5px}
+ .layoutseg button{padding:5px 9px;font-size:13px}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="login" style="display:none"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
