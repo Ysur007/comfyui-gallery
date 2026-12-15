@@ -195,6 +195,8 @@ button .spin{display:inline-block;vertical-align:-2px;margin-right:7px}
 button:disabled{opacity:.55;cursor:default}
 button:disabled:active{transform:none}
 body.selecting #toast{bottom:calc(104px + env(safe-area-inset-bottom))}
+body.lb-open #toast{bottom:calc(92px + env(safe-area-inset-bottom));z-index:40}
+#toast .toast-act{background:transparent;border:none;color:#64d2ff;font:inherit;font-weight:600;cursor:pointer;padding:2px 4px;min-height:32px}
 /* ---- layout refactor: hierarchy + spacing rhythm (Apple tokens,
    4px base scale: 4/8/12/16/24/32). Primary path: title+待发布/上传
    lead, search+filters support, secondary actions live in 更多. ---- */
@@ -1727,11 +1729,41 @@ function toggleSelect(){if(selecting){const was=[...selected];
 function selectAll(){shown.forEach(i=>{selected.add(i.id);syncCardSel(i.id)});updateSelCount()}
 function updateSelCount(){$('selcount').textContent='已选 '+selected.size+' 张';
  const bc=$('batchcompare');if(bc)bc.disabled=selected.size!==2}
-async function toggleFav(i){if(!i)return;i.favorite=!i.favorite;
- if(favOnly&&!i.favorite)render();
- else{const c=document.querySelector(`.card[data-id="${i.id}"] .star`);
-  if(c){c.classList.toggle('fav',i.favorite);c.textContent=i.favorite?'★':'☆'}}if($('lb').style.display==='block'&&shown[cur]&&shown[cur].id===i.id){syncLbFav();refreshLbInfo()}
- await api('api/images/'+i.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:i.favorite})})}
+let favChangedInLb=false;const favInFlight=new Map();
+function syncFavUi(i){
+ const c=document.querySelector(`.card[data-id="${i.id}"] .star`);
+ if(c){c.classList.toggle('fav',i.favorite);c.textContent=i.favorite?'★':'☆';
+  c.setAttribute('aria-pressed',i.favorite?'true':'false')}
+ if($('lb').style.display==='block'&&shown[cur]&&shown[cur].id===i.id){
+  syncLbFav();refreshLbInfo()}}
+async function toggleFav(i){
+ if(!i)return;
+ const target=!i.favorite;
+ i.favorite=target;syncFavUi(i);
+ const lbOpen=$('lb').style.display==='block';
+ if(lbOpen)favChangedInLb=true;
+ else if(favOnly&&!target)render();
+ toastAction(target?'★ 已收藏':'已取消收藏','撤销',()=>toggleFav(i));
+ /* serialize PATCHes per image so rapid toggles/undo can't desync:
+    queue the latest desired state, send until server matches it */
+ const st=favInFlight.get(i.id);
+ if(st){st.want=target;return}
+ const state={want:target,confirmed:!target};favInFlight.set(i.id,state);
+ try{
+  while(state.want!==state.confirmed){
+   const sending=state.want;
+   const r=await api('api/images/'+i.id,{method:'PATCH',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({favorite:sending})});
+   if(!r.ok)throw new Error('patch failed');
+   state.confirmed=sending;
+  }
+ }catch(e){
+  i.favorite=state.confirmed;syncFavUi(i);
+  if($('lb').style.display==='block')favChangedInLb=true;
+  else if(favOnly)render();
+  toast('收藏失败，请重试');
+ }finally{favInFlight.delete(i.id)}}
 async function batchDelete(){if(!selected.size)return;if(!confirm('把选中的 '+selected.size+' 张图移入回收站？30 天内可恢复。'))return;
  await api('api/batch/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
  selected.clear();load()}
@@ -1898,7 +1930,7 @@ document.addEventListener('click',e=>{
 function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  const seq=++lbSeq;lbOrigBusy=false;lbLevel='thumb';
  lbW=i.width||0;lbH=i.height||0;
- $('lb').style.display='block'; /* stage must have size before fitting */
+ $('lb').style.display='block';document.body.classList.add('lb-open'); /* stage must have size before fitting */
  img.style.width=lbW?lbW+'px':'auto';img.style.height='auto';
  img.onload=()=>{if(seq===lbSeq&&lbLevel==='thumb')fitTransform()};
  img.src='thumb/'+i.id;
@@ -1915,7 +1947,8 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  syncLbFav();syncLbRating();renderLbInfo(i);
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(i)$('lbfav').textContent=i.favorite?'★ 已收藏':'☆ 收藏'}
-function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';if(document.fullscreenElement)document.exitFullscreen();
+function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';document.body.classList.remove('lb-open');if(document.fullscreenElement)document.exitFullscreen();
+ if(favChangedInLb){favChangedInLb=false;const y=window.scrollY;render();window.scrollTo(0,y)}
  if(pendingLbNew){const n=pendingLbNew;pendingLbNew=0;
   if(curPage==='home'&&window.scrollY<240&&!selecting){
    const y=window.scrollY;render();window.scrollTo(0,y);
@@ -2057,6 +2090,12 @@ let pkgCandidates={}; /* pkg id -> {source,note,candidates} | {error} */
 function toast(t){const el=$('toast');el.textContent=t;el.style.display='flex';
  clearTimeout(el._t);clearTimeout(el._lt);
  el._t=setTimeout(()=>el.style.display='none',3500)}
+function toastAction(t,label,fn){const el=$('toast');el.innerHTML='';
+ const sp=document.createElement('span');sp.textContent=t;el.appendChild(sp);
+ const b=document.createElement('button');b.className='toast-act';b.textContent=label;
+ b.onclick=()=>{hideToast();fn()};el.appendChild(b);
+ el.style.display='flex';clearTimeout(el._t);clearTimeout(el._lt);
+ el._t=setTimeout(()=>el.style.display='none',5000)}
 /* persistent loading toast: stays until toast()/hideToast() replaces it.
    The old plain toast auto-hid after 3.5s while AI+packaging kept
    running, so users saw no feedback at all. After 8s the copy updates
