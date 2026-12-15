@@ -1359,7 +1359,26 @@ function openLogout(){$('logoutsheet').classList.add('show')}
 function closeLogout(){$('logoutsheet').classList.remove('show')}
 async function confirmLogout(btn){btn.disabled=true;await logout();btn.disabled=false}
 async function logout(){closeLogout();await fetch('api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:basePath()})});showLogin();if(location.hash&&location.hash!=='#/')history.replaceState(null,'','#\/')}
-async function load(){const r=await api('api/images');items=(await r.json()).items;
+let loadSeq=0;
+async function load(){const seq=++loadSeq;
+ let fresh=null;
+ for(let attempt=0;attempt<3;attempt++){
+  try{const r=await api('api/images');
+   if(!r.ok)throw new Error('http '+r.status);
+   const d=await r.json();
+   if(!Array.isArray(d.items))throw new Error('bad payload');
+   fresh=d.items;
+   /* A transient empty list while we already have images is almost
+      certainly a server-side index read racing a write (Windows file
+      replace) — retry before believing the gallery became empty. */
+   if(fresh.length||!items.length)break;
+  }catch(e){if(e===0)throw e;fresh=null}
+  await new Promise(r=>setTimeout(r,400*(attempt+1)))}
+ if(seq!==loadSeq)return;
+ if(fresh===null||(!fresh.length&&items.length)){
+  toast('图片列表加载失败，已保留当前列表，稍后刷新重试');
+  render();return}
+ items=fresh;
  await loadFavGroups();
  buildFilters();render();syncWatermark();
  try{const pr=await api('api/packages');pkgs=(await pr.json()).packages;
@@ -1369,7 +1388,7 @@ async function load(){const r=await api('api/images');items=(await r.json()).ite
  try{const fr=await api('api/prompt-favs');promptFavs=(await fr.json()).favorites||[]}catch(e){}}
 function buildFilters(){
  const cats=['',...new Set(items.map(i=>i.category))];
- $('cats').innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" onclick="cat='${esc(c)}';load()">${esc(c||'全部')}</button>`).join('');
+ $('cats').innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" onclick="cat='${esc(c)}';buildFilters();render()">${esc(c||'全部')}</button>`).join('');
  const fillSel=(id,vals,label)=>{const cur=$(id).value;
   $(id).innerHTML='<option value="">'+label+'</option>'+vals.map(([v,n])=>
    `<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(shortName(v))} (${n})</option>`).join('')};
@@ -1412,6 +1431,13 @@ function advancedFilterValues(){return{orient:$('orient').value,
  resmin:$('resmin').value,daterange:$('daterange').value,
  minrating:$('minrating').value}}
 function activeFilterLabels(){const f=advancedFilterValues(),out=[];
+ const q=$('q').value.trim();if(q)out.push('搜索：'+q);
+ if(cat)out.push('分类：'+cat);
+ if($('date').value)out.push('日期：'+$('date').value);
+ if($('model').value)out.push('模型：'+shortName($('model').value));
+ if($('lora').value)out.push('LoRA：'+shortName($('lora').value));
+ if(favOnly)out.push('★ 收藏');
+ if(groupView)out.push('相似图组');
  if(promptFilter)out.push('提示词筛选：'+promptFilter);
  if(tagFilter)out.push('标签：'+tagFilter);
  if(f.orient)out.push({landscape:'横图',portrait:'竖图',square:'方图'}[f.orient]);
@@ -1422,6 +1448,19 @@ function activeFilterLabels(){const f=advancedFilterValues(),out=[];
 function clearAdvancedFilters(){promptFilter='';tagFilter='';
  ['orient','resmin','daterange','minrating'].forEach(id=>$(id).value='');
  render()}
+function clearAllFilters(){promptFilter='';tagFilter='';cat='';
+ favOnly=false;favGroupFilter='all';groupView=false;activeGroup=null;
+ $('q').value='';$('date').value='';
+ ['orient','resmin','daterange','minrating','model','lora']
+  .forEach(id=>$(id).value='');
+ const fb=$('favonly');if(fb)fb.classList.remove('on');
+ const gb=$('groupbtn');if(gb)gb.classList.remove('on');
+ buildFilters();render()}
+function filteredEmptyHtml(){
+ if(!items.length)return '';
+ return '<div class="empty"><h2>没有符合条件的图片</h2>'
+  +'<p>图库里有 '+items.length+' 张图片，当前筛选把它们都过滤掉了。</p>'
+  +'<button class="primary" onclick="clearAllFilters()">清除全部筛选</button></div>'}
 /* rating: click same star again to clear; keys 0-5 set exactly */
 function syncLbRating(){const i=shown[cur],box=$('lbrating');if(!box)return;
  const r=i?ratingOf(i):0;
@@ -1708,6 +1747,7 @@ function observeLoadMore(){
 function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
  const sig=filterSig();
  if(sig!==lastFilterSig){lastFilterSig=sig;renderLimit=RENDER_PAGE}
+ if(!(renderLimit>0))renderLimit=RENDER_PAGE;
  let list=items.filter(matchesFilter);
  if(s==='new')list.sort((a,b)=>b.uploaded_at-a.uploaded_at);
  if(s==='old')list.sort((a,b)=>a.uploaded_at-b.uploaded_at);
@@ -1719,7 +1759,7 @@ function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');las
  const afLabels=activeFilterLabels();
  if(afLabels.length){af.className='show';
   af.innerHTML='<span class="txt">'+esc(afLabels.join(' · '))+'</span>'+
-   '<button onclick="clearAdvancedFilters()">清除筛选</button>'}
+   '<button onclick="clearAllFilters()">清除全部筛选</button>'}
  else{af.className='';af.innerHTML=''}
  if(groupView&&activeGroup===null){
   const {groups,singles}=groupImages(list);lastGroups=groups;
@@ -1740,7 +1780,8 @@ function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');las
    $('count').textContent+=' · 已显示 '+visEntries.length+' 项';
   $('grid').innerHTML=assembleGrid(visEntries)
    ||favEmptyHtml()
-   ||'<div class="empty"><h2>没有图片</h2><p>换个筛选条件试试。</p></div>';
+   ||filteredEmptyHtml()
+   ||'<div class="empty"><h2>还没有图片</h2><p>拖拽图片到上方上传，或等 ComfyUI 新图自动拉取进来。</p></div>';
   syncLoadMore(visEntries.length,entries.length);
   updateSelCount();return}
  if(groupView&&activeGroup!==null&&lastGroups[activeGroup]){
@@ -1765,6 +1806,7 @@ function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');las
  $('grid').innerHTML=assembleGrid(vis.map((i,x)=>({aspect:aspectOf(i),
    make:(w,h)=>cardHtml(i,x,w,h)})))
  ||favEmptyHtml()
+ ||filteredEmptyHtml()
  ||'<div class="empty"><h2>还没有图片</h2><p>拖拽图片到上方上传，或等 ComfyUI 新图自动拉取进来。</p></div>';
  syncLoadMore(vis.length,shown.length);
  updateSelCount()}
@@ -2092,8 +2134,8 @@ function renderPromptLib(){
 let promptStatsCache=[];
 function filterByPrompt(idx){const e=promptStatsCache[idx];if(!e)return;
  promptFilter=e.text;cat='';activeGroup=null;homeScrollY=0;
- location.hash='#/';
- load().then(()=>window.scrollTo({top:0,behavior:'smooth'}))}
+ location.hash='#/';render();
+ window.scrollTo({top:0,behavior:'smooth'})}
 async function togglePromptFav(idx){const e=promptStatsCache[idx];if(!e)return;
  const r=await api('api/prompt-favs',{method:'POST',
   headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:e.text})});
@@ -2240,7 +2282,8 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(i)$('lbfav').textContent=i.favorite?'★ 已收藏':'☆ 收藏'}
 function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';document.body.classList.remove('lb-open');if(document.fullscreenElement)document.exitFullscreen();
- if(favChangedInLb){favChangedInLb=false;const y=window.scrollY;render();window.scrollTo(0,y)}
+ favChangedInLb=false;
+ {const y=window.scrollY;render();window.scrollTo(0,y)}
  if(pendingLbNew){const n=pendingLbNew;pendingLbNew=0;
   if(curPage==='home'&&window.scrollY<240&&!selecting){
    const y=window.scrollY;render();window.scrollTo(0,y);

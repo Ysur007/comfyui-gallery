@@ -53,10 +53,20 @@ REFRESH_LOCK = threading.Lock()
 SHARES_LOCK = threading.Lock()
 
 def load_json(p, default):
-    try:
-        with open(p, encoding="utf-8") as f: return json.load(f)
-    except Exception:
-        return default
+    # Retry transient read failures: on Windows, opening a file while
+    # another thread os.replace()s it (save_index) can raise
+    # PermissionError, and a torn read can fail JSON parsing. Returning
+    # the default (e.g. [] for the image index) in that instant made
+    # the gallery briefly report zero images until the next refresh.
+    for attempt in range(6):
+        try:
+            with open(p, encoding="utf-8") as f: return json.load(f)
+        except FileNotFoundError:
+            return default
+        except Exception:
+            if attempt == 5:
+                return default
+            time.sleep(0.05 * (attempt + 1))
 
 CFG = load_json(CONFIG, {})
 
@@ -5272,8 +5282,9 @@ class H(BaseHTTPRequestHandler):
             self.end_headers(); self.wfile.write(body); return
         if path == "/api/images":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            items = sorted((i for i in load_json(INDEX, []) if not i.get("deleted_at")),
-                           key=lambda i: i["uploaded_at"], reverse=True)
+            with INDEX_LOCK:
+                items = sorted((i for i in load_json(INDEX, []) if not i.get("deleted_at")),
+                               key=lambda i: i["uploaded_at"], reverse=True)
             return self.send_json({"items": items})
         if path == "/api/images/changes":
             # lightweight live-refresh poll: client sends its newest
