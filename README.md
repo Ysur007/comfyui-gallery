@@ -76,6 +76,12 @@ Environment variables: `GALLERY_HOST` / `GALLERY_PORT` (listen
 address), `GALLERY_ALLOWED_HOSTS` (extra hostnames accepted as
 same-origin for CSRF checks, comma-separated; normally not needed).
 
+On Windows it runs the same way (`python setup.py`, then
+`python app.py`; install the `cryptography` package if you use the
+encrypted LFS storage, as the AES-GCM fallback uses it there).
+Run it as a scheduled task / service for autostart, and bind
+`GALLERY_HOST=0.0.0.0` only behind a firewall or reverse proxy.
+
 For public access put it behind nginx with TLS — see
 [deploy/nginx.example.conf](deploy/nginx.example.conf) — and run it
 under systemd with [deploy/gallery.service.example](deploy/gallery.service.example).
@@ -95,13 +101,17 @@ under systemd with [deploy/gallery.service.example](deploy/gallery.service.examp
 
    It polls every 5 minutes, the UI refresh button triggers it within
    ~10 seconds, and it also listens on each instance's WebSocket for
-   final images. Example unit:
+   final images. Optionally set `GALLERY_UPLOAD_URL_2` (or
+   `gallery_upload_url_2` in `puller_config.json`) to dual-upload every
+   image to a second replica gallery; each target is independent and
+   content dedupe makes retries safe. Example unit:
    [deploy/gallery-puller.service.example](deploy/gallery-puller.service.example).
 
 2. **SaveToGallery node (no-save workflows)** — copy
    `comfyui_custom_nodes/SaveToGallery` into ComfyUI's `custom_nodes/`,
    put your gallery URL + upload token in its `config.json`
-   (see `config.example.json`), restart ComfyUI, and use the
+   (see `config.example.json`; `gallery_urls` accepts multiple
+   targets for primary + replica dual upload), restart ComfyUI, and use the
    "Save to Gallery" node instead of SaveImageWebsocket.
 
 3. **Manual** — drag images into the gallery page, or

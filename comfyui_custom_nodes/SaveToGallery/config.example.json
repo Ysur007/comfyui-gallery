@@ -1,11 +1,11 @@
 {
     "gallery_urls": [
         {
-            "name": "altare",
+            "name": "primary",
             "url": "https://gallery.example.com/api/upload"
         },
         {
-            "name": "teleagent2",
+            "name": "replica",
             "url": "https://gallery2.example.com/api/upload"
         }
     ],

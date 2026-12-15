@@ -2275,7 +2275,7 @@ def render_signature(text, size_px, spacing_ratio=0.02, with_rule=True):
 
 # PNG is lossless at any compress_level; optimize=True makes Pillow try
 # every filter and took ~76s for one 3840x2160 image on the small
-# Altare sandbox, so a 7-image package (watermark + 2 split halves =
+# a small sandbox, so a 7-image package (watermark + 2 split halves =
 # 21 encodes) blew past nginx's 60s proxy timeout before any response
 # header was sent (504). Level 1 encodes several times faster for a
 # modest size increase and identical pixels.

@@ -322,7 +322,7 @@ def _upload_one(token, filename, subfolder, data, url, proxy):
 def upload_to_gallery(token, filename, subfolder, data):
     """Upload to the primary gallery and, if configured, the replica
     (dual save). Each target is independent: a replica failure is
-    logged and left for the Altare->replica sync to backfill; a primary
+    logged and left for a primary->replica sync to backfill; a primary
     failure raises so the caller retries (replica dedupes by content).
     Returns (item, duplicate) from the primary."""
     primary_err = None
