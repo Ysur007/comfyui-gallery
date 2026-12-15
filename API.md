@@ -25,7 +25,7 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | 档位 | 说明 |
 |---|---|
 | 只读 `read` | 所有 GET 查询与下载 |
-| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏、删图、触发拉图、生成发布包 |
+| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏/评分、删图、批量操作、回收站恢复/彻底删除、触发拉图、生成发布包 |
 
 只读 Key 调用写接口返回 `403`。Key 泄露或不用了，在设置页吊销即刻失效。
 
@@ -72,6 +72,13 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | POST | `/images` | 读写 | 上传图片（multipart） |
 | PATCH | `/images/{id}` | 读写 | 改标签/分类/收藏 |
 | DELETE | `/images/{id}` | 读写 | 移入回收站（30 天可恢复） |
+| POST | `/images/batch-delete` | 读写 | 批量移入回收站 |
+| POST | `/images/batch-patch` | 读写 | 批量改标签/分类/收藏/评分 |
+| POST | `/images/batch-zip` | 读写 | 批量下载 ZIP（可去元数据） |
+| GET | `/trash` | 只读 | 回收站列表（含删除时间/剩余天数） |
+| POST | `/trash/{id}/restore` | 读写 | 从回收站恢复 |
+| DELETE | `/trash/{id}` | 读写 | 彻底删除回收站中一张图 |
+| POST | `/trash/empty` | 读写 | 清空回收站（彻底删除全部） |
 | GET | `/categories` | 只读 | 分类及数量 |
 | GET | `/stats` | 只读 | 总数/收藏/分类分布/存储占用 |
 | POST | `/refresh` | 读写 | 触发从 notebook 拉新图 |
@@ -131,6 +138,13 @@ curl https://gallery.example.com/api/v1/health
 | `category` | 分类名，如 `动漫` |
 | `favorite` | `1` 只看收藏 |
 | `min_rating` | 只看评分 ≥ 该值（0-5）；`sort=rating_desc` 按评分排序 |
+| `rating` | 只看评分恰好等于该值（0-5） |
+| `unrated` | `1` 只看未评分（评分 0）；与 `rating`/`min_rating` > 0 同时传返回 400 |
+| `model` | 模型名精确匹配，如 `flux1-dev.safetensors` |
+| `lora` | LoRA 名精确匹配（图含该 LoRA 即命中） |
+| `tag` | 标签精确匹配 |
+| `orientation` | `landscape` 横图 / `portrait` 竖图 / `square` 方图（宽高比在 1 的 ±5% 内算方图，与网页端一致；无尺寸信息的图不命中） |
+| `min_long_edge` | 长边（max(宽,高)）≥ 该像素值，正整数 |
 | `date_from` / `date_to` | 日期范围 `YYYY-MM-DD`（含两端） |
 | `sort` | `newest`（默认）/ `oldest` / `size_desc` / `size_asc` / `rating_desc` |
 
@@ -138,6 +152,8 @@ curl https://gallery.example.com/api/v1/health
 curl -H "Authorization: Bearer $KEY" \
   "https://gallery.example.com/api/v1/images?page=1&page_size=20&category=动漫&q=surreal"
 ```
+
+以上筛选可任意组合（AND）。非法参数值（`orientation` 不在枚举内、`min_long_edge` 非正整数、`rating`/`min_rating` 超出 0-5、`sort` 不在枚举内、日期不是 `YYYY-MM-DD` 等）返回 `400`。
 
 响应：`{"items": [图片对象...], "page": 1, "page_size": 20, "total": 76, "total_pages": 4}`
 
@@ -193,7 +209,7 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串）、`category`、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分，其它值返回 400）。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）。类型或取值不对返回 400。
 
 ```bash
 curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
@@ -204,6 +220,72 @@ curl -X PATCH -H "Authorization: Bearer $KEY" -H "Content-Type: application/json
 ### DELETE /images/{id}（读写）
 
 移入回收站，30 天内可在图库回收站恢复。返回 `{"ok": true, "trashed": true, "id": "..."}`。
+
+### POST /images/batch-delete（读写）
+
+JSON 体 `{"ids": ["id1", "id2"]}`，批量移入回收站。单次至多 1000 个 id
+（重复 id 自动去重）；`ids` 缺失/为空/含非字符串、或带未知字段返回 400。
+
+不存在或已在回收站的 id **不报错**，列在响应的 `missing` 里，其余照常
+处理（部分成功）：
+
+```json
+{"ok": true, "trashed": true, "removed": 2, "ids": ["id1", "id2"], "missing": ["gone1"]}
+```
+
+### POST /images/batch-patch（读写）
+
+JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4}`，
+把同一组字段批量应用到多张图。字段校验与 `PATCH /images/{id}` 完全一致；
+至少要带一个可改字段，否则 400。`category` 变更会像单图 PATCH 一样移动
+原图文件。不存在/已在回收站的 id 列入 `missing`，其余照常处理：
+
+```json
+{"ok": true, "updated": 2, "items": [图片对象...], "missing": ["gone1"]}
+```
+
+### POST /images/batch-zip（读写）
+
+JSON 体 `{"ids": [...], "metadata": "keep"}`，返回 ZIP 下载
+（`gallery.zip`）。`metadata=strip` 时每张图去元数据且文件名加 `_clean`
+后缀，ZIP 名为 `gallery-clean.zip`，规则与单图 `metadata=strip` 一致。
+ZIP 内顺序与请求 `ids` 顺序一致，重名文件自动加 `_2`、`_3` 后缀。
+
+不存在/已在回收站/原图不可用的 id 跳过，跳过数量在响应头
+`X-Missing-Count`；一个都不存在返回 400，存在的图原图全不可用返回 422。
+`metadata` 非法值返回 400。单次至多 1000 个 id。
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"ids": ["a358f784a1772d10"], "metadata": "strip"}' -OJ \
+  https://gallery.example.com/api/v1/images/batch-zip
+```
+
+### GET /trash
+
+回收站列表，分页参数同 `GET /images`（`page`/`page_size`），按删除时间
+倒序。每项是图片对象外加 `deleted_at`（删除时间戳）与 `days_left`
+（距自动彻底删除还剩几天，与网页回收站一致）：
+
+```json
+{"items": [{"id": "...", "deleted_at": 1765720000, "days_left": 29, "...": "..."}],
+ "page": 1, "page_size": 50, "total": 3, "total_pages": 1, "keep_days": 30}
+```
+
+### POST /trash/{id}/restore（读写）
+
+从回收站恢复，返回 `{"ok": true, "item": 图片对象}`。id 不存在或不在
+回收站返回 404；原图文件已丢失且无 LFS 备份时返回 422。
+
+### DELETE /trash/{id}（读写）
+
+彻底删除回收站中的一张图（原图/缩略图/预览一并删除，不可恢复），返回
+`{"ok": true, "purged": true, "id": "..."}`。id 不存在或不在回收站
+返回 404（不会误删正常图片）。
+
+### POST /trash/empty（读写）
+
+清空回收站，彻底删除其中全部图片，返回 `{"ok": true, "purged": N}`。
 
 ### GET /categories
 
@@ -297,5 +379,6 @@ while True:
 
 - 时间戳均为 Unix 秒；`date` 为入库日期 `YYYY-MM-DD`（服务器时区）。
 - 图片 `id` 为 16 位十六进制字符串，长期稳定。
-- 删除是软删除（回收站 30 天），API 不提供彻底删除。
+- `DELETE /images/{id}` 与批量删除是软删除（回收站保留 30 天后自动彻底删除）；彻底删除走 `DELETE /trash/{id}` / `POST /trash/empty`（需读写 Key）。
+- API 不提供密码、API Key、会话、设置与偏好的读写；这些只能在网页端操作。
 - 内部接口 `/api/*`（网页端/puller 使用）不在本文档范围，不要依赖。
