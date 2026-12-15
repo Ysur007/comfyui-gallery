@@ -795,6 +795,38 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 @media(max-width:699px){.qkpick-card{border-radius:22px 22px 0 0;max-height:94dvh}
  .qklist{max-height:34dvh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---- favorite groups / collections ---- */
+#favgroupbar{display:none;margin-top:10px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;gap:8px;align-items:center}
+#favgroupbar.show{display:flex}
+#favgroupbar::-webkit-scrollbar{display:none}
+#favgroupbar .chip{flex:none;white-space:nowrap}
+#favgroupbar .fg-count{opacity:.62;font-size:12px;margin-left:5px;font-variant-numeric:tabular-nums}
+#favgroupbar .fg-barnew{display:flex;gap:6px;flex:none;align-items:center}
+#favgroupbar .fg-barnew input{min-height:38px;padding:7px 14px;width:170px}
+#favgroupbar .fg-barnew button{min-height:38px;padding:7px 14px;white-space:nowrap}
+.fg-sub{margin-top:6px}
+.fg-list{max-height:46dvh;overflow:auto;scrollbar-width:thin;margin:14px 0 4px;padding-right:2px}
+.fg-row{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:11px 14px;min-height:50px;border:1px solid var(--hairline);border-radius:14px;margin-bottom:8px;background:var(--pearl)}
+.fg-row:hover{background:var(--canvas)}
+.fg-row.on{background:var(--canvas);border-color:var(--accent);color:var(--ink)}
+.fg-check{flex:none;width:24px;height:24px;border-radius:7px;border:1.5px solid rgba(128,128,140,.55);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px;line-height:1}
+.fg-row.on .fg-check{background:var(--accent);border-color:var(--accent)}
+.fg-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.fg-row .fg-count{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.fg-add{color:var(--accent);font-weight:600;font-size:13.5px;flex:none}
+.fg-empty{color:var(--muted);font-size:14px;margin:6px 0 10px}
+.fg-new{display:flex;gap:8px;margin-top:12px}
+.fg-new input{flex:1;min-width:0}
+.fg-new button{flex:none;white-space:nowrap}
+.fg-note{color:var(--muted);font-size:12.5px;margin-top:12px;line-height:1.55}
+.fg-manage-row{display:flex;gap:8px;margin-bottom:8px;align-items:center}
+.fg-manage-row input{flex:1;min-width:0}
+.fg-manage-row button{flex:none;white-space:nowrap;padding:10px 14px}
+.fg-manage-row .fg-mcount{color:var(--muted);font-size:12.5px;flex:none;font-variant-numeric:tabular-nums}
+#favgroupsheet,#favgroupmanage{z-index:32}
+@media(max-width:699px){.fg-new button{padding:10px 12px}
+ .fg-manage-row button{padding:10px 11px}}
 </style></head><body>
 <div id="login" style="display:none"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
 <input id="pw" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')login()">
@@ -837,15 +869,17 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <select id="resmin" aria-label="分辨率" onchange="render()"><option value="">全部尺寸</option><option value="1024">长边 ≥1024</option><option value="2048">长边 ≥2048</option><option value="3840">长边 ≥3840</option></select>
 <select id="daterange" aria-label="时间范围" onchange="render()"><option value="">全部时间</option><option value="today">今天</option><option value="week">本周</option><option value="month">本月</option><option value="30d">近 30 天</option></select>
 <select id="minrating" aria-label="评分筛选" onchange="render()"><option value="">全部评分</option><option value="1">★ ≥1</option><option value="3">★ ≥3</option><option value="4">★ ≥4</option><option value="5">★ 5 星</option><option value="unrated">未评分</option></select>
-<button id="favonly" class="chip" onclick="favOnly=!favOnly;this.classList.toggle('on',favOnly);render()">★ 收藏</button>
+<button id="favonly" class="chip" onclick="toggleFavOnly()">★ 收藏</button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()">分组视图</button>
 </div></div>
-<div class="row" id="cats"></div></div></header>
+<div class="row" id="cats"></div>
+<div class="row" id="favgroupbar" aria-label="收藏分组"></div></div></header>
 <div id="refreshbar" role="status"></div>
 <div id="batchbar"><span id="selcount"></span>
 <button class="primary" id="batchpkg" onclick="makePackage([...selected],this)">生成抖音发布包</button>
 <button id="batchquark" onclick="syncQuarkSelected(this)">同步到夸克</button>
 <button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比">对比两张</button>
+<button id="batchgroup" onclick="openGroupPickerBatch()">加入分组</button>
 <button onclick="batchZip()">打包下载</button>
 <button onclick="batchZip(true)" title="ZIP 内图片去掉提示词/EXIF 等元数据">打包下载（去元数据）</button>
 <button onclick="selectAll()">全选当前</button>
@@ -1028,6 +1062,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button onclick="fullscreen()">全屏</button></span>
 <span class="sep"></span>
 <span class="grp"><button id="lbfav" onclick="toggleFav(shown[cur])">☆ 收藏</button>
+<button id="lbgroup" onclick="openGroupPickerDetail()">分组</button>
 <span id="lbrating" role="group" aria-label="星级评分"></span>
 <button onclick="compareWithNext()" title="与列表中的下一张左右对比">与下一张对比</button>
 <button id="lbpkg" class="primary" onclick="makePackage([shown[cur].id],this)">抖音发布包</button>
@@ -1074,9 +1109,31 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <button class="ghost" onclick="loadShares()">刷新</button></div>
 <div id="sharelist"></div>
 </div></div>
+
+<div id="favgroupsheet" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="favgrouptitle" onclick="if(event.target===this)closeGroupPicker()">
+<div class="modal-card">
+<h3 id="favgrouptitle">收藏分组</h3>
+<p class="fg-sub" id="favgroupsub"></p>
+<div class="fg-list" id="favgroup-list"></div>
+<div class="fg-new"><input id="favgroup-newname" placeholder="新建分组名称" maxlength="40" aria-label="新建分组名称" onkeydown="if(event.key==='Enter')createGroupFromPicker()">
+<button class="primary" onclick="createGroupFromPicker()">新建并加入</button></div>
+<p class="fg-note">加入分组会自动收藏这张图；取消收藏会把它移出全部分组。一张图可以同时在多个分组里。</p>
+<div class="modal-actions"><button onclick="closeGroupPicker()">完成</button></div>
+</div></div>
+<div id="favgroupmanage" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="favgroupmanagetitle" onclick="if(event.target===this)closeGroupManage()">
+<div class="modal-card">
+<h3 id="favgroupmanagetitle">管理收藏分组</h3>
+<p class="fg-sub">重命名或删除分组。删除只删分组，图片保留且仍收藏。</p>
+<div class="fg-list" id="favgroup-manage-list"></div>
+<div class="fg-new"><input id="favgroup-manage-newname" placeholder="新建分组名称" maxlength="40" aria-label="新建分组名称" onkeydown="if(event.key==='Enter')createGroupFromManage()">
+<button class="primary" onclick="createGroupFromManage()">新建分组</button></div>
+<div class="modal-actions"><button onclick="closeGroupManage()">完成</button></div>
+</div></div>
 <script>
 let items=[],cat='',cur=-1,shown=[],favOnly=false,selecting=false,selected=new Set();
 let promptFilter='',tagFilter='',groupView=false,activeGroup=null,promptFavs=[];
+let favGroups=[],favGroupFilter='all',favGroupCreating=false;
+const groupIdsOf=i=>Array.isArray(i&&i.group_ids)?i.group_ids:[];
 const genOf=i=>i.gen||{model:'',loras:[],seed:null,steps:null,cfg:null,sampler:'',scheduler:''};
 const shortName=n=>String(n||'').replace(/\.(safetensors|ckpt|pth|pt)$/i,'');
 let scale=1,tx=0,ty=0,playTimer=null;
@@ -1299,6 +1356,7 @@ function closeLogout(){$('logoutsheet').classList.remove('show')}
 async function confirmLogout(btn){btn.disabled=true;await logout();btn.disabled=false}
 async function logout(){closeLogout();await fetch('api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:basePath()})});showLogin();if(location.hash&&location.hash!=='#/')history.replaceState(null,'','#\/')}
 async function load(){const r=await api('api/images');items=(await r.json()).items;
+ await loadFavGroups();
  buildFilters();render();syncWatermark();
  try{const pr=await api('api/packages');pkgs=(await pr.json()).packages;
  const pending=pkgs.filter(p=>p.status!=='published').length;
@@ -1419,6 +1477,7 @@ function matchesFilter(i){
  const q=$('q').value.toLowerCase(),d=$('date').value;
  const model=$('model').value,lora=$('lora').value;
  return (!cat||i.category===cat)&&(!d||i.date===d)&&(!favOnly||i.favorite)
+  &&matchesFavGroup(i)
   &&(!promptFilter||(i.prompt||'').trim()===promptFilter)
   &&(!tagFilter||(i.tags||[]).includes(tagFilter))
   &&(!model||genOf(i).model===model)
@@ -1618,7 +1677,7 @@ const RENDER_PAGE=120;
 let renderLimit=RENDER_PAGE,lastFilterSig=null;
 function filterSig(){const f=advancedFilterValues();
  return [$('q').value,$('date').value,$('sort').value,
- $('model').value,$('lora').value,cat,favOnly,promptFilter,tagFilter,groupView,
+ $('model').value,$('lora').value,cat,favOnly,favGroupFilter,promptFilter,tagFilter,groupView,
  activeGroup,f.orient,f.resmin,f.daterange,f.minrating].join('\u0001')}
 function syncLoadMore(rendered,total){
  const el=$('loadmore');if(!el)return;
@@ -1642,7 +1701,7 @@ function observeLoadMore(){
   if(es.some(e=>e.isIntersecting)&&curPage==='home')expandRender()},
   {rootMargin:'600px 0px'});
  loadMoreObs.observe(el)}
-function render(){$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
+function render(){renderFavGroupBar();$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
  const sig=filterSig();
  if(sig!==lastFilterSig){lastFilterSig=sig;renderLimit=RENDER_PAGE}
  let list=items.filter(matchesFilter);
@@ -1676,6 +1735,7 @@ function render(){$('grid').removeAttribute('aria-busy');lastGridW=$('grid').cli
   if(visEntries.length<entries.length)
    $('count').textContent+=' · 已显示 '+visEntries.length+' 项';
   $('grid').innerHTML=assembleGrid(visEntries)
+   ||favEmptyHtml()
    ||'<div class="empty"><h2>没有图片</h2><p>换个筛选条件试试。</p></div>';
   syncLoadMore(visEntries.length,entries.length);
   updateSelCount();return}
@@ -1700,6 +1760,7 @@ function render(){$('grid').removeAttribute('aria-busy');lastGridW=$('grid').cli
   +(vis.length<shown.length?' · 已显示 '+vis.length:'');
  $('grid').innerHTML=assembleGrid(vis.map((i,x)=>({aspect:aspectOf(i),
    make:(w,h)=>cardHtml(i,x,w,h)})))
+ ||favEmptyHtml()
  ||'<div class="empty"><h2>还没有图片</h2><p>拖拽图片到上方上传，或等 ComfyUI 新图自动拉取进来。</p></div>';
  syncLoadMore(vis.length,shown.length);
  updateSelCount()}
@@ -1735,31 +1796,41 @@ function syncFavUi(i){
  if(c){c.classList.toggle('fav',i.favorite);c.textContent=i.favorite?'★':'☆';
   c.setAttribute('aria-pressed',i.favorite?'true':'false')}
  if($('lb').style.display==='block'&&shown[cur]&&shown[cur].id===i.id){
-  syncLbFav();refreshLbInfo()}}
-async function toggleFav(i){
+  syncLbFav();syncLbGroupBtn();refreshLbInfo()}}
+async function toggleFav(i,restoreGroups){
  if(!i)return;
  const target=!i.favorite;
- i.favorite=target;syncFavUi(i);
+ const prevGroups=groupIdsOf(i).slice();
+ /* group rule: unfavoriting leaves ALL groups; undo passes the
+    previous group_ids back so favorite + memberships restore */
+ const nextGroups=!target?[]:(restoreGroups?restoreGroups.slice():prevGroups);
+ i.favorite=target;i.group_ids=nextGroups;syncFavUi(i);renderFavGroupBar();
  const lbOpen=$('lb').style.display==='block';
  if(lbOpen)favChangedInLb=true;
  else if(favOnly&&!target)render();
- toastAction(target?'★ 已收藏':'已取消收藏','撤销',()=>toggleFav(i));
+ toastAction(target?'★ 已收藏'
+  :(prevGroups.length?'已取消收藏，并移出分组':'已取消收藏'),
+  '撤销',()=>toggleFav(i,prevGroups));
  /* serialize PATCHes per image so rapid toggles/undo can't desync:
     queue the latest desired state, send until server matches it */
  const st=favInFlight.get(i.id);
- if(st){st.want=target;return}
- const state={want:target,confirmed:!target};favInFlight.set(i.id,state);
+ if(st){st.want=target;st.wantGroups=nextGroups;return}
+ const state={want:target,wantGroups:nextGroups,
+  confirmed:!target,confirmedGroups:prevGroups};
+ favInFlight.set(i.id,state);
  try{
-  while(state.want!==state.confirmed){
-   const sending=state.want;
+  while(state.want!==state.confirmed
+   ||state.wantGroups.join('\u0001')!==state.confirmedGroups.join('\u0001')){
+   const sending=state.want,sendingGroups=state.wantGroups;
    const r=await api('api/images/'+i.id,{method:'PATCH',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({favorite:sending})});
+    body:JSON.stringify({favorite:sending,group_ids:sendingGroups})});
    if(!r.ok)throw new Error('patch failed');
-   state.confirmed=sending;
+   state.confirmed=sending;state.confirmedGroups=sendingGroups;
   }
  }catch(e){
-  i.favorite=state.confirmed;syncFavUi(i);
+  i.favorite=state.confirmed;i.group_ids=state.confirmedGroups;
+  syncFavUi(i);renderFavGroupBar();
   if($('lb').style.display==='block')favChangedInLb=true;
   else if(favOnly)render();
   toast('收藏失败，请重试');
@@ -1770,6 +1841,209 @@ async function batchDelete(){if(!selected.size)return;if(!confirm('把选中的 
 async function batchZip(clean){if(!selected.size)return;
  const r=await api('api/batch/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected],clean:!!clean})});
  const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=clean?'gallery-clean.zip':'gallery.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+
+
+/* ---- favorite groups / collections ----
+   Rule: joining a group auto-favorites; unfavoriting leaves all
+   groups (server enforces both). favGroupFilter: 'all' | 'none'
+   (favorited, ungrouped) | group id; only applies while favOnly. */
+function favGroupCounts(){
+ const known=new Set(favGroups.map(g=>g.id));
+ const counts=new Map(favGroups.map(g=>[g.id,0]));
+ let total=0,ungrouped=0;
+ items.forEach(i=>{if(!i.favorite)return;total++;
+  const gids=groupIdsOf(i).filter(g=>known.has(g));
+  if(!gids.length)ungrouped++;
+  gids.forEach(g=>counts.set(g,counts.get(g)+1))});
+ return{counts,total,ungrouped}}
+function matchesFavGroup(i){
+ if(!favOnly||favGroupFilter==='all')return true;
+ if(favGroupFilter==='none'){
+  const known=new Set(favGroups.map(g=>g.id));
+  return !groupIdsOf(i).some(g=>known.has(g))}
+ return groupIdsOf(i).includes(favGroupFilter)}
+function favEmptyHtml(){
+ if(!favOnly)return '';
+ if(favGroupFilter==='none')
+  return '<div class="empty"><h2>没有未分组的收藏</h2>'
+   +'<p>收藏的图片都已经分好组了。</p></div>';
+ const g=favGroups.find(v=>v.id===favGroupFilter);
+ if(g)return '<div class="empty"><h2>「'+esc(g.name)+'」还是空的</h2>'
+  +'<p>在图片详情里点「分组」，或多选图片后点「加入分组」，就能把图放进来（加入会自动收藏）。</p></div>';
+ return '<div class="empty"><h2>还没有收藏</h2>'
+  +'<p>点图片右上角的 ☆ 就能收藏；加入收藏分组也会自动收藏。</p></div>'}
+function toggleFavOnly(){
+ favOnly=!favOnly;
+ $('favonly').classList.toggle('on',favOnly);
+ if(!favOnly){favGroupFilter='all';favGroupCreating=false}
+ render()}
+function setFavGroupFilter(v){favGroupFilter=v;render()}
+function renderFavGroupBar(){
+ const bar=$('favgroupbar');if(!bar)return;
+ bar.classList.toggle('show',favOnly);
+ if(!favOnly){bar.innerHTML='';return}
+ const prevInput=$('fgbar-newname');
+ const prevVal=prevInput?prevInput.value:'';
+ const{counts,total,ungrouped}=favGroupCounts();
+ const chip=(v,label,n)=>`<button class="chip ${favGroupFilter===v?'on':''}" data-fg="${esc(v)}" onclick="setFavGroupFilter('${esc(v)}')">${esc(label)}<span class="fg-count">${n}</span></button>`;
+ let html=chip('all','全部收藏',total)+chip('none','未分组',ungrouped)
+  +favGroups.map(g=>chip(g.id,g.name,counts.get(g.id)||0)).join('');
+ if(favGroupCreating)
+  html+=`<span class="fg-barnew"><input id="fgbar-newname" placeholder="分组名称" maxlength="40" aria-label="分组名称" value="${esc(prevVal)}" onkeydown="if(event.key==='Enter')createGroupFromBar();if(event.key==='Escape')toggleBarCreate()"><button class="primary" onclick="createGroupFromBar()">创建</button><button onclick="toggleBarCreate()">取消</button></span>`;
+ else
+  html+='<button class="chip" id="fgbar-new" onclick="toggleBarCreate()">＋ 新建分组</button>';
+ html+='<button class="chip" id="fgbar-manage" onclick="openGroupManage()">管理</button>';
+ bar.innerHTML=html}
+function toggleBarCreate(){
+ favGroupCreating=!favGroupCreating;renderFavGroupBar();
+ if(favGroupCreating){const el=$('fgbar-newname');if(el)el.focus()}}
+async function loadFavGroups(){
+ try{const r=await api('api/favorite-groups');
+  if(r.ok)favGroups=(await r.json()).groups||[]}catch(e){}
+ renderFavGroupBar()}
+async function createFavGroup(name){
+ const r=await api('api/favorite-groups',{method:'POST',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({name})});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.error||'创建失败');
+ favGroups.push(d.group);renderFavGroupBar();
+ return d.group}
+async function createGroupFromBar(){
+ const el=$('fgbar-newname'),name=el?el.value.trim():'';
+ if(!name){toast('先输入分组名称');if(el)el.focus();return}
+ try{const g=await createFavGroup(name);
+  favGroupCreating=false;favGroupFilter=g.id;render();
+  toast('已新建分组「'+g.name+'」，在图片详情或多选里把图加进来')}
+ catch(e){if(e!==0)toast(e.message||'创建失败，请重试')}}
+/* ---- picker (detail checkbox mode / batch add mode) ---- */
+let groupPicker={mode:null,imageId:null};
+function syncLbGroupBtn(){
+ const b=$('lbgroup'),i=shown[cur];if(!b)return;
+ const n=i?groupIdsOf(i).length:0;
+ b.textContent=n?'分组 ('+n+')':'分组'}
+function openGroupPickerDetail(){
+ const i=shown[cur];if(!i)return;
+ groupPicker={mode:'detail',imageId:i.id};
+ renderGroupPicker();$('favgroupsheet').classList.add('show')}
+function openGroupPickerBatch(){
+ if(!selected.size){toast('先选图片');return}
+ groupPicker={mode:'batch',imageId:null};
+ renderGroupPicker();$('favgroupsheet').classList.add('show')}
+function closeGroupPicker(){$('favgroupsheet').classList.remove('show')}
+function renderGroupPicker(){
+ const{counts}=favGroupCounts();
+ const detail=groupPicker.mode==='detail';
+ const item=detail?items.find(v=>v.id===groupPicker.imageId):null;
+ $('favgrouptitle').textContent=detail?'收藏分组':'加入分组';
+ $('favgroupsub').textContent=detail
+  ?(item&&item.favorite
+    ?'勾选加入分组，可以多选；取消勾选就移出该分组。'
+    :'这张图还没收藏，加入分组会自动收藏。')
+  :'已选 '+selected.size+' 张，点一个分组把它们全部加入（未收藏的会自动收藏）。';
+ $('favgroup-list').innerHTML=favGroups.length
+  ?favGroups.map(g=>{
+    const on=detail&&item&&groupIdsOf(item).includes(g.id);
+    return `<button type="button" class="fg-row ${on?'on':''}" data-fg-row="${esc(g.id)}" aria-pressed="${!!on}" onclick="toggleGroupMembership('${esc(g.id)}')">`
+     +(detail?`<span class="fg-check">${on?'✓':''}</span>`:'')
+     +`<span class="fg-name">${esc(g.name)}</span>`
+     +`<span class="fg-count">${counts.get(g.id)||0} 张</span>`
+     +(detail?'':'<span class="fg-add">加入</span>')
+     +'</button>'}).join('')
+  :'<p class="fg-empty">还没有分组，先在下面新建一个。</p>'}
+async function toggleGroupMembership(gid){
+ const g=favGroups.find(v=>v.id===gid);if(!g)return;
+ if(groupPicker.mode==='batch'){
+  const ids=[...selected];
+  try{
+   const r=await api('api/favorite-groups/'+gid+'/images',
+    {method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({image_ids:ids})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok)throw new Error(d.error||'加入失败');
+   ids.forEach(id=>{const it=items.find(v=>v.id===id);if(!it)return;
+    it.favorite=true;
+    if(!groupIdsOf(it).includes(gid))
+     it.group_ids=groupIdsOf(it).concat(gid)});
+   renderFavGroupBar();renderGroupPicker();
+   toast('已把 '+(d.updated!=null?d.updated:ids.length)
+    +' 张加入「'+g.name+'」');
+  }catch(e){if(e!==0)toast(e.message||'加入失败，请重试')}
+  return}
+ const i=items.find(v=>v.id===groupPicker.imageId);if(!i)return;
+ const prevFav=i.favorite,prevGroups=groupIdsOf(i).slice();
+ const adding=!prevGroups.includes(gid);
+ const next=adding?prevGroups.concat(gid)
+  :prevGroups.filter(x=>x!==gid);
+ i.group_ids=next;if(next.length)i.favorite=true;
+ syncFavUi(i);renderFavGroupBar();renderGroupPicker();
+ if($('lb').style.display==='block')favChangedInLb=true;
+ try{
+  const r=await api('api/images/'+i.id,{method:'PATCH',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({group_ids:next})});
+  if(!r.ok)throw new Error('patch failed');
+  toast(adding
+   ?('已加入「'+g.name+'」'+(prevFav?'':'，并自动收藏'))
+   :'已移出「'+g.name+'」');
+ }catch(e){
+  i.favorite=prevFav;i.group_ids=prevGroups;
+  syncFavUi(i);renderFavGroupBar();renderGroupPicker();
+  toast('分组保存失败，已还原')}}
+async function createGroupFromPicker(){
+ const el=$('favgroup-newname'),name=el.value.trim();
+ if(!name){toast('先输入分组名称');el.focus();return}
+ try{
+  const g=await createFavGroup(name);el.value='';
+  renderGroupPicker();
+  await toggleGroupMembership(g.id);
+ }catch(e){if(e!==0)toast(e.message||'创建失败，请重试')}}
+/* ---- manage panel: rename / delete ---- */
+function openGroupManage(){
+ renderGroupManage();$('favgroupmanage').classList.add('show')}
+function closeGroupManage(){$('favgroupmanage').classList.remove('show')}
+function renderGroupManage(){
+ const{counts}=favGroupCounts();
+ $('favgroup-manage-list').innerHTML=favGroups.length
+  ?favGroups.map(g=>`<div class="fg-manage-row" data-fg-manage="${esc(g.id)}">
+     <input id="fgmanage-${esc(g.id)}" value="${esc(g.name)}" maxlength="40" aria-label="分组名称" onkeydown="if(event.key==='Enter')renameGroup('${esc(g.id)}')">
+     <span class="fg-mcount">${counts.get(g.id)||0} 张</span>
+     <button onclick="renameGroup('${esc(g.id)}')">保存</button>
+     <button class="danger" onclick="deleteGroup('${esc(g.id)}')">删除</button></div>`).join('')
+  :'<p class="fg-empty">还没有分组，先在下面新建一个。</p>'}
+async function createGroupFromManage(){
+ const el=$('favgroup-manage-newname'),name=el.value.trim();
+ if(!name){toast('先输入分组名称');el.focus();return}
+ try{const g=await createFavGroup(name);el.value='';
+  renderGroupManage();toast('已新建分组「'+g.name+'」')}
+ catch(e){if(e!==0)toast(e.message||'创建失败，请重试')}}
+async function renameGroup(gid){
+ const el=$('fgmanage-'+gid),name=el?el.value.trim():'';
+ if(!name){toast('分组名不能为空');return}
+ try{
+  const r=await api('api/favorite-groups/'+gid,{method:'PATCH',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'重命名失败');
+  const g=favGroups.find(v=>v.id===gid);if(g)g.name=d.group.name;
+  renderGroupManage();renderFavGroupBar();
+  toast('已重命名为「'+d.group.name+'」');
+ }catch(e){if(e!==0)toast(e.message||'重命名失败，请重试')}}
+async function deleteGroup(gid){
+ const g=favGroups.find(v=>v.id===gid);if(!g)return;
+ if(!confirm('删除分组「'+g.name+'」？只删分组，图片保留且仍收藏。'))return;
+ try{
+  const r=await api('api/favorite-groups/'+gid,{method:'DELETE'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'删除失败');
+  favGroups=favGroups.filter(v=>v.id!==gid);
+  items.forEach(i=>{if(groupIdsOf(i).includes(gid))
+   i.group_ids=groupIdsOf(i).filter(x=>x!==gid)});
+  if(favGroupFilter===gid)favGroupFilter='all';
+  renderGroupManage();render();
+  toast('已删除分组「'+g.name+'」，图片仍收藏');
+ }catch(e){if(e!==0)toast(e.message||'删除失败，请重试')}}
 
 /* ---- prompt library ---- */
 let plibOpen=false;
@@ -1878,6 +2152,8 @@ function renderLbInfo(i){
   i.size?chip('大小',(i.size/1048576).toFixed(2)+' MB'):'',
   chip('评分',r?starsText(r)+' '+r+' 星':'未评分'),
   chip('收藏',i.favorite?'★ 已收藏':'未收藏'),
+  ...groupIdsOf(i).map(gid=>{const g=favGroups.find(v=>v.id===gid);
+   return g?chip('分组',g.name):''}).filter(Boolean),
   ...(i.tags||[]).map(t=>clickChip('tag',t,'#'+t)),
  ].filter(Boolean).join('');
  const kv=(k,v,wide)=>v==null||v===''?'':`<div class="lbkv${wide?' wide':''}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
@@ -1908,7 +2184,7 @@ function refreshLbInfo(){const i=shown[cur];if(!i)return;
    filter the gallery by exactly that (other filters reset so the
    result is predictable; active-filter bar / category chips clear it) */
 function filterFromDetail(kind,value){
- promptFilter='';tagFilter='';cat='';favOnly=false;
+ promptFilter='';tagFilter='';cat='';favOnly=false;favGroupFilter='all';
  $('q').value='';$('date').value='';
  ['orient','resmin','daterange','minrating','model','lora'].forEach(id=>$(id).value='');
  const favBtn=$('favonly');if(favBtn)favBtn.classList.remove('on');
@@ -1944,7 +2220,7 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
   if(n&&n.id!==i.id){const p=new Image();p.src='preview/'+n.id}});
  $('lbcount').textContent=(x+1)+' / '+shown.length;
  img.alt=i.original_name||'图片详情';
- syncLbFav();syncLbRating();renderLbInfo(i);
+ syncLbFav();syncLbGroupBtn();syncLbRating();renderLbInfo(i);
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(i)$('lbfav').textContent=i.favorite?'★ 已收藏':'☆ 收藏'}
 function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';document.body.classList.remove('lb-open');if(document.fullscreenElement)document.exitFullscreen();
@@ -2787,7 +3063,9 @@ $('file').onchange=e=>upload(e.target.files);
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
-document.onkeydown=e=>{if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();return}if($('compare').classList.contains('show')){
+document.onkeydown=e=>{if(e.key==='Escape'&&$('favgroupsheet').classList.contains('show')){closeGroupPicker();return}
+if(e.key==='Escape'&&$('favgroupmanage').classList.contains('show')){closeGroupManage();return}
+if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();return}if($('compare').classList.contains('show')){
  if(e.key==='Escape')closeCompare();
  if(e.key==='ArrowLeft')setCmpSplit(cmpSplit-2);
  if(e.key==='ArrowRight')setCmpSplit(cmpSplit+2);return}

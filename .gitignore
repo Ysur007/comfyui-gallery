@@ -15,6 +15,7 @@ backup_state.json
 PULLER_ALERT*
 comfyui_url.txt
 prompt_favs.json
+favorite_groups.json
 shares.json
 index.json
 packages.json

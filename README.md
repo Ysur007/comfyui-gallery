@@ -21,6 +21,9 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
 - **Browsing**: minimalist UI with dark mode (system/light/dark) and
   comfortable/compact grid density, thumbnails + 1600px previews,
   lightbox zoom/swipe, multi-select, favorites, search, sorting,
+  favorite groups/collections （收藏分组： group bar in the
+  favorites view, multi-group membership, joining auto-favorites,
+  unfavoriting leaves all groups),
   advanced filters (orientation / resolution / date range / rating),
   1-5 star ratings, two-image A/B compare with a draggable divider,
   detail downloads as original or metadata-stripped copy
