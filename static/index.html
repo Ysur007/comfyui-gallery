@@ -752,9 +752,39 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
  #lbbar button.lbstar{padding:6px 1px}
  #lbbar .grp>*{order:8}
  #lbbar #lbfav{order:1}#lbbar #lbrating{order:2}#lbbar #lbinfobtn{order:3}
- #lbbar #lbclose{order:4}#lbbar #lbpkg{order:5}
+ #lbbar #lbclose{order:4}#lbbar #lbpkg{order:5}#lbbar #lbquark{order:6}
  #lbbar #lbprev{order:6}#lbbar #lbnext{order:7}
 }
+.qkpick-card{width:min(560px,100%);max-height:92dvh;overflow:auto;text-align:left}
+.qkpick-card h2{margin:0 0 4px;font-size:20px}
+.qkpick-sub{color:var(--muted);font-size:13.5px;margin:0 0 14px}
+.qkcrumb{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.qkcrumb button{min-height:36px;padding:5px 12px;font-size:13px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qkcrumb .sep{color:var(--muted)}
+.qktools{display:flex;gap:8px;margin-bottom:10px}
+.qktools button{min-height:40px;padding:7px 14px;font-size:13.5px}
+.qklist{border:1px solid var(--hairline);border-radius:16px;overflow:auto;max-height:38dvh;min-height:120px;background:var(--pearl)}
+.qkrow{display:flex;width:100%;align-items:center;gap:10px;text-align:left;background:transparent;border:none;border-bottom:1px solid var(--hairline);border-radius:0;padding:10px 14px;min-height:48px;font-size:14.5px}
+.qkrow:last-child{border-bottom:none}
+.qkrow:hover{background:rgba(0,113,227,.07)}
+html[data-theme="dark"] .qkrow:hover{background:rgba(41,151,255,.14)}
+.qkrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qkrow .chev{color:var(--muted)}
+.qkfile{display:flex;gap:10px;align-items:center;padding:9px 14px;min-height:44px;color:var(--muted);font-size:13.5px;border-bottom:1px solid var(--hairline)}
+.qkfile:last-child{border-bottom:none}
+.qkempty{padding:28px 16px;text-align:center;color:var(--muted);font-size:14px}
+.qkerr{padding:14px;color:#d70015;font-size:14px}
+html[data-theme="dark"] .qkerr{color:#ff6961}
+.qknew{display:flex;gap:8px;margin-top:12px}
+.qknew input{flex:1;min-width:0}
+.qknew button{flex:none}
+.qkopts{display:flex;flex-direction:column;gap:8px;margin-top:14px;font-size:14px}
+.qkopts label{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:32px}
+.qkopts input{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+.qkpreview{margin-top:12px;background:var(--pearl);border:1px solid var(--hairline);border-radius:14px;padding:12px 14px;font-size:13.5px;word-break:break-all}
+.qkpreview b{color:var(--accent)}
+@media(max-width:699px){.qkpick-card{border-radius:22px 22px 0 0;max-height:94dvh}
+ .qklist{max-height:34dvh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="login" style="display:none"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
@@ -867,14 +897,14 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 <button onclick="clearFilebaseSecret()">清除 Secret</button></div>
 <p class="note">同步是增量的：已存在且大小一致的对象会跳过；只新增不删除任何一侧对象。免费档 5GB，超限转只读不收费。</p>
 </section><section class="set-sec" data-setsec="quark"><h3>夸克网盘备份（明文 · 手动）</h3>
-<p class="note">通过你自部署的 OpenList 把<b>明文原图</b>备份到夸克网盘：先在 OpenList 里添加夸克存储，这里填 OpenList 的地址和账号，图库不接触夸克 Cookie。<b>不会自动同步</b>——只有你在图库里多选图片、点「同步到夸克」时才会上传，存到下面指定的远程文件夹（按日期分子目录，保留原文件名）。</p>
+<p class="note">通过你自部署的 OpenList 把<b>明文原图</b>备份到夸克网盘：先在 OpenList 里添加夸克存储，这里填 OpenList 的地址和账号，图库不接触夸克 Cookie。<b>不会自动同步</b>——只有你多选图片（或在图片详情里）点「同步到夸克」时才会上传；每次同步都会弹出位置选择，可以浏览夸克文件夹、新建文件夹、临时换位置，也可以勾选按日期分子目录。下面填的是默认远程文件夹，勾选「设为默认位置」时才会改它。</p>
 <p class="note">⚠️ 明文图会存在第三方网盘上，请确认夸克账号安全（强密码、不要分享该文件夹）；介意隐私的图片不要选。</p>
 <p id="qkstatus" class="note">加载中…</p>
 <label>OpenList 地址</label><input id="qkbase" placeholder="http://127.0.0.1:5244" autocomplete="off">
 <label>OpenList 用户名</label><input id="qkuser" placeholder="admin" autocomplete="off">
 <label>OpenList 密码（留空表示不修改）</label><input id="qkpass" type="password" placeholder="密码" autocomplete="off">
 <label>或 OpenList Token（留空表示不修改，填了优先用 Token）</label><input id="qktoken" type="password" placeholder="Token" autocomplete="off">
-<label>指定远程文件夹（OpenList 里的路径）</label><input id="qkremote" placeholder="/夸克/comfyui-gallery" autocomplete="off">
+<label>默认远程文件夹（OpenList 里的路径，每次同步可临时改选）</label><input id="qkremote" placeholder="/夸克/comfyui-gallery" autocomplete="off">
 <div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px">
 <button class="primary" onclick="saveQuark(this)">保存</button>
 <button onclick="testQuark(this)">连接测试（只读）</button>
@@ -906,6 +936,24 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 </div></section></div>
 <div id="toast"></div>
 <button id="newpill" onclick="applyPendingNew()"></button>
+<div id="qkpick" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="qkpicktitle" onclick="if(event.target===this)closeQuarkPicker()">
+<div class="modal-card qkpick-card">
+<h2 id="qkpicktitle">同步到夸克</h2>
+<p class="qkpick-sub" id="qkpicksub">选择存放位置（明文原图，手动同步）</p>
+<div class="qkcrumb" id="qkcrumb" aria-label="当前位置"></div>
+<div class="qktools"><button id="qkup" onclick="qkPickUp()">↑ 返回上级</button>
+<button onclick="qkPickLoad(qkPick.path)">刷新</button></div>
+<div class="qklist" id="qklist" aria-live="polite"></div>
+<div class="qknew"><input id="qknewname" placeholder="新建文件夹名称" maxlength="100" aria-label="新建文件夹名称" onkeydown="if(event.key==='Enter')qkPickMkdir()">
+<button onclick="qkPickMkdir()">新建文件夹</button></div>
+<div class="qkopts">
+<label><input type="checkbox" id="qkdate" checked onchange="qkPickPreview()"> 按日期分子文件夹</label>
+<label><input type="checkbox" id="qksetdef"> 设为默认位置</label>
+</div>
+<div class="qkpreview" id="qkpreview"></div>
+<div class="modal-actions"><button onclick="closeQuarkPicker()">取消</button>
+<button class="primary" id="qkconfirm" onclick="qkPickConfirm(this)">同步到这里</button></div>
+</div></div>
 <div id="installsheet" class="modal-wrap" role="dialog" aria-modal="true" aria-label="安装到桌面" onclick="if(event.target===this)closeInstall()">
 <div class="modal-card install-card">
 <div class="install-head"><img src="icon-192.png" alt="">
@@ -965,6 +1013,7 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 <span id="lbrating" role="group" aria-label="星级评分"></span>
 <button onclick="compareWithNext()" title="与列表中的下一张左右对比">与下一张对比</button>
 <button id="lbpkg" class="primary" onclick="makePackage([shown[cur].id],this)">抖音发布包</button>
+<button id="lbquark" onclick="syncQuarkCurrent(this)">同步到夸克</button>
 <button onclick="openShare()">分享</button>
 <button onclick="copyPrompt()">复制提示词</button>
 <button id="lborig" onclick="loadOrig()">查看原图</button>
@@ -2296,7 +2345,8 @@ function renderQuark(d){const el=$('qkstatus');if(!el)return;
  $('qkremote').value=d.remote_dir||'/comfyui-gallery';
  $('qkpass').value='';$('qktoken').value='';
  let t=d.configured?('已配置（'+(d.token_configured?('Token '+d.token_masked):('密码 '+d.password_masked))+'）'):'尚未配置，未启用夸克备份';
- t+=' · 已同步 '+d.synced+' 张（手动多选）';
+ t+=' · 已同步 '+d.synced+' 张（手动）';
+ if(d.last_target_dir)t+=' · 上次同步位置 '+d.last_target_dir;
  if(d.syncing)t+=' · 同步中…';
  if(d.last_run_at)t+=' · 上次同步 '+fmtDateTime(d.last_run_at);
  if(d.last_result)t+=' · 上次结果：'+qkResultText(d.last_result);
@@ -2320,17 +2370,79 @@ async function testQuark(btn){const d=await qkPost('api/quark/test',{},btn,'测�
 async function clearQuarkSecret(){if(!confirm('清除已保存的 OpenList 密码和 Token？（已同步到夸克的图片不受影响）'))return;
  const d=await qkPost('api/quark/settings',{clear_secret:true},null);
  if(d&&d.ok){renderQuark(d);toast('密码 / Token 已清除')}}
-async function syncQuarkSelected(btn){if(!selected.size)return;
- try{const r=await api('api/quark/status');const s=await r.json();
-  if(!s.configured){toast('尚未配置夸克备份，请先去设置里填 OpenList');goPage('settings','quark');return}}catch(e){}
- if(!confirm('把选中的 '+selected.size+' 张明文原图同步到夸克指定文件夹？'))return;
- const d=await qkPost('api/quark/sync',{image_ids:[...selected]},btn,'启动中…');
+let qkPick={ids:[],path:'/',parent:'/',loading:false};
+async function openQuarkPicker(ids){
+ if(!ids||!ids.length)return;
+ let st=null;
+ try{const r=await api('api/quark/status');st=await r.json()}catch(e){}
+ if(!st||!st.configured){toast('尚未配置夸克备份，请先去设置里填 OpenList');goPage('settings','quark');return}
+ qkPick={ids:[...ids],path:st.last_target_dir||st.remote_dir||'/',
+  parent:'/',loading:false};
+ $('qkpicksub').textContent='把 '+ids.length+' 张明文原图同步到夸克，选择存放位置';
+ $('qkdate').checked=st.last_date_subfolder!==false;
+ $('qksetdef').checked=false;$('qknewname').value='';
+ $('qkpick').classList.add('show');
+ qkPickLoad(qkPick.path)}
+function closeQuarkPicker(){$('qkpick').classList.remove('show')}
+function qkCrumbs(){
+ const parts=qkPick.path.split('/').filter(Boolean);
+ let h='<button onclick="qkPickLoad(\'/\')">根目录</button>',acc='';
+ parts.forEach(seg=>{acc+='/'+seg;const p=acc;
+  h+='<span class="sep">›</span><button title="'+esc(p)+
+   '" onclick="qkPickLoad(this.dataset.p)" data-p="'+esc(p)+'">'+
+   esc(seg)+'</button>'});
+ $('qkcrumb').innerHTML=h;
+ $('qkup').disabled=qkPick.path==='/'}
+function qkPickPreview(){
+ const d=$('qkdate').checked;
+ $('qkpreview').innerHTML='将同步 <b>'+qkPick.ids.length+'</b> 张到 <b>'+
+  esc(qkPick.path.replace(/\/$/,'')+(d?'/<日期>':''))+'</b>'}
+async function qkPickLoad(path){
+ if(qkPick.loading)return;qkPick.loading=true;
+ qkPick.path=path||'/';qkCrumbs();qkPickPreview();
+ $('qklist').innerHTML='<div class="qkempty">加载中…</div>';
+ try{
+  const r=await api('api/quark/list',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({path:qkPick.path})});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  qkPick.path=d.path;qkPick.parent=d.parent||'/';
+  qkCrumbs();qkPickPreview();
+  let h='';
+  if(!d.exists)h+='<div class="qkempty">这个文件夹还不存在，同步时会自动创建；也可以返回上级选择已有位置。</div>';
+  h+=(d.folders||[]).map(f=>'<button class="qkrow" data-p="'+esc(f.path)+
+   '" onclick="qkPickLoad(this.dataset.p)"><span aria-hidden="true">📁</span><span class="nm">'+
+   esc(f.name)+'</span><span class="chev">›</span></button>').join('');
+  h+=(d.files||[]).slice(0,50).map(f=>'<div class="qkfile"><span aria-hidden="true">🖼</span><span class="nm">'+
+   esc(f.name)+'</span></div>').join('');
+  if(d.exists&&!(d.folders||[]).length&&!(d.files||[]).length)
+   h='<div class="qkempty">空文件夹，可以直接同步到这里，或新建子文件夹。</div>';
+  $('qklist').innerHTML=h;
+ }catch(e){
+  $('qklist').innerHTML='<div class="qkerr">读取夸克文件夹失败：'+
+   esc(e.message||e)+'。请确认 OpenList 正在运行、账号未过期，然后点刷新重试。</div>';
+ }finally{qkPick.loading=false}}
+function qkPickUp(){if(qkPick.path!=='/')qkPickLoad(qkPick.parent||'/')}
+async function qkPickMkdir(){
+ const name=$('qknewname').value.trim();
+ if(!name){toast('先输入文件夹名称');$('qknewname').focus();return}
+ const d=await qkPost('api/quark/mkdir',{path:qkPick.path,name},null);
+ if(d&&d.ok){$('qknewname').value='';toast('已新建文件夹「'+name+'」');
+  qkPickLoad(d.path)}}
+async function qkPickConfirm(btn){
+ const d=await qkPost('api/quark/sync',{image_ids:qkPick.ids,
+  target_dir:qkPick.path,date_subfolder:$('qkdate').checked,
+  set_default:$('qksetdef').checked},btn,'启动中…');
  if(!d)return;
- if(d.configured===false){toast('尚未配置夸克备份，请先去设置里填 OpenList');goPage('settings','quark');return}
- if(d.ok){qkSyncWatch=!!d.started;renderQuark(d);
+ if(d.configured===false){closeQuarkPicker();
+  toast('尚未配置夸克备份，请先去设置里填 OpenList');
+  goPage('settings','quark');return}
+ if(d.ok){closeQuarkPicker();qkSyncWatch=!!d.started;renderQuark(d);
   toast(d.started?'已开始同步到夸克，完成后会提示结果':'夸克同步已在进行中，请等它完成');
   if(d.started&&!qkPoll)qkPoll=setInterval(loadQuark,4000)}}
-
+async function syncQuarkSelected(btn){if(selected.size)openQuarkPicker([...selected])}
+function syncQuarkCurrent(btn){const i=shown[cur];if(i)openQuarkPicker([i.id])}
 async function saveSettings(){const r=await api('api/ai/settings',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({base_url:$('aibase').value,model:$('aimodel').value,api_key:$('aikey').value,
   style:{persona:$('stpersona').value,title_style:$('sttitle').value,
@@ -2557,7 +2669,7 @@ $('file').onchange=e=>upload(e.target.files);
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
-document.onkeydown=e=>{if($('compare').classList.contains('show')){
+document.onkeydown=e=>{if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();return}if($('compare').classList.contains('show')){
  if(e.key==='Escape')closeCompare();
  if(e.key==='ArrowLeft')setCmpSplit(cmpSplit-2);
  if(e.key==='ArrowRight')setCmpSplit(cmpSplit+2);return}

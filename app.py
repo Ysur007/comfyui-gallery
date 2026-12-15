@@ -1087,6 +1087,8 @@ def qk_sanitize_remote_path(path, default="/comfyui-gallery"):
     unicode segments (e.g. a 夸克 mount name); drops empty and "."
     segments, refuses "..", backslashes and control characters."""
     path = str(path or "").strip() or default
+    if len(path) > 512:
+        raise LfsError("远程目录太长")
     if "\\" in path or any(ord(c) < 32 for c in path):
         raise LfsError("远程目录格式不对")
     parts = []
@@ -1096,6 +1098,16 @@ def qk_sanitize_remote_path(path, default="/comfyui-gallery"):
             raise LfsError("远程目录不能包含 ..")
         parts.append(seg)
     return "/" + "/".join(parts) if parts else "/"
+
+def qk_validate_folder_name(name):
+    """One new folder name from the destination picker: a single
+    segment only, no separators/traversal/control chars."""
+    name = str(name or "").strip()
+    if not name or name in (".", "..") or len(name) > 100:
+        raise LfsError("文件夹名不对（1–100 字）")
+    if "/" in name or "\\" in name or any(ord(c) < 32 for c in name):
+        raise LfsError("文件夹名不能包含 / \\ 或控制字符")
+    return name
 
 def _qk_safe_segment(name, fallback):
     name = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
@@ -1227,6 +1239,57 @@ def qk_fs_list(path, cfg=None):
                   body={"path": path, "page": 1, "per_page": 1,
                         "refresh": False}, timeout=60, cfg=cfg)
 
+def qk_list_folders(path):
+    """Read-only folder browsing for the destination picker.
+    Returns folders (and files, marked) under `path`; a missing
+    folder is reported as exists=False (created only on sync /
+    explicit mkdir), never created here."""
+    path = qk_sanitize_remote_path(path, default="/")
+    cfg = qk_settings()
+    qk_login(cfg, force=not cfg["token"])
+    parent = path.rsplit("/", 1)[0] or "/"
+    try:
+        data = qk_api("POST", "/api/fs/list",
+                      body={"path": path, "page": 1, "per_page": 500,
+                            "refresh": False}, timeout=60, cfg=cfg)
+    except LfsError as e:
+        if _qk_not_found(e):
+            return {"path": path, "parent": parent, "exists": False,
+                    "folders": [], "files": []}
+        raise
+    content = (data or {}).get("content") or []
+    folders, files = [], []
+    for it in content:
+        if not isinstance(it, dict): continue
+        name = str(it.get("name") or "").strip()
+        if not name or name in (".", "..") or "/" in name: continue
+        entry = {"name": name,
+                 "path": (path.rstrip("/") + "/" + name) if path != "/"
+                         else "/" + name,
+                 "size": int(it.get("size") or 0)}
+        (folders if it.get("is_dir") else files).append(entry)
+    folders.sort(key=lambda e: e["name"].lower())
+    files.sort(key=lambda e: e["name"].lower())
+    return {"path": path, "parent": parent, "exists": True,
+            "folders": folders, "files": files}
+
+def qk_mkdir(path, name):
+    """Create one folder inside `path`. Explicit user action only
+    (picker 新建文件夹 button); parents are created as needed."""
+    parent = qk_sanitize_remote_path(path, default="/")
+    name = qk_validate_folder_name(name)
+    target = (parent.rstrip("/") + "/" + name) if parent != "/" \
+        else "/" + name
+    cfg = qk_settings()
+    qk_login(cfg, force=not cfg["token"])
+    info = qk_fs_get(target, cfg=cfg)
+    if info is not None:
+        if info.get("is_dir"):
+            raise LfsError("文件夹已存在：%s" % target)
+        raise LfsError("同名文件已存在：%s" % target)
+    qk_ensure_dir(target, cfg=cfg)
+    return {"path": target, "parent": parent, "name": name}
+
 def qk_test():
     """Read-only connection test: login + list the remote folder.
     Writes nothing; a missing folder is reported, not created
@@ -1286,9 +1349,14 @@ def qk_upload_blob(remote_path, blob, cfg=None):
             if attempt < 2: time.sleep(2 * (attempt + 1))
     raise last
 
-def qk_remote_path(item, cfg=None):
-    """<remote_dir>/<date>/<original filename>, all sanitized."""
+def qk_remote_path(item, cfg=None, target_dir=None, date_subfolder=True):
+    """<target>/<date?>/<original filename>, all sanitized.
+    target_dir defaults to the configured remote_dir; the picker
+    passes a custom destination, date_subfolder toggles the
+    per-date level (default on, preserving old behavior)."""
     cfg = cfg or qk_settings()
+    base = qk_sanitize_remote_path(target_dir or cfg["remote_dir"],
+                                   default="/")
     date = _qk_safe_segment(item.get("date") or "", "")
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
         date = time.strftime("%Y-%m-%d",
@@ -1298,7 +1366,9 @@ def qk_remote_path(item, cfg=None):
                             item["id"] + (ext or ".png"))
     if ext and not name.lower().endswith(ext):
         name += ext
-    return "%s/%s/%s" % (cfg["remote_dir"].rstrip("/"), date, name)
+    if date_subfolder:
+        return "%s/%s/%s" % (base.rstrip("/"), date, name)
+    return "%s/%s" % (base.rstrip("/"), name)
 
 def qk_original_bytes(item):
     """Plaintext original bytes: local file first; when the local
@@ -1322,9 +1392,14 @@ def _qk_record(image_id, remote_path, size, sha):
                                  "at": int(time.time())}
     _qk_save_state(state)
 
-def qk_sync_selected(ids):
-    """Background manual sync of exactly the selected images.
-    Returns False when a sync is already running."""
+def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
+                     set_default=False):
+    """Background manual sync of exactly the selected images to
+    target_dir (default: configured remote_dir). Returns False
+    when a sync is already running. Manual only — callers are the
+    picker confirm button; nothing here runs automatically."""
+    target = qk_sanitize_remote_path(
+        target_dir, default="/") if target_dir else None
     if not QK_LOCK.acquire(blocking=False):
         return False
     ids = list(dict.fromkeys(str(i) for i in ids))
@@ -1337,11 +1412,21 @@ def qk_sync_selected(ids):
             if not qk_configured(cfg):
                 raise LfsError("尚未配置夸克备份")
             qk_login(cfg, force=not cfg["token"])
-            qk_ensure_dir(cfg["remote_dir"], cfg=cfg)
+            dest = target or cfg["remote_dir"]
+            if set_default and dest != cfg["remote_dir"]:
+                save_qk_settings(cfg["base_url"], cfg["username"],
+                                 cfg["password"], cfg["token"], dest)
+                cfg = qk_settings()
+            # remember last-used destination for the picker
+            st0 = _qk_load_state()
+            st0["last_target_dir"] = dest
+            st0["last_date_subfolder"] = bool(date_subfolder)
+            _qk_save_state(st0)
+            qk_ensure_dir(dest, cfg=cfg)
             items = {i["id"]: i for i in load_json(INDEX, [])
                      if not i.get("deleted_at")}
             state = _qk_load_state()
-            ensured = {cfg["remote_dir"]}
+            ensured = {dest}
             for iid in ids:
                 item = items.get(iid)
                 try:
@@ -1349,11 +1434,18 @@ def qk_sync_selected(ids):
                         raise LfsError("图片不存在或已删除")
                     data = qk_original_bytes(item)
                     sha = hashlib.sha256(data).hexdigest()
-                    remote = qk_remote_path(item, cfg)
+                    remote = qk_remote_path(item, cfg, dest,
+                                            date_subfolder)
                     rec = state["synced"].get(iid) or {}
                     if rec.get("sha256") == sha and rec.get("remote_path"):
-                        remote = qk_sanitize_remote_path(
+                        # reuse the recorded path only when it is in
+                        # the same destination folder; choosing a
+                        # new location copies there instead
+                        recorded = qk_sanitize_remote_path(
                             rec["remote_path"], default="/")
+                        if (recorded.rsplit("/", 1)[0] or "/") == \
+                                (remote.rsplit("/", 1)[0] or "/"):
+                            remote = recorded
                     else:
                         # same name, different content: keep both
                         info = qk_fs_get(remote, cfg=cfg)
@@ -1408,6 +1500,9 @@ def qk_status():
             "token_configured": bool(cfg["token"]),
             "token_masked": masked(cfg["token"]),
             "synced": len(state["synced"]),
+            "last_target_dir": state.get("last_target_dir") or "",
+            "last_date_subfolder": state.get(
+                "last_date_subfolder", True),
             "syncing": QK_STATE["syncing"],
             "last_error": QK_STATE["last_error"],
             "last_run_at": QK_STATE["last_run_at"] or
@@ -4163,7 +4258,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "started": started,
                                    **fb_status()})
         if path in ("/api/quark/settings", "/api/quark/test",
-                    "/api/quark/sync"):
+                    "/api/quark/sync", "/api/quark/list",
+                    "/api/quark/mkdir"):
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             try: d = json.loads(self.read_body() or b"{}")
             except Exception: d = {}
@@ -4190,6 +4286,30 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json(
                     {"error": "尚未配置夸克备份：请先在设置里填 OpenList 地址和账号",
                      "configured": False}, 400)
+            if path == "/api/quark/list":
+                # read-only browsing for the destination picker
+                try:
+                    return self.send_json(
+                        {"ok": True, **qk_list_folders(d.get("path"))})
+                except LfsError as e:
+                    msg = str(e)
+                    code = 400 if ("格式" in msg or "不能包含" in msg
+                                   or "太长" in msg) else 422
+                    return self.send_json({"error": msg}, code)
+            if path == "/api/quark/mkdir":
+                # explicit user action in the picker only
+                try:
+                    # validate before any upstream write
+                    qk_sanitize_remote_path(d.get("path"), default="/")
+                    qk_validate_folder_name(d.get("name"))
+                except LfsError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                try:
+                    return self.send_json(
+                        {"ok": True, **qk_mkdir(d.get("path"),
+                                                d.get("name"))})
+                except LfsError as e:
+                    return self.send_json({"error": str(e)}, 422)
             if path == "/api/quark/test":
                 try: extra = qk_test()
                 except LfsError as e:
@@ -4206,7 +4326,20 @@ class H(BaseHTTPRequestHandler):
             if not all(isinstance(i, str) and re.match(
                     r"^[A-Za-z0-9_-]{1,64}$", i) for i in ids):
                 return self.send_json({"error": "图片 id 格式不对"}, 400)
-            started = qk_sync_selected(ids)
+            target_dir = d.get("target_dir")
+            if target_dir is not None and not isinstance(target_dir, str):
+                return self.send_json({"error": "目标文件夹格式不对"}, 400)
+            date_sub = d.get("date_subfolder", True)
+            set_def = d.get("set_default", False)
+            if not isinstance(date_sub, bool) or \
+                    not isinstance(set_def, bool):
+                return self.send_json({"error": "同步选项格式不对"}, 400)
+            try:
+                started = qk_sync_selected(
+                    ids, target_dir=target_dir or None,
+                    date_subfolder=date_sub, set_default=set_def)
+            except LfsError as e:
+                return self.send_json({"error": str(e)}, 400)
             return self.send_json({"ok": True, "started": started,
                                    **qk_status()})
         if path == "/api/ai/settings":
