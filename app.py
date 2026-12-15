@@ -12,6 +12,13 @@ except Exception:
     Image = ImageDraw = ImageFilter = ImageFont = None
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+# Build stamp, kept in sync with <meta name="gallery-build"> in
+# static/index.html. The settings page compares the two: static files
+# are served from disk, so after an update that forgot to restart the
+# process the page is new but this backend is old, and newer endpoints
+# (e.g. /api/change-password) answer a bare 404 "not found". The
+# comparison turns that into an explicit "restart the service" hint.
+BUILD = "2026-12-16.2"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3719,6 +3726,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Gallery-Build", BUILD)
         if getattr(self, "_cors", False):
             self.send_header("Access-Control-Allow-Origin", "*")
             for k, v in getattr(self, "_rate_headers", {}).items():
@@ -5291,6 +5299,10 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
             self.end_headers(); self.wfile.write(body); return
+        if path == "/api/version":
+            # Public like /api/v1/health; lets the page detect a stale
+            # backend process after a file-only update (see BUILD).
+            return self.send_json({"build": BUILD})
         if path == "/api/images":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             with INDEX_LOCK:
