@@ -1886,12 +1886,57 @@ def strip_export_metadata(data):
     return data
 
 
+# 16:9 detection tolerance: relative ratio error within 2%. Covers exact
+# 1920x1080 / 2560x1440 / 3840x2160 and near sizes ComfyUI commonly
+# emits such as 3840x2176 (ratio 1.765, 0.7% off) and 1366x768.
+SPLIT_16_9_TOLERANCE = 0.02
+
+def is_16_9(w, h):
+    try:
+        w = float(w); h = float(h)
+    except (TypeError, ValueError):
+        return False
+    if w <= 0 or h <= 0: return False
+    return abs(w / h - 16 / 9) / (16 / 9) <= SPLIT_16_9_TOLERANCE
+
+def package_split_count(pkg, items_by_id):
+    """How many images in pkg are ~16:9 (each yields a left+right pair
+    in the ZIP's 分割/ folder). Based on indexed dimensions."""
+    n = 0
+    for iid in pkg.get("image_ids", []):
+        it = items_by_id.get(iid)
+        if it and is_16_9(it.get("width"), it.get("height")): n += 1
+    return n
+
+def split_png_halves(png_bytes):
+    """Split a ~16:9 PNG vertically down the middle into (left, right)
+    lossless PNG bytes, or None if the image is not ~16:9. No scaling,
+    no black bars, no pixel loss: the two halves reassemble pixel-for-
+    pixel into the source. Odd widths give the middle column to the
+    right half so no column is dropped or duplicated."""
+    if Image is None: return None
+    with Image.open(io.BytesIO(png_bytes)) as im:
+        im.load()
+        W, H = im.size
+        if not is_16_9(W, H): return None
+        mid = W // 2
+        halves = []
+        for box in ((0, 0, mid, H), (mid, 0, W, H)):
+            buf = io.BytesIO()
+            im.crop(box).save(buf, format="PNG", optimize=True)
+            halves.append(strip_export_metadata(buf.getvalue()))
+        return halves
+
 def build_package_zip_to(pkg, items, dest):
     """Build the Douyin ZIP on demand into dest (a temp file): per image
     the original (pixels untouched, ComfyUI/EXIF metadata stripped) + a
     lossless watermarked PNG (also metadata-free), plus the copy txt.
-    No cropping. Stored originals keep their metadata. Raises
-    PackageBuildError instead of producing an incomplete ZIP."""
+    ~16:9 images additionally get left/right halves of the watermarked
+    version under 分割/ (watermark first, then split, so the signature
+    lands in the right half's bottom-right; the untouched original is
+    already in the ZIP). No cropping/scaling/black bars. Stored
+    originals keep their metadata. Raises PackageBuildError instead of
+    producing an incomplete ZIP."""
     used = {}; failed = []
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED) as z:
         for i in items:
@@ -1909,8 +1954,17 @@ def build_package_zip_to(pkg, items, dest):
             wm = watermark_png_bytes(fp)
             if not wm:
                 failed.append(name + "（水印生成失败）"); continue
-            z.writestr("水印/" + os.path.splitext(name)[0] + ".png",
-                       strip_export_metadata(wm))
+            stem = os.path.splitext(name)[0]
+            z.writestr("水印/" + stem + ".png", strip_export_metadata(wm))
+            try:
+                halves = split_png_halves(wm)
+            except Exception:
+                halves = None
+                if is_16_9(i.get("width"), i.get("height")):
+                    failed.append(name + "（16:9 分割失败）"); continue
+            if halves:
+                z.writestr("分割/" + stem + "_1_左.png", halves[0])
+                z.writestr("分割/" + stem + "_2_右.png", halves[1])
         if failed:
             raise PackageBuildError(
                 "有 %d 张原图拉取失败（%s），未生成不完整的 ZIP，请稍后重试"
@@ -2423,9 +2477,12 @@ class H(BaseHTTPRequestHandler):
                             % (base, item["id"])}}
 
     def api_package(self, pkg):
+        items_by_id = {i["id"]: i for i in load_json(INDEX, [])
+                       if not i.get("deleted_at")}
         return {"id": pkg["id"], "created_at": pkg.get("created_at"),
                 "status": pkg.get("status", "pending"),
                 "image_ids": pkg.get("image_ids", []),
+                "split_count": package_split_count(pkg, items_by_id),
                 "title": pkg.get("title", ""), "body": pkg.get("body", ""),
                 "hashtags": pkg.get("hashtags", []),
                 "source": pkg.get("source", ""),
@@ -2881,6 +2938,10 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/packages":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             pkgs = sorted(load_json(PKG_INDEX, []), key=lambda p: p["created_at"], reverse=True)
+            items_by_id = {i["id"]: i for i in load_json(INDEX, [])
+                           if not i.get("deleted_at")}
+            for p in pkgs:
+                p["split_count"] = package_split_count(p, items_by_id)
             return self.send_json({"packages": pkgs})
         m = re.match(r"^/api/packages/([0-9a-f]+)/download$", path)
         if m:

@@ -216,7 +216,9 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### GET /packages
 
-发布包列表，每项含 `id/created_at/status/image_ids/title/body/hashtags/source/download_url`。
+发布包列表，每项含 `id/created_at/status/image_ids/split_count/title/body/hashtags/source/download_url`。
+`split_count` 为包内约 16:9 图片数（宽高比误差 ±2%），下载 ZIP 时这些图
+额外在 `分割/` 里有水印版左右两半（无黑边、像素无损）。
 
 ### POST /packages（读写）
 

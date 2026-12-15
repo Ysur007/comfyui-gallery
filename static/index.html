@@ -590,7 +590,7 @@ button.danger-solid:hover{background:#b80012}
 <label>新 Key 名称</label><input id="apikeyname" placeholder="例如 我的脚本" autocomplete="off">
 <label>权限</label><select id="apikeyscope" style="width:100%"><option value="read">只读（查询 / 下载）</option><option value="write">读写（上传 / 修改 / 删除）</option></select>
 <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="primary" id="apikeycreate" onclick="createApiKey()">生成 Key</button></div>
-<p class="note">Key 只在生成时完整显示一次，服务器只存哈希，丢了只能吊销重建。不要把 Key 发到公开地方。</p></section></div></div></div></div></section><section class="page" id="page-packages"><div class="page-head wide"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>待发布</h2><p>抖音发布包 · 下载时打包</p></div></div></div><div class="page-body wide"><div id="pkgs"></div>
+<p class="note">Key 只在生成时完整显示一次，服务器只存哈希，丢了只能吊销重建。不要把 Key 发到公开地方。</p></section></div></div></div></div></section><section class="page" id="page-packages"><div class="page-head wide"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>待发布</h2><p>抖音发布包 · 下载时打包 · 16:9 自动左右分割</p></div></div></div><div class="page-body wide"><div id="pkgs"></div>
 </div></section></div>
 <div id="toast"></div>
 <button id="newpill" onclick="applyPendingNew()"></button>
@@ -1391,7 +1391,7 @@ function pkgCard(p){
  <div class="thumbs">${p.image_ids.map(id=>`<img loading="lazy" src="thumb/${id}" alt="">`).join('')}</div>
  <div class="sub">${fmtDateTime(p.created_at)} · ${p.image_ids.length} 张图 ·
  <span class="badge ${p.status==='published'?'done':overdue?'over':sched?'sched':''}">${p.status==='published'?'已发布':overdue?'⚠ 已过期未发布':sched?'计划 '+sched:'待发布'}</span>
- ${p.source==='template'?' · 模板文案':p.source==='edited'?' · 已编辑':' · AI 文案'}${p.missing?' · ⚠ '+p.missing+' 张原图已删':''}
+ ${p.source==='template'?' · 模板文案':p.source==='edited'?' · 已编辑':' · AI 文案'}${p.split_count?' · 含 16:9 分割 '+p.split_count+' 张（左右共 '+(p.split_count*2)+' 张）':''}${p.missing?' · ⚠ '+p.missing+' 张原图已删':''}
  ${p.published_at?' · 发布于 '+fmtDateTime(p.published_at):''}</div>
  <h3>${esc(p.title)}</h3><div class="body">${esc(p.body)}</div>
  <div class="tags">${esc((p.hashtags||[]).join(' '))}</div>
@@ -1505,7 +1505,7 @@ async function loadPkgs(){const r=await api('api/packages');pkgs=(await r.json()
 async function downloadPkg(id,btn){if(pkgBusy)return;pkgBusy=true;
  if(btn){btn.disabled=true;btn.dataset.label=btn.textContent;
   btn.innerHTML='<span class="spin"></span>打包中…'}
- toastLoading('正在打包发布包（原图+水印版）…','原图在云端，拉取需要一点时间…');
+ toastLoading('正在打包发布包（原图+水印版，16:9 含左右分割）…','原图在云端，拉取需要一点时间…');
  try{
   const r=await api('api/packages/'+id+'/download');
   if(!r.ok){const e=await r.json().catch(()=>({}));

@@ -26,7 +26,10 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   (AI via any OpenAI-compatible endpoint, or template fallback, 3
   candidate styles), download a ZIP built on demand containing the
   original + a watermarked copy (lossless, no crop) + copy text, with
-  ComfyUI/EXIF metadata stripped from exported files.
+  ComfyUI/EXIF metadata stripped from exported files. ~16:9 images
+  (aspect within ±2%, incl. 3840×2176) also get left/right halves of
+  the watermarked copy under `分割/` — split down the middle, no black
+  bars, no scaling, pixel-lossless, for swipe-through carousel posts.
 - **Sharing**: per-image temporary share links (1/7/30 days, revocable,
   optional original download, no metadata leaked).
 - **REST API v1** with API keys (read/write scopes, rate limited) —
