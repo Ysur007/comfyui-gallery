@@ -706,6 +706,55 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
  .filters .chip{padding:7px 11px;font-size:13.5px}
  .layoutseg button{padding:5px 9px;font-size:13px}
 }
+/* ---- detail page (lightbox info panel) polish ---- */
+#lbinfo{width:min(380px,92vw);padding:18px 18px 16px;line-height:1.55}
+#lbinfo .lbname{font-size:15px;font-weight:600;color:#fff;word-break:break-all;line-height:1.4}
+#lbinfo .lbsec{margin-top:16px}
+#lbinfo .lbsec:first-of-type{margin-top:12px}
+#lbinfo .lbsec h4{margin:0 0 8px;font-size:11.5px;font-weight:600;letter-spacing:.08em;color:rgba(255,255,255,.55)}
+#lbinfo .lbchips{display:flex;flex-wrap:wrap;gap:6px}
+#lbinfo .lbchip{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.1);
+ border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:4px 11px;
+ font-size:12.5px;color:#e8e8ed;min-height:28px;line-height:1.4}
+#lbinfo button.lbchip{cursor:pointer}
+#lbinfo button.lbchip:hover{background:rgba(255,255,255,.2)}
+#lbinfo .lbchip .k{color:rgba(255,255,255,.55)}
+#lbinfo .lbgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+#lbinfo .lbkv{min-width:0}
+#lbinfo .lbkv.wide{grid-column:1/-1}
+#lbinfo .lbkv .k{display:block;font-size:11.5px;color:rgba(255,255,255,.55);margin-bottom:2px}
+#lbinfo .lbkv .v{display:block;font-size:13.5px;color:#f5f5f7;word-break:break-word}
+#lbinfo button.lbval{background:none;border:none;padding:0;min-height:0;text-align:left;
+ font-size:13.5px;color:#7dc4ff;cursor:pointer;word-break:break-word;line-height:1.45}
+#lbinfo button.lbval:hover{text-decoration:underline}
+#lbinfo .lbseed{display:flex;align-items:center;gap:8px}
+#lbinfo .lbcopy{flex:none;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.1);
+ color:#fff;border-radius:999px;padding:3px 12px;min-height:28px;font-size:12.5px;cursor:pointer}
+#lbinfo .lbcopy:hover{background:rgba(255,255,255,.24)}
+#lbinfo .prompt{margin:0;max-height:180px;overflow:auto;scrollbar-width:thin;
+ scrollbar-color:rgba(255,255,255,.35) transparent}
+#lbinfo .lbprompt-actions{margin-top:10px;display:flex;gap:8px}
+#lbinfo .lbempty{color:rgba(255,255,255,.55);font-size:13px}
+#lbinfobtn[aria-pressed="true"]{background:rgba(255,255,255,.22)}
+@media(max-width:699px){
+ /* info panel becomes a bottom sheet above the action bar */
+ #lbinfo{left:12px;right:12px;top:auto;width:auto;
+  bottom:calc(78px + env(safe-area-inset-bottom));
+  max-height:min(52dvh,calc(100dvh - 190px));border-radius:20px;z-index:3}
+ /* action bar: single horizontally-scrollable row, primary actions first */
+ #lbbar{left:12px;right:12px;transform:none;max-width:none;
+  justify-content:flex-start;padding:8px 10px;border-radius:24px}
+ #lbbar .grp{display:contents}
+ #lbbar .sep{display:none}
+ #lbbar button,#lbbar select,#lbrating{flex:none}
+ #lbbar{gap:4px}
+ #lbbar button{padding:8px 11px}
+ #lbbar button.lbstar{padding:6px 1px}
+ #lbbar .grp>*{order:8}
+ #lbbar #lbfav{order:1}#lbbar #lbrating{order:2}#lbbar #lbinfobtn{order:3}
+ #lbbar #lbclose{order:4}#lbbar #lbpkg{order:5}
+ #lbbar #lbprev{order:6}#lbbar #lbnext{order:7}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="login" style="display:none"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
@@ -891,6 +940,7 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 <kbd>←</kbd><span>灯箱：上一张</span>
 <kbd>→</kbd><span>灯箱：下一张</span>
 <kbd>F</kbd><span>灯箱：收藏 / 取消收藏</span>
+<kbd>I</kbd><span>灯箱：显示 / 隐藏信息面板</span>
 <kbd>0–5</kbd><span>灯箱：评分（0 清除）</span>
 <kbd>←</kbd><span>对比：移动分割线（→ 反向）</span>
 <kbd>空格</kbd><span>灯箱：幻灯片播放 / 暂停</span>
@@ -898,17 +948,17 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 </div>
 <div class="modal-actions"><button class="primary" onclick="closeShortcuts()">知道了</button></div>
 </div></div>
-<div id="lb">
+<div id="lb" role="dialog" aria-modal="true" aria-label="图片详情">
 <div id="lbstage"><img id="lbimg" draggable="false"></div>
 <div id="lbcount"></div>
 <div id="lbload"><span class="spin"></span><span id="lbloadtext">加载中…</span></div>
-<div id="lbinfo"></div>
+<div id="lbinfo" role="complementary" aria-label="图片信息"></div>
 <div id="lbbar">
-<span class="grp"><button aria-label="上一张" onclick="nav(-1)">←</button><button aria-label="下一张" onclick="nav(1)">→</button></span>
+<span class="grp"><button id="lbprev" aria-label="上一张" onclick="nav(-1)">←</button><button id="lbnext" aria-label="下一张" onclick="nav(1)">→</button></span>
 <span class="sep"></span>
 <span class="grp"><button id="playbtn" onclick="togglePlay()">▶ 幻灯片</button>
 <select id="interval" aria-label="幻灯片间隔" onchange="restartPlay()"><option value="2000">2秒</option><option value="3000" selected>3秒</option><option value="5000">5秒</option></select>
-<button onclick="document.getElementById('lbinfo').classList.toggle('show')">信息</button>
+<button id="lbinfobtn" aria-controls="lbinfo" aria-pressed="false" onclick="toggleLbInfo()">信息</button>
 <button onclick="fullscreen()">全屏</button></span>
 <span class="sep"></span>
 <span class="grp"><button id="lbfav" onclick="toggleFav(shown[cur])">☆ 收藏</button>
@@ -922,7 +972,7 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 <button onclick="editTags()">改标签/分类</button></span>
 <span class="sep"></span>
 <span class="grp"><button class="danger" onclick="del()">删除</button>
-<button onclick="closeLb()">关闭 ✕</button></span>
+<button id="lbclose" onclick="closeLb()">关闭 ✕</button></span>
 </div></div>
 <div id="compare" role="dialog" aria-modal="true" aria-label="双图对比">
 <div id="cmpstage">
@@ -958,7 +1008,7 @@ html[data-theme="dark"] textarea::-webkit-scrollbar-thumb{
 </div></div>
 <script>
 let items=[],cat='',cur=-1,shown=[],favOnly=false,selecting=false,selected=new Set();
-let promptFilter='',groupView=false,activeGroup=null,promptFavs=[];
+let promptFilter='',tagFilter='',groupView=false,activeGroup=null,promptFavs=[];
 const genOf=i=>i.gen||{model:'',loras:[],seed:null,steps:null,cfg:null,sampler:'',scheduler:''};
 const shortName=n=>String(n||'').replace(/\.(safetensors|ckpt|pth|pt)$/i,'');
 let scale=1,tx=0,ty=0,playTimer=null;
@@ -1233,12 +1283,13 @@ function advancedFilterValues(){return{orient:$('orient').value,
  minrating:$('minrating').value}}
 function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  if(promptFilter)out.push('提示词筛选：'+promptFilter);
+ if(tagFilter)out.push('标签：'+tagFilter);
  if(f.orient)out.push({landscape:'横图',portrait:'竖图',square:'方图'}[f.orient]);
  if(f.resmin)out.push('长边 ≥'+f.resmin);
  if(f.daterange)out.push({today:'今天',week:'本周',month:'本月','30d':'近 30 天'}[f.daterange]);
  if(f.minrating)out.push(f.minrating==='unrated'?'未评分':'评分 ★≥'+f.minrating);
  return out}
-function clearAdvancedFilters(){promptFilter='';
+function clearAdvancedFilters(){promptFilter='';tagFilter='';
  ['orient','resmin','daterange','minrating'].forEach(id=>$(id).value='');
  render()}
 /* rating: click same star again to clear; keys 0-5 set exactly */
@@ -1249,7 +1300,7 @@ function syncLbRating(){const i=shown[cur],box=$('lbrating');if(!box)return;
 async function setRating(n,exact){const i=shown[cur];if(!i)return;
  const prev=ratingOf(i),next=(!exact&&prev===n)?0:n;
  if(next===prev)return;
- i.rating=next;syncLbRating();
+ i.rating=next;syncLbRating();refreshLbInfo();
  try{const r=await api('api/images/'+i.id,{method:'PATCH',
   headers:{'Content-Type':'application/json'},
   body:JSON.stringify({rating:next})});
@@ -1257,7 +1308,7 @@ async function setRating(n,exact){const i=shown[cur];if(!i)return;
   toast(next?'已评 '+starsText(next):'已清除评分');
   if($('minrating').value||$('sort').value==='rating'){render();
    const x=shown.findIndex(v=>v.id===i.id);if(x>=0)cur=x}}
- catch(e){i.rating=prev;syncLbRating();toast('评分保存失败，已还原')}}
+ catch(e){i.rating=prev;syncLbRating();refreshLbInfo();toast('评分保存失败，已还原')}}
 /* A/B compare: A clipped to the left of the divider, B underneath;
    both object-fit:contain so they stay centre-aligned */
 let cmpA=null,cmpB=null,cmpSplit=50;
@@ -1301,6 +1352,7 @@ function matchesFilter(i){
  const model=$('model').value,lora=$('lora').value;
  return (!cat||i.category===cat)&&(!d||i.date===d)&&(!favOnly||i.favorite)
   &&(!promptFilter||(i.prompt||'').trim()===promptFilter)
+  &&(!tagFilter||(i.tags||[]).includes(tagFilter))
   &&(!model||genOf(i).model===model)
   &&(!lora||(genOf(i).loras||[]).includes(lora))
   &&matchesAdvanced(i,advancedFilterValues())
@@ -1460,7 +1512,7 @@ const RENDER_PAGE=120;
 let renderLimit=RENDER_PAGE,lastFilterSig=null;
 function filterSig(){const f=advancedFilterValues();
  return [$('q').value,$('date').value,$('sort').value,
- $('model').value,$('lora').value,cat,favOnly,promptFilter,groupView,
+ $('model').value,$('lora').value,cat,favOnly,promptFilter,tagFilter,groupView,
  activeGroup,f.orient,f.resmin,f.daterange,f.minrating].join('\u0001')}
 function syncLoadMore(rendered,total){
  const el=$('loadmore');if(!el)return;
@@ -1574,7 +1626,7 @@ function updateSelCount(){$('selcount').textContent='已选 '+selected.size+' �
 async function toggleFav(i){if(!i)return;i.favorite=!i.favorite;
  if(favOnly&&!i.favorite)render();
  else{const c=document.querySelector(`.card[data-id="${i.id}"] .star`);
-  if(c){c.classList.toggle('fav',i.favorite);c.textContent=i.favorite?'★':'☆'}}if($('lb').style.display==='block'&&shown[cur]&&shown[cur].id===i.id)syncLbFav();
+  if(c){c.classList.toggle('fav',i.favorite);c.textContent=i.favorite?'★':'☆'}}if($('lb').style.display==='block'&&shown[cur]&&shown[cur].id===i.id){syncLbFav();refreshLbInfo()}
  await api('api/images/'+i.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({favorite:i.favorite})})}
 async function batchDelete(){if(!selected.size)return;if(!confirm('把选中的 '+selected.size+' 张图移入回收站？30 天内可恢复。'))return;
  await api('api/batch/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
@@ -1670,6 +1722,75 @@ function maybeLoadOrig(){if(lbLevel!=='preview'||lbOrigBusy)return;
  if(scale>Math.min(1600,longEdge)/longEdge)loadOrig()}
 function zoomAt(cx,cy,factor){const ns=Math.min(Math.max(scale*factor,0.02),8);
  tx=cx-(cx-tx)*(ns/scale);ty=cy-(cy-ty)*(ns/scale);scale=ns;applyTransform();maybeLoadOrig()}
+/* ---- detail info panel: structured sections, click-to-filter ---- */
+function toggleLbInfo(force){
+ const panel=$('lbinfo');
+ const show=force!==undefined?force:!panel.classList.contains('show');
+ panel.classList.toggle('show',show);
+ const b=$('lbinfobtn');if(b)b.setAttribute('aria-pressed',String(show));
+ return show}
+function renderLbInfo(i){
+ if(!i)return;
+ const g=genOf(i),r=ratingOf(i);
+ const chip=(k,v)=>`<span class="lbchip"><span class="k">${k}</span>${esc(v)}</span>`;
+ const clickChip=(kind,val,label)=>
+  `<button type="button" class="lbchip" data-filter-kind="${kind}" data-filter-value="${esc(val)}" title="按此筛选图库">${esc(label)}</button>`;
+ const overview=[
+  i.category?clickChip('category',i.category,i.category):'',
+  chip('时间',i.uploaded_at?fmtDateTime(i.uploaded_at,true):(i.date||'未知')),
+  (i.width&&i.height)?chip('尺寸',i.width+'×'+i.height):'',
+  i.size?chip('大小',(i.size/1048576).toFixed(2)+' MB'):'',
+  chip('评分',r?starsText(r)+' '+r+' 星':'未评分'),
+  chip('收藏',i.favorite?'★ 已收藏':'未收藏'),
+  ...(i.tags||[]).map(t=>clickChip('tag',t,'#'+t)),
+ ].filter(Boolean).join('');
+ const kv=(k,v,wide)=>v==null||v===''?'':`<div class="lbkv${wide?' wide':''}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+ const filterVal=(kind,val,label)=>
+  `<button type="button" class="lbval" data-filter-kind="${kind}" data-filter-value="${esc(val)}" title="按此筛选图库">${esc(label)}</button>`;
+ const genItems=[
+  g.model?kv('模型',filterVal('model',g.model,shortName(g.model)),true):'',
+  (g.loras||[]).length?kv('LoRA',(g.loras||[]).map(l=>filterVal('lora',l,shortName(l))).join('<br>'),true):'',
+  g.seed!=null?kv('Seed',`<span class="lbseed"><span>${esc(g.seed)}</span><button type="button" class="lbcopy" data-copy-seed="${esc(g.seed)}">复制</button></span>`):'',
+  kv('Steps',g.steps!=null?esc(g.steps):null),
+  kv('CFG',g.cfg!=null?esc(g.cfg):null),
+  kv('Sampler',g.sampler?esc(g.sampler):null),
+  kv('Scheduler',g.scheduler?esc(g.scheduler):null),
+ ].filter(Boolean).join('');
+ $('lbinfo').innerHTML=
+  `<div class="lbname">${esc(i.original_name||i.id)}</div>`+
+  `<section class="lbsec"><h4>概览</h4><div class="lbchips">${overview}</div></section>`+
+  (genItems?`<section class="lbsec"><h4>生成参数</h4><div class="lbgrid">${genItems}</div></section>`:'')+
+  `<section class="lbsec"><h4>提示词</h4>`+
+  (i.prompt?`<div class="prompt">${esc(i.prompt)}</div>
+   <div class="lbprompt-actions"><button type="button" class="lbcopy" onclick="copyPrompt()">复制提示词</button></div>`
+   :'<div class="lbempty">（无提示词）</div>')+
+  `</section>`}
+/* re-render panel in place (fav/rating changed) keeping scroll + open state */
+function refreshLbInfo(){const i=shown[cur];if(!i)return;
+ const panel=$('lbinfo'),st=panel.scrollTop;renderLbInfo(i);panel.scrollTop=st}
+/* click model/LoRA/category/tag in the panel -> close lightbox and
+   filter the gallery by exactly that (other filters reset so the
+   result is predictable; active-filter bar / category chips clear it) */
+function filterFromDetail(kind,value){
+ promptFilter='';tagFilter='';cat='';favOnly=false;
+ $('q').value='';$('date').value='';
+ ['orient','resmin','daterange','minrating','model','lora'].forEach(id=>$(id).value='');
+ const favBtn=$('favonly');if(favBtn)favBtn.classList.remove('on');
+ groupView=false;activeGroup=null;
+ const gb=$('groupbtn');if(gb)gb.classList.remove('on');
+ if(kind==='category')cat=value;
+ else if(kind==='tag')tagFilter=value;
+ else if(kind==='model')$('model').value=value;
+ else if(kind==='lora')$('lora').value=value;
+ closeLb();buildFilters();render();window.scrollTo(0,0);
+ toast('已按'+({category:'分类',tag:'标签',model:'模型',lora:'LoRA'}[kind]||'')+
+  '筛选：'+shortName(value))}
+document.addEventListener('click',e=>{
+ const seedBtn=e.target.closest?e.target.closest('[data-copy-seed]'):null;
+ if(seedBtn){copyText(seedBtn.dataset.copySeed,'Seed 已复制');return}
+ const el=e.target.closest?e.target.closest('[data-filter-kind]'):null;
+ if(el&&$('lbinfo').contains(el))
+  filterFromDetail(el.dataset.filterKind,el.dataset.filterValue)});
 function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  const seq=++lbSeq;lbOrigBusy=false;lbLevel='thumb';
  lbW=i.width||0;lbH=i.height||0;
@@ -1686,19 +1807,8 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  [1,-1].forEach(s=>{const n=shown[(x+s+shown.length)%shown.length];
   if(n&&n.id!==i.id){const p=new Image();p.src='preview/'+n.id}});
  $('lbcount').textContent=(x+1)+' / '+shown.length;
- syncLbFav();syncLbRating();
- const g=genOf(i);
- const genHtml=(g.model||g.seed!=null||(g.loras||[]).length)?
-  `模型：${esc(shortName(g.model)||'未知')}<br>`+
-  ((g.loras||[]).length?`LoRA：${esc(g.loras.map(shortName).join('、'))}<br>`:'')+
-  `Seed：${g.seed??'未知'}　Steps：${g.steps??'未知'}　CFG：${g.cfg??'未知'}<br>`+
-  `Sampler：${esc(g.sampler||'未知')}${g.scheduler?' / '+esc(g.scheduler):''}<br>`:'';
- $('lbinfo').innerHTML=`<b>${esc(i.original_name)}</b><br>分类：${esc(i.category)}　时间：${esc(i.uploaded_at?fmtDateTime(i.uploaded_at,true):i.date)}<br>`+
-  `尺寸：${i.width&&i.height?i.width+'×'+i.height:'未知'}　大小：${(i.size/1048576).toFixed(2)} MB<br>`+
-  `评分：${ratingOf(i)?starsText(ratingOf(i))+' ('+ratingOf(i)+' 星)':'未评分'}<br>`+
-  `标签：${esc((i.tags||[]).join(', ')||'无')}<br>`+genHtml+
-  `<div class="prompt">${esc(i.prompt||'（无提示词）')}</div>`+
-  `<button onclick="copyPrompt()">复制提示词</button>`;
+ img.alt=i.original_name||'图片详情';
+ syncLbFav();syncLbRating();renderLbInfo(i);
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(i)$('lbfav').textContent=i.favorite?'★ 已收藏':'☆ 收藏'}
 function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';if(document.fullscreenElement)document.exitFullscreen();
@@ -1709,9 +1819,8 @@ function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';if
   else{pendingNew+=n;showNewPill()}}}
 function nav(s){if(shown.length)openLb((cur+s+shown.length)%shown.length)}
 function dl(){const a=document.createElement('a');a.href='img/'+shown[cur].id+'?dl=1';a.download=shown[cur].original_name;a.click()}
-async function copyPrompt(){const t=shown[cur].prompt||'';
- try{await navigator.clipboard.writeText(t);alert('提示词已复制')}
- catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();alert('提示词已复制')}}
+async function copyPrompt(){const i=shown[cur];if(!i)return;
+ copyText(i.prompt||'','提示词已复制')}
 function fullscreen(){const el=$('lb');if(document.fullscreenElement)document.exitFullscreen();else if(el.requestFullscreen)el.requestFullscreen()}
 function togglePlay(){playTimer?stopPlay():startPlay()}
 function startPlay(){stopPlay();$('playbtn').textContent='⏸ 暂停';
@@ -2455,8 +2564,14 @@ document.onkeydown=e=>{if($('compare').classList.contains('show')){
 if($('sharewrap').classList.contains('show')){
  if(e.key==='Escape')closeShare();return}
 if($('lb').style.display==='block'){
+ if(e.key==='Escape'){closeLb();return}
+ const lt=e.target;
+ if(lt&&(lt.tagName==='INPUT'||lt.tagName==='TEXTAREA'||lt.tagName==='SELECT'
+  ||lt.isContentEditable))return;
+ if(e.metaKey||e.ctrlKey||e.altKey)return;
  if(e.key==='ArrowLeft')nav(-1);if(e.key==='ArrowRight')nav(1);
- if(e.key==='Escape')closeLb();if(e.key==='f'||e.key==='F')toggleFav(shown[cur]);
+ if(e.key==='f'||e.key==='F')toggleFav(shown[cur]);
+ if(e.key==='i'||e.key==='I')toggleLbInfo();
  if(/^[0-5]$/.test(e.key))setRating(+e.key,true);
  if(e.key===' '){e.preventDefault();togglePlay()}return}
 /* global keys, only when not typing in a field */
