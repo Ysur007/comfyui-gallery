@@ -428,7 +428,8 @@ def _load_libcrypto():
     import ctypes, ctypes.util
     lib = None
     for name in (ctypes.util.find_library("crypto"), "libcrypto.so.3",
-                 "libcrypto.so"):
+                 "libcrypto.so", "libcrypto-3-x64.dll", "libcrypto-3.dll",
+                 "libcrypto-1_1-x64.dll"):
         if not name: continue
         try: lib = ctypes.CDLL(name); break
         except OSError: continue
@@ -452,7 +453,22 @@ def _load_libcrypto():
 
 def _aes_gcm(encrypt, key, nonce, data, tag=None):
     import ctypes
-    lib = _load_libcrypto()
+    try:
+        lib = _load_libcrypto()
+    except LfsError:
+        # Windows / no OpenSSL shared lib: use the cryptography package,
+        # same AES-256-GCM + AAD, blob format unchanged.
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except Exception:
+            raise LfsError("服务器缺少 libcrypto/cryptography，无法加密原图")
+        if encrypt:
+            out = AESGCM(key).encrypt(nonce, data, ENC_AAD)
+            return out[:-16], out[-16:]
+        try:
+            return AESGCM(key).decrypt(nonce, data + tag, ENC_AAD)
+        except Exception:
+            raise LfsError("原图解密校验失败（密文损坏或密钥不匹配）")
     ctx = lib.EVP_CIPHER_CTX_new()
     if not ctx: raise LfsError("加密上下文创建失败")
     try:
@@ -2774,7 +2790,7 @@ def ingest_image(orig, data, fields):
     ext = os.path.splitext(orig)[1].lower() or ".png"
     if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"): ext = ".png"
     iid = secrets.token_hex(8)
-    rel = os.path.join(category, date, iid + ext)
+    rel = "/".join((category, date, iid + ext))
     fp = os.path.join(DATA, rel)
     os.makedirs(os.path.dirname(fp), exist_ok=True)
     with open(fp, "wb") as f: f.write(data)
@@ -3371,8 +3387,7 @@ class H(BaseHTTPRequestHandler):
                         and newcat.strip() != item["category"]:
                     newcat = newcat.strip()
                     ext = os.path.splitext(item["relpath"])[1]
-                    rel = os.path.join(newcat, item["date"],
-                                       item["id"] + ext)
+                    rel = "/".join((newcat, item["date"], item["id"] + ext))
                     fp = os.path.join(DATA, rel)
                     os.makedirs(os.path.dirname(fp), exist_ok=True)
                     try:
@@ -4402,7 +4417,7 @@ class H(BaseHTTPRequestHandler):
                     newcat = patch.get("category", "").strip() if isinstance(patch.get("category"), str) else ""
                     if newcat and newcat != item["category"]:
                         ext = os.path.splitext(item["relpath"])[1]
-                        rel = os.path.join(newcat, item["date"], item["id"] + ext)
+                        rel = "/".join((newcat, item["date"], item["id"] + ext))
                         fp = os.path.join(DATA, rel); os.makedirs(os.path.dirname(fp), exist_ok=True)
                         try: os.replace(os.path.join(DATA, item["relpath"]), fp); item["relpath"] = rel
                         except OSError: pass
@@ -4450,7 +4465,7 @@ if __name__ == "__main__":
         try: encryption_key(create=True)
         except Exception: pass
         enqueue_lfs()  # retry queue + plaintext->encrypted migration
-    host = os.environ.get("GALLERY_HOST", "127.0.0.1")
+    host = os.environ.get("GALLERY_HOST", "127.0.0.1").strip()
     port = int(os.environ.get("GALLERY_PORT", "8090"))
     print("gallery listening on %s:%d" % (host, port), flush=True)
     ThreadingHTTPServer((host, port), H).serve_forever()
