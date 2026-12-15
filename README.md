@@ -55,7 +55,10 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   multi-select only, never automatic (see below).
 - **Security**: PBKDF2 password hashing, persistent 30-day sessions
   with device management, login rate limiting/lockout, CSRF
-  same-origin checks, CSP and other security headers.
+  same-origin checks, CSP and other security headers. The login
+  password can be changed in Settings → 账号安全 (current password
+  required; changing it signs out every other device). Password
+  changes are web-session only — API keys cannot change the password.
 
 ## Quick start
 

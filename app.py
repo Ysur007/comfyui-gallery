@@ -150,6 +150,37 @@ def verify_password(pw):
         return True
     return False
 
+PASSWORD_MIN_LEN = 8
+PASSWORD_MAX_LEN = 256
+_password_lock = threading.Lock()
+
+def change_password(current_pw, new_pw):
+    """Verify the current password and persist a new PBKDF2 hash.
+
+    Returns "ok", "wrong" (current password mismatch) or "error"
+    (could not persist; in-memory config rolled back so the old
+    password keeps working). The plaintext is never stored or
+    logged. Serialized so two concurrent changes cannot both pass
+    verification against the same old password."""
+    with _password_lock:
+        if not verify_password(current_pw):
+            return "wrong"
+        old_v2 = CFG.get("password_hash_v2")
+        old_legacy = CFG.get("password_hash")
+        CFG["password_hash_v2"] = _pbkdf2_encode(new_pw)
+        CFG.pop("password_hash", None)
+        try:
+            save_private_json(CONFIG, CFG)
+        except OSError:
+            if old_v2 is None:
+                CFG.pop("password_hash_v2", None)
+            else:
+                CFG["password_hash_v2"] = old_v2
+            if old_legacy is not None:
+                CFG["password_hash"] = old_legacy
+            return "error"
+        return "ok"
+
 # ---- persistent login sessions ----
 # Sessions survive app restarts (deploy / keepalive): only the sha256
 # hash of each token is stored in sessions.json (mode 600), never the
@@ -5075,6 +5106,70 @@ class H(BaseHTTPRequestHandler):
             self.read_body()
             n = session_revoke_others(self.session_token())
             return self.send_json({"ok": True, "revoked": n})
+        if path == "/api/change-password":
+            # Web-session only, by design: an API key (or the upload
+            # token, which also bypasses csrf_ok) must never be able
+            # to change the login password, so reject those headers
+            # outright even alongside a valid session cookie. This
+            # endpoint intentionally does not exist under /api/v1.
+            if not self.authed():
+                return self.send_json({"error": "unauthorized"}, 401)
+            if (self.headers.get("Authorization")
+                    or self.headers.get("X-API-Key")
+                    or self.headers.get("X-Upload-Token")):
+                return self.send_json(
+                    {"error": "改密码只能在网页登录后操作"}, 403)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            cur = d.get("current_password", "")
+            new = d.get("new_password", "")
+            confirm = d.get("confirm_password", "")
+            if not all(isinstance(x, str)
+                       for x in (cur, new, confirm)):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            if len(new) < PASSWORD_MIN_LEN:
+                return self.send_json(
+                    {"error": "新密码至少 %d 位" % PASSWORD_MIN_LEN}, 400)
+            if len(new) > PASSWORD_MAX_LEN:
+                return self.send_json(
+                    {"error": "新密码太长（最多 %d 位）"
+                              % PASSWORD_MAX_LEN}, 400)
+            if new != confirm:
+                return self.send_json(
+                    {"error": "两次输入的新密码不一致"}, 400)
+            if new == cur:
+                return self.send_json(
+                    {"error": "新密码不能和当前密码相同"}, 400)
+            # Wrong-current attempts count toward the same per-IP
+            # login guard, so this cannot be used to brute-force the
+            # password from a stolen session either.
+            ip = self.client_ip()
+            remaining = login_lock_remaining(ip)
+            if remaining > 0:
+                return self.send_json(
+                    {"error": "尝试次数过多，请 %d 分钟后再试"
+                              % max(1, (remaining + 59) // 60)},
+                    429, extra={"Retry-After": str(remaining)})
+            result = change_password(cur, new)
+            if result == "wrong":
+                locked = login_record_failure(ip)
+                time.sleep(1.0 if locked else 0.5)
+                if locked:
+                    return self.send_json(
+                        {"error": "尝试次数过多，请 %d 分钟后再试"
+                                  % max(1, (locked + 59) // 60)},
+                        429, extra={"Retry-After": str(locked)})
+                return self.send_json({"error": "当前密码不对"}, 400)
+            if result != "ok":
+                return self.send_json(
+                    {"error": "保存失败，密码未修改"}, 500)
+            login_record_success(ip)
+            # current session stays logged in; every other device is
+            # signed out so a leaked session dies with the old password
+            revoked = session_revoke_others(self.session_token())
+            return self.send_json({"ok": True, "revoked": revoked})
         m = re.match(r"^/api/packages/([0-9a-f]+)/prepare$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
