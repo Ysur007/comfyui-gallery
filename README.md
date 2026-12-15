@@ -24,14 +24,16 @@ watermark) — no database, no build step, one `app.py` + one HTML file.
   new images arrive, PWA installable.
 - **Publish packages** （抖音发布包）: pick images, generate copy
   (AI via any OpenAI-compatible endpoint, or template fallback, 3
-  candidate styles), download a ZIP built on demand containing the
+  candidate styles), download a ZIP built in the background (progress
+  shown, result cached, resumable download) containing the
   original + a watermarked copy (lossless, no crop) + copy text, with
   ComfyUI/EXIF metadata stripped from exported files. ~16:9 images
   (aspect within ±2%, incl. 3840×2176) also get left/right halves of
   the watermarked copy under `分割/` — split down the middle, no black
   bars, no scaling, pixel-lossless, for swipe-through carousel posts.
-- **Sharing**: per-image temporary share links (1/7/30 days, revocable,
-  optional original download, no metadata leaked).
+- **Sharing**: per-image and per-package temporary share links
+  (1/7/30 days, revocable, optional ZIP/original download, package
+  page shows previews + copy with one-tap copy, no metadata leaked).
 - **REST API v1** with API keys (read/write scopes, rate limited) —
   see [API.md](API.md), also served at `/api/v1/docs` with OpenAPI at
   `/api/v1/openapi.json`.

@@ -2,7 +2,7 @@
 """ComfyUI image gallery. Stdlib + optional Pillow for thumbnails.
 Listens on GALLERY_HOST:GALLERY_PORT (default 127.0.0.1:8090),
 typically behind a reverse proxy. Run setup.py once before first start."""
-import base64, hashlib, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
+import base64, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http import cookies
 
@@ -18,6 +18,7 @@ PREVIEWS = os.path.join(BASE, "previews")
 INDEX = os.path.join(BASE, "index.json")
 CONFIG = os.path.join(BASE, "config.json")
 PACKAGES = os.path.join(BASE, "packages")
+PKG_CACHE = os.path.join(PACKAGES, "cache")
 PKG_INDEX = os.path.join(BASE, "packages.json")
 AI_CONFIG = os.path.join(BASE, "ai_config.json")
 SOURCES_FILE = os.path.join(BASE, "comfyui_sources.json")
@@ -1023,11 +1024,21 @@ def share_public(share, now=None):
     """Share record as exposed to the logged-in UI: never carries the
     token or its hash."""
     now = time.time() if now is None else now
-    return {"id": share["id"], "image_id": share["image_id"],
+    out = {"id": share["id"], "kind": share.get("kind", "image"),
+            "image_id": share.get("image_id"),
+            "package_id": share.get("package_id"),
             "created_at": share["created_at"],
             "expires_at": share["expires_at"],
             "allow_download": bool(share.get("allow_download")),
             "expired": share["expires_at"] <= now}
+    if out["kind"] == "package":
+        pkg = next((p for p in load_json(PKG_INDEX, [])
+                    if p["id"] == share.get("package_id")), None)
+        out["package_title"] = pkg.get("title", "") if pkg else ""
+        out["image_count"] = len(pkg.get("image_ids", [])) if pkg else 0
+        out["thumb_id"] = (pkg["image_ids"][0]
+                           if pkg and pkg.get("image_ids") else None)
+    return out
 
 def find_share(token):
     if not token or len(token) > 128: return None
@@ -1064,6 +1075,90 @@ def share_page_html(token, allow_download):
             f"<img src=\"{t}/preview\" alt=\"分享图片\">{dl}"
             "<p class=\"note\">临时分享链接，到期后自动失效</p>"
             "</body></html>")
+
+_PKG_SHARE_CSS = (
+    "*{box-sizing:border-box}body{margin:0;min-height:100dvh;"
+    "background:#f5f5f7;color:#1d1d1f;font-family:system-ui,-apple-system,"
+    "'PingFang SC','Microsoft YaHei',sans-serif;padding:24px 16px "
+    "calc(32px + env(safe-area-inset-bottom))}"
+    ".wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:"
+    "column;gap:16px}h1{font-size:22px;font-weight:650;margin:0;"
+    "line-height:1.35}.body{font-size:15px;line-height:1.65;margin:0;"
+    "white-space:pre-wrap}.tags{color:#0066cc;font-size:14px;margin:0}"
+    ".grid{display:flex;flex-wrap:wrap;gap:6px}"
+    ".grid img{height:180px;flex:1 1 auto;object-fit:cover;"
+    "border-radius:12px;background:#e8e8ed;min-width:0}"
+    "@media(max-width:560px){.grid img{height:120px}}"
+    ".row{display:flex;gap:10px;flex-wrap:wrap}"
+    "button,a.btn{border:0;cursor:pointer;display:inline-flex;"
+    "align-items:center;justify-content:center;background:#0066cc;"
+    "color:#fff;text-decoration:none;padding:12px 24px;"
+    "border-radius:999px;font-size:15px;min-height:44px;font-family:inherit}"
+    "button.ghost{background:#fff;color:#1d1d1f;border:1px solid #d2d2d7}"
+    "button:active,a.btn:active{transform:scale(.96)}"
+    "button[disabled]{opacity:.55}"
+    ".note{color:#6e6e73;font-size:13px;margin:0;text-align:center}")
+
+def package_share_page_html(token, pkg, items, allow_download):
+    """Public package share page: previews + copy only. No prompt /
+    model / filename metadata is ever rendered here."""
+    t = urllib.parse.quote(token, safe="")
+    title = html.escape(pkg.get("title", "") or "分享发布包")
+    body = html.escape(pkg.get("body", ""))
+    tags = html.escape(" ".join(pkg.get("hashtags", [])))
+    def _flex(it):
+        try:
+            return max(0.4, min(2.4, float(it["width"]) / float(it["height"])))
+        except Exception:
+            return 1.0
+    imgs = "".join(
+        '<img loading="lazy" style="flex:%.2f 1 0" src="%s/preview/%d" '
+        'alt="分享图片 %d">' % (_flex(it), t, n, n + 1)
+        for n, it in enumerate(items))
+    dl = ('<button id="dl" onclick="dl()">下载 ZIP</button>'
+          if allow_download else "")
+    script = (
+        "<script>var T=" + json.dumps(t) + ";"
+        "function cp(){var s=document.getElementById('copy').textContent;"
+        "function done(){var b=document.getElementById('cp');"
+        "b.textContent='已复制';setTimeout(function(){"
+        "b.textContent='复制文案'},1600)}"
+        "if(navigator.clipboard&&navigator.clipboard.writeText){"
+        "navigator.clipboard.writeText(s).then(done,function(){fb()})}"
+        "else fb();function fb(){var ta=document.createElement('textarea');"
+        "ta.value=s;document.body.appendChild(ta);ta.select();"
+        "try{document.execCommand('copy')}catch(e){}ta.remove();done()}}"
+        "function dl(){var b=document.getElementById('dl');"
+        "b.disabled=true;b.textContent='打包中…';"
+        "function poll(){fetch(T+'/prepare',{method:'POST'})"
+        ".then(function(r){return r.json()}).then(function(d){"
+        "if(d.state==='ready'){b.textContent='开始下载';"
+        "location.href=T+'/download';"
+        "setTimeout(function(){b.disabled=false;"
+        "b.textContent='下载 ZIP'},3000)}"
+        "else if(d.state==='error'){b.disabled=false;"
+        "b.textContent='打包失败，重试';alert(d.error||'打包失败')}"
+        "else{b.textContent='打包中 '+d.done+'/'+d.total+' 张…';"
+        "setTimeout(poll,2000)}})"
+        ".catch(function(){setTimeout(poll,3000)})}poll()}"
+        "</script>")
+    copy = copy_text(pkg)
+    return ("<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,"
+            "initial-scale=1\">"
+            "<meta name=\"robots\" content=\"noindex,nofollow\">"
+            "<title>" + title + "</title><style>" + _PKG_SHARE_CSS +
+            "</style></head><body><div class=\"wrap\">"
+            "<h1>" + title + "</h1>"
+            + (('<p class="body">' + body + "</p>") if body else "")
+            + (('<p class="tags">' + tags + "</p>") if tags else "")
+            + '<div class="row"><button class="ghost" id="cp" '
+              'onclick="cp()">复制文案</button>' + dl + "</div>"
+            + '<div class="grid">' + imgs + "</div>"
+            + '<p class="note">临时分享链接，到期后自动失效 · 共 '
+            + str(len(items)) + " 张图</p>"
+            + '<pre id="copy" hidden>' + html.escape(copy) + "</pre>"
+            + "</div>" + script + "</body></html>")
 
 def share_gone_html():
     # One generic page for expired / revoked / unknown / deleted-image
@@ -1779,24 +1874,46 @@ def render_signature(text, size_px, spacing_ratio=0.02, with_rule=True):
     return out.resize((max(1, out.width // WM_SS),
                        max(1, out.height // WM_SS)), Image.LANCZOS)
 
-def watermark_png_bytes(fp, text=WM_TEXT):
-    """Lossless PNG bytes of fp with the signature pasted bottom-right.
+# PNG is lossless at any compress_level; optimize=True makes Pillow try
+# every filter and took ~76s for one 3840x2160 image on the small
+# Altare sandbox, so a 7-image package (watermark + 2 split halves =
+# 21 encodes) blew past nginx's 60s proxy timeout before any response
+# header was sent (504). Level 1 encodes several times faster for a
+# modest size increase and identical pixels.
+PNG_ENCODE_KW = {"format": "PNG", "compress_level": 1}
+
+def encode_png(im):
+    buf = io.BytesIO()
+    im.save(buf, **PNG_ENCODE_KW)
+    return buf.getvalue()
+
+def watermark_image(fp, text=WM_TEXT):
+    """PIL image of fp with the signature pasted bottom-right, or None.
     Font size = short side x 0.028, right margin = W x 0.032,
-    bottom margin = H x 0.040. Returns None on failure."""
+    bottom margin = H x 0.040."""
     if Image is None: return None
     try:
-        with Image.open(fp) as im:
-            if im.mode not in ("RGB", "RGBA"): im = im.convert("RGB")
-            im.load()
-            W, H = im.size
-            size_px = max(12, int(round(min(W, H) * 0.028)))
-            sig = render_signature(text, size_px)
-            x = max(0, W - int(round(W * 0.032)) - sig.width)
-            y = max(0, H - int(round(H * 0.040)) - sig.height)
-            im.paste(sig, (x, y), sig)
-            buf = io.BytesIO()
-            im.save(buf, format="PNG", optimize=True)
-            return buf.getvalue()
+        with Image.open(fp) as src:
+            im = src.convert("RGB") if src.mode not in ("RGB", "RGBA") \
+                else src.copy()
+        im.load()
+        W, H = im.size
+        size_px = max(12, int(round(min(W, H) * 0.028)))
+        sig = render_signature(text, size_px)
+        x = max(0, W - int(round(W * 0.032)) - sig.width)
+        y = max(0, H - int(round(H * 0.040)) - sig.height)
+        im.paste(sig, (x, y), sig)
+        return im
+    except Exception:
+        return None
+
+def watermark_png_bytes(fp, text=WM_TEXT):
+    """Lossless PNG bytes of fp with the signature pasted bottom-right.
+    Returns None on failure."""
+    im = watermark_image(fp, text)
+    if im is None: return None
+    try:
+        return encode_png(im)
     except Exception:
         return None
 
@@ -1908,68 +2025,179 @@ def package_split_count(pkg, items_by_id):
         if it and is_16_9(it.get("width"), it.get("height")): n += 1
     return n
 
+def split_image_halves(im):
+    """Split a ~16:9 PIL image vertically down the middle into
+    (left, right) lossless PNG bytes, or None if not ~16:9. No
+    scaling, no black bars, no pixel loss: the two halves reassemble
+    pixel-for-pixel into the source. Odd widths give the middle
+    column to the right half so no column is dropped or duplicated."""
+    W, H = im.size
+    if not is_16_9(W, H): return None
+    mid = W // 2
+    return [strip_export_metadata(encode_png(im.crop(box)))
+            for box in ((0, 0, mid, H), (mid, 0, W, H))]
+
 def split_png_halves(png_bytes):
-    """Split a ~16:9 PNG vertically down the middle into (left, right)
-    lossless PNG bytes, or None if the image is not ~16:9. No scaling,
-    no black bars, no pixel loss: the two halves reassemble pixel-for-
-    pixel into the source. Odd widths give the middle column to the
-    right half so no column is dropped or duplicated."""
     if Image is None: return None
     with Image.open(io.BytesIO(png_bytes)) as im:
         im.load()
-        W, H = im.size
-        if not is_16_9(W, H): return None
-        mid = W // 2
-        halves = []
-        for box in ((0, 0, mid, H), (mid, 0, W, H)):
-            buf = io.BytesIO()
-            im.crop(box).save(buf, format="PNG", optimize=True)
-            halves.append(strip_export_metadata(buf.getvalue()))
-        return halves
+        return split_image_halves(im)
 
-def build_package_zip_to(pkg, items, dest):
-    """Build the Douyin ZIP on demand into dest (a temp file): per image
-    the original (pixels untouched, ComfyUI/EXIF metadata stripped) + a
-    lossless watermarked PNG (also metadata-free), plus the copy txt.
-    ~16:9 images additionally get left/right halves of the watermarked
+def _package_image_entries(item, name):
+    """(entries, error) for one package image: 原图 + 水印 + 分割 halves
+    as (arcname, bytes) pairs. Runs in a worker thread; PNG encoding
+    releases the GIL in zlib so threads genuinely parallelize."""
+    try: fp = ensure_original_path(item)
+    except Exception: fp = None
+    if not fp or not os.path.isfile(fp):
+        return None, (item.get("original_name") or item["id"])
+    with open(fp, "rb") as f: raw = f.read()
+    entries = [("原图/" + name, strip_export_metadata(raw))]
+    im = watermark_image(fp)
+    if im is None:
+        return None, name + "（水印生成失败）"
+    stem = os.path.splitext(name)[0]
+    try:
+        entries.append(("水印/" + stem + ".png",
+                        strip_export_metadata(encode_png(im))))
+        halves = split_image_halves(im)
+    except Exception:
+        if is_16_9(item.get("width"), item.get("height")):
+            return None, name + "（16:9 分割失败）"
+        halves = None
+    if halves:
+        entries.append(("分割/" + stem + "_1_左.png", halves[0]))
+        entries.append(("分割/" + stem + "_2_右.png", halves[1]))
+    return entries, None
+
+def build_package_zip_to(pkg, items, dest, progress=None):
+    """Build the Douyin ZIP into dest: per image the original (pixels
+    untouched, ComfyUI/EXIF metadata stripped) + a lossless
+    watermarked PNG (also metadata-free), plus the copy txt. ~16:9
+    images additionally get left/right halves of the watermarked
     version under 分割/ (watermark first, then split, so the signature
     lands in the right half's bottom-right; the untouched original is
     already in the ZIP). No cropping/scaling/black bars. Stored
-    originals keep their metadata. Raises PackageBuildError instead of
-    producing an incomplete ZIP."""
-    used = {}; failed = []
+    originals keep their metadata. Images are encoded in parallel;
+    progress(done, total) is called as each finishes. Raises
+    PackageBuildError instead of producing an incomplete ZIP."""
+    used = {}; names = []
+    for i in items:
+        name = i.get("original_name") or (i["id"] + ".png")
+        if name in used:
+            stem, ext = os.path.splitext(name); used[name] += 1
+            name = "%s_%d%s" % (stem, used[name], ext)
+        else:
+            used[name] = 1
+        names.append(name)
+    failed = []; done = 0
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED) as z:
-        for i in items:
-            try: fp = ensure_original_path(i)
-            except Exception: fp = None
-            if not fp or not os.path.isfile(fp):
-                failed.append(i.get("original_name") or i["id"]); continue
-            name = i["original_name"] or (i["id"] + os.path.splitext(fp)[1])
-            if name in used:
-                stem, ext = os.path.splitext(name); used[name] += 1; name = "%s_%d%s" % (stem, used[name], ext)
-            else:
-                used[name] = 1
-            with open(fp, "rb") as f: raw = f.read()
-            z.writestr("原图/" + name, strip_export_metadata(raw))
-            wm = watermark_png_bytes(fp)
-            if not wm:
-                failed.append(name + "（水印生成失败）"); continue
-            stem = os.path.splitext(name)[0]
-            z.writestr("水印/" + stem + ".png", strip_export_metadata(wm))
-            try:
-                halves = split_png_halves(wm)
-            except Exception:
-                halves = None
-                if is_16_9(i.get("width"), i.get("height")):
-                    failed.append(name + "（16:9 分割失败）"); continue
-            if halves:
-                z.writestr("分割/" + stem + "_1_左.png", halves[0])
-                z.writestr("分割/" + stem + "_2_右.png", halves[1])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+            futs = {ex.submit(_package_image_entries, i, n): n
+                    for i, n in zip(items, names)}
+            for fut in concurrent.futures.as_completed(futs):
+                entries, err = fut.result()
+                done += 1
+                if progress: progress(done, len(items))
+                if err:
+                    failed.append(err); continue
+                for arc, data in entries:
+                    z.writestr(arc, data)
         if failed:
             raise PackageBuildError(
                 "有 %d 张原图拉取失败（%s），未生成不完整的 ZIP，请稍后重试"
                 % (len(failed), "、".join(failed[:3])))
         z.writestr("文案.txt", copy_text(pkg))
+
+# ---- package ZIP build cache / dedupe / progress ----
+# Building a multi-image 4K package takes minutes on a small sandbox,
+# far beyond a reverse proxy's read timeout, so downloads never build
+# inline before responding any more: a build runs once in a background
+# thread (repeat clicks / share downloads join the same build), the
+# finished ZIP is cached under packages/cache/, and the download
+# endpoint streams the cache file as it grows. The UI polls prepare
+# for progress, then downloads the cached file instantly.
+PKG_BUILD_LOCK = threading.Lock()
+PKG_BUILDS = {}          # cache key -> state dict
+PKG_CACHE_MAX_BYTES = 2 * 1024**3
+
+def package_cache_key(pkg, items):
+    h = hashlib.sha256()
+    h.update(json.dumps([pkg.get("image_ids"), pkg.get("title"),
+                         pkg.get("body"), pkg.get("hashtags")],
+                        ensure_ascii=False).encode())
+    for i in items:
+        h.update(("%s:%s:%s;" % (i["id"], i.get("size"),
+                                 i.get("uploaded_at"))).encode())
+    return h.hexdigest()[:24]
+
+def _pkg_cache_path(key):
+    return os.path.join(PKG_CACHE, key + ".zip")
+
+def _evict_pkg_cache(keep_key):
+    try: names = os.listdir(PKG_CACHE)
+    except OSError: return
+    files = []
+    for n in names:
+        if not n.endswith(".zip"): continue
+        p = os.path.join(PKG_CACHE, n)
+        try: files.append((os.path.getmtime(p), os.path.getsize(p), p))
+        except OSError: pass
+    files.sort(reverse=True)
+    total = 0
+    for _mt, size, p in files:
+        total += size
+        if total > PKG_CACHE_MAX_BYTES and \
+                os.path.basename(p) != keep_key + ".zip":
+            try: os.remove(p)
+            except OSError: pass
+
+def package_build_state(pkg, items, start=False):
+    """State dict for this package's ZIP: {state: idle|building|ready|
+    error, done, total, size, error}. With start=True, kicks off the
+    background build if needed (deduplicated across callers)."""
+    key = package_cache_key(pkg, items)
+    path = _pkg_cache_path(key)
+    with PKG_BUILD_LOCK:
+        st = PKG_BUILDS.get(key)
+        if os.path.isfile(path) and os.path.getsize(path) > 0:
+            return {"state": "ready", "done": len(items),
+                    "total": len(items), "size": os.path.getsize(path),
+                    "error": None, "_key": key, "_path": path}
+        if st and st["state"] == "building":
+            return dict(st, _key=key, _path=path)
+        if not start:
+            if st and st["state"] == "error":
+                return dict(st, _key=key, _path=path)
+            return {"state": "idle", "done": 0, "total": len(items),
+                    "size": 0, "error": None, "_key": key, "_path": path}
+        st = {"state": "building", "done": 0, "total": len(items),
+              "size": 0, "error": None}
+        PKG_BUILDS[key] = st
+    def run():
+        os.makedirs(PKG_CACHE, exist_ok=True)
+        tmp = path + ".tmp"
+        def prog(done, total):
+            with PKG_BUILD_LOCK:
+                st["done"] = done; st["total"] = total
+        try:
+            build_package_zip_to(pkg, items, tmp, progress=prog)
+            os.replace(tmp, path)
+            with PKG_BUILD_LOCK:
+                st.update(state="ready", done=len(items),
+                          size=os.path.getsize(path))
+            _evict_pkg_cache(key)
+        except Exception as e:
+            try: os.remove(tmp)
+            except OSError: pass
+            with PKG_BUILD_LOCK:
+                st.update(state="error", error=str(e))
+    threading.Thread(target=run, daemon=True).start()
+    return dict(st, _key=key, _path=path)
+
+def package_build_public(st):
+    return {k: st.get(k) for k in ("state", "done", "total", "size",
+                                   "error")}
 
 PAGE_FILE = os.path.join(BASE, "static", "index.html")
 # PWA assets served without login (install needs them before auth).
@@ -2368,21 +2596,93 @@ class H(BaseHTTPRequestHandler):
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", "private, max-age=86400")
             self.end_headers(); return
-        self.send_response(200); self.send_header("Content-Type", ctype)
+        # single-range support: package ZIPs run to hundreds of MB and
+        # a dropped mobile/edge connection must resume, not restart
+        start, end = 0, size - 1
+        m = re.match(r"bytes=(\d*)-(\d*)$",
+                     self.headers.get("Range", "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                if m.group(2): end = min(int(m.group(2)), size - 1)
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.send_header("Content-Length", "0")
+                self.end_headers(); return
+        partial = (start, end) != (0, size - 1)
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", ctype)
         if getattr(self, "_cors", False):
             self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        if partial:
+            self.send_header("Content-Range",
+                             "bytes %d-%d/%d" % (start, end, size))
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", cache_control or "private, max-age=86400")
         for k, v in (extra_headers or {}).items(): self.send_header(k, v)
         if download_name:
             self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
         self.end_headers()
+        remaining = end - start + 1
         with open(fp, "rb") as f:
-            while True:
-                chunk = f.read(262144)
+            f.seek(start)
+            while remaining > 0:
+                chunk = f.read(min(262144, remaining))
                 if not chunk: break
                 self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def resolve_package(self, pkg_id):
+        pkg = next((p for p in load_json(PKG_INDEX, [])
+                    if p["id"] == pkg_id), None)
+        if not pkg: return None, [], 0
+        all_items = {i["id"]: i for i in load_json(INDEX, [])
+                     if not i.get("deleted_at")}
+        items = [all_items[i] for i in pkg["image_ids"] if i in all_items]
+        return pkg, items, len(pkg["image_ids"]) - len(items)
+
+    def serve_package_download(self, pkg, items, fname,
+                               cache_control="no-store"):
+        """Stream the package ZIP, building it in the background if
+        needed. Headers go out immediately and bytes follow the cache
+        file as the build appends, so no proxy read timeout can kill
+        a slow build; a ready cache is served as a plain file."""
+        st = package_build_state(pkg, items, start=True)
+        if st["state"] == "ready":
+            return self.serve_file(st["_path"], "application/zip", fname,
+                                   cache_control=cache_control)
+        if st["state"] == "error":
+            return self.send_json({"error": st["error"] or "打包失败"}, 422)
+        tmp = st["_path"] + ".tmp"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition",
+                         'attachment; filename="%s"' % fname)
+        self.send_header("Cache-Control", cache_control)
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        pos = 0
+        while True:
+            st = package_build_state(pkg, items)
+            src = st["_path"] if st["state"] == "ready" else tmp
+            try:
+                with open(src, "rb") as f:
+                    f.seek(pos)
+                    chunk = f.read(262144)
+            except OSError:
+                chunk = b""
+            if chunk:
+                pos += len(chunk)
+                self.wfile.write(chunk)
+                continue
+            if st["state"] in ("ready", "error"):
+                return
+            time.sleep(0.25)
 
     def send_share_html(self, html, code=200):
         body = html.encode()
@@ -2394,13 +2694,51 @@ class H(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex")
         self.end_headers(); self.wfile.write(body)
 
-    def serve_share(self, token, kind):
+    def serve_package_share(self, token, share, kind, index=None):
+        pkg, items, gone = self.resolve_package(share.get("package_id"))
+        if not pkg or not items:
+            return self.send_share_html(share_gone_html(), 410)
+        self._referrer_policy = "no-referrer"
+        noindex = {"X-Robots-Tag": "noindex"}
+        if kind is None:
+            return self.send_share_html(package_share_page_html(
+                token, pkg, items, bool(share.get("allow_download"))))
+        if kind == "preview":
+            try: n = int(index)
+            except (TypeError, ValueError): n = -1
+            if n < 0 or n >= len(items):
+                return self.send_share_html(share_gone_html(), 410)
+            item = items[n]
+            fp = item_path(item)
+            pv = preview_file(item["id"]) or \
+                (make_preview(fp, item["id"]) if os.path.isfile(fp) else None)
+            if pv:
+                return self.serve_file(
+                    pv, "image/webp" if pv.endswith(".webp") else "image/jpeg",
+                    cache_control="no-store", extra_headers=noindex)
+            if os.path.isfile(thumb_path(item["id"])):
+                return self.serve_file(thumb_path(item["id"]), "image/jpeg",
+                                       cache_control="no-store",
+                                       extra_headers=noindex)
+            return self.send_share_html(share_gone_html(), 410)
+        # kind == "download"
+        if not share.get("allow_download"):
+            return self.send_share_html(share_gone_html(), 403)
+        if gone:
+            return self.send_share_html(share_gone_html(), 410)
+        fname = "douyin_%s.zip" % time.strftime(
+            "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
+        return self.serve_package_download(pkg, items, fname)
+
+    def serve_share(self, token, kind, index=None):
         """Public (no login) share page / preview / download. Every
         failure except download-not-allowed returns the same generic
         gone page so links cannot be probed for existence."""
         share = find_share(token)
         if not share or share["expires_at"] <= time.time():
             return self.send_share_html(share_gone_html(), 410)
+        if share.get("kind") == "package":
+            return self.serve_package_share(token, share, kind, index)
         item = self.find_item(share["image_id"])
         if not item or item.get("deleted_at"):
             return self.send_share_html(share_gone_html(), 410)
@@ -2818,23 +3156,9 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error(
                     "gone", "%d image(s) in package no longer exist" % gone,
                     422)
-            fd, tmp = tempfile.mkstemp(prefix="douyin_pkg_",
-                                       suffix=".zip")
-            os.close(fd)
-            try:
-                build_package_zip_to(pkg, items, tmp)
-            except PackageBuildError as e:
-                try: os.remove(tmp)
-                except OSError: pass
-                return self.api_error("build_failed", str(e), 422)
             fname = "douyin_%s.zip" % time.strftime(
                 "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
-            try:
-                return self.serve_file(tmp, "application/zip", fname,
-                                       cache_control="no-store")
-            finally:
-                try: os.remove(tmp)
-                except OSError: pass
+            return self.serve_package_download(pkg, items, fname)
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
@@ -2943,6 +3267,16 @@ class H(BaseHTTPRequestHandler):
             for p in pkgs:
                 p["split_count"] = package_split_count(p, items_by_id)
             return self.send_json({"packages": pkgs})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/prepare$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            pkg, items, gone = self.resolve_package(m.group(1))
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            if gone:
+                return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
+                                       "（可能已删除），无法打包下载" % gone}, 422)
+            st = package_build_state(pkg, items)
+            return self.send_json(package_build_public(st))
         m = re.match(r"^/api/packages/([0-9a-f]+)/download$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
@@ -2955,27 +3289,13 @@ class H(BaseHTTPRequestHandler):
             if gone:
                 return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
                                        "（可能已删除），无法打包下载" % gone}, 422)
-            # lazy packaging: build into a temp file only now, pulling
-            # originals from local disk or GitHub LFS; nothing is kept
-            # in packages/ afterwards
-            fd, tmp = tempfile.mkstemp(prefix="douyin_pkg_", suffix=".zip")
-            os.close(fd)
-            try:
-                build_package_zip_to(pkg, items, tmp)
-            except PackageBuildError as e:
-                try: os.remove(tmp)
-                except OSError: pass
-                return self.send_json({"error": str(e)}, 422)
             drop_legacy_package_zip(pkg["id"])
             fname = "douyin_%s.zip" % time.strftime("%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
-            try:
-                return self.serve_file(tmp, "application/zip", fname)
-            finally:
-                try: os.remove(tmp)
-                except OSError: pass
-        m = re.match(r"^/s/([A-Za-z0-9_-]+)(?:/(preview|download))?$", path)
+            return self.serve_package_download(pkg, items, fname)
+        m = re.match(r"^/s/([A-Za-z0-9_-]+)(?:/(preview|download)"
+                     r"(?:/(\d+))?)?$", path)
         if m:
-            return self.serve_share(m.group(1), m.group(2))
+            return self.serve_share(m.group(1), m.group(2), m.group(3))
         if path == "/api/shares":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             now = time.time()
@@ -3025,6 +3345,23 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.handle_api_v1("POST"): return
         path = urllib.parse.urlparse(self.path).path
+        m = re.match(r"^/s/([A-Za-z0-9_-]+)/prepare$", path)
+        if m:
+            # package share page polls build progress; the share token
+            # itself is the credential, download permission required
+            self.read_body()
+            share = find_share(m.group(1))
+            if (not share or share["expires_at"] <= time.time()
+                    or share.get("kind") != "package"):
+                return self.send_json({"error": "gone"}, 410)
+            if not share.get("allow_download"):
+                return self.send_json({"error": "forbidden"}, 403)
+            pkg, items, gone = self.resolve_package(
+                share.get("package_id"))
+            if not pkg or not items or gone:
+                return self.send_json({"error": "gone"}, 410)
+            st = package_build_state(pkg, items, start=True)
+            return self.send_json(package_build_public(st))
         if not self.csrf_ok():
             return self.send_json({"error": "forbidden"}, 403)
         if path == "/api/login":
@@ -3061,6 +3398,49 @@ class H(BaseHTTPRequestHandler):
             self.read_body()
             n = session_revoke_others(self.session_token())
             return self.send_json({"ok": True, "revoked": n})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/prepare$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            pkg, items, gone = self.resolve_package(m.group(1))
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            if gone:
+                return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
+                                       "（可能已删除），无法打包下载" % gone}, 422)
+            st = package_build_state(pkg, items, start=True)
+            return self.send_json(package_build_public(st))
+        m = re.match(r"^/api/packages/([0-9a-f]+)/shares$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            days = d.get("days", 7)
+            if isinstance(days, bool) or days not in SHARE_DAYS:
+                return self.send_json(
+                    {"error": "有效期只能选 1 / 7 / 30 天"}, 400)
+            pkg, items, gone = self.resolve_package(m.group(1))
+            if not pkg:
+                return self.send_json({"error": "发布包不存在"}, 404)
+            token = secrets.token_urlsafe(32)
+            now = int(time.time())
+            share = {"id": secrets.token_hex(8),
+                     "token_hash": share_token_hash(token),
+                     "kind": "package", "package_id": pkg["id"],
+                     "created_at": now,
+                     "expires_at": now + int(days) * 86400,
+                     "allow_download": bool(d.get("allow_download", False))}
+            with SHARES_LOCK:
+                shares = load_shares()
+                while any(x["id"] == share["id"] for x in shares):
+                    share["id"] = secrets.token_hex(8)
+                shares.append(share); save_shares(shares)
+            public = {k: share[k] for k in
+                      ("id", "kind", "package_id", "created_at",
+                       "expires_at", "allow_download")}
+            return self.send_json({"ok": True, "share": public,
+                                   "token": token, "path": "s/" + token})
         m = re.match(r"^/api/images/([^/]+)/shares$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)

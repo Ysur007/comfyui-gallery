@@ -3,7 +3,7 @@
 ComfyUI 图片图库的对外 REST API，版本 `v1`。
 
 - **Base URL**：`https://gallery.example.com/api/v1`
-  （旧入口 `https://gallery.example.com/api/v1` 等价可用）
+  （旧入口 `https://gallery.example.com/gallery/api/v1` 等价可用）
 - **OpenAPI**：`GET /api/v1/openapi.json`
 - **本文档**：`GET /api/v1/docs`
 
@@ -233,7 +233,8 @@ curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"
 
 ### GET /packages/{id}/download
 
-下载 ZIP：`原图/`（已清除 ComfyUI 元数据）+ `水印/`（右下角签名版）+ `文案.txt`。
+下载 ZIP：`原图/`（已清除 ComfyUI 元数据）+ `水印/`（右下角签名版）+ 约 16:9 图的 `分割/` 左右两半 + `文案.txt`。
+打包在后台进行（同包并发只打一次、结果缓存），响应为流式传输：大包首字节立即返回、边打边传，不会因打包慢超时。
 
 ## Python 示例
 

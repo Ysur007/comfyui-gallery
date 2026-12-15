@@ -645,21 +645,21 @@ button.danger-solid:hover{background:#b80012}
 <div id="sharewrap" onclick="if(event.target===this)closeShare()">
 <div id="sharepanel" role="dialog" aria-modal="true" aria-labelledby="sharetitle">
 <div class="share-head"><div><h3 id="sharetitle">分享这张图</h3>
-<p>生成临时链接，对方免登录只能看这一张图的预览，不含提示词等信息。</p></div>
+<p id="sharedesc">生成临时链接，对方免登录只能看这一张图的预览，不含提示词等信息。</p></div>
 <span class="spacer"></span><button class="ghost" onclick="closeShare()">关闭</button></div>
 <span class="share-label">有效期</span>
 <div class="seg" id="sharedays" role="group" aria-label="有效期">
 <button data-days="1" onclick="setShareDays(1)">1 天</button>
 <button data-days="7" class="on" onclick="setShareDays(7)">7 天</button>
 <button data-days="30" onclick="setShareDays(30)">30 天</button></div>
-<div class="share-row"><div class="txt"><div class="t">允许下载原图</div>
-<p class="share-note">关闭时对方只能看预览图，无法下载原图。</p></div>
+<div class="share-row"><div class="txt"><div class="t" id="sharedltitle">允许下载原图</div>
+<p class="share-note" id="sharedlnote">关闭时对方只能看预览图，无法下载原图。</p></div>
 <button id="sharedl" class="switch" role="switch" aria-checked="false" aria-label="允许下载原图" onclick="toggleShareDl()"></button></div>
 <button id="sharegen" class="primary share-gen" onclick="createShare()">生成链接</button>
 <div id="sharelinkrow"><input id="sharelink" readonly aria-label="分享链接" onclick="this.select()">
 <button class="primary" onclick="copyText($('sharelink').value,'分享链接已复制')">复制</button></div>
 <p class="share-note" id="sharehint">链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。</p>
-<div class="share-list-head"><h4>这张图的分享链接</h4><span class="spacer"></span>
+<div class="share-list-head"><h4 id="sharelisttitle">这张图的分享链接</h4><span class="spacer"></span>
 <button class="ghost" onclick="loadShares()">刷新</button></div>
 <div id="sharelist"></div>
 </div></div>
@@ -1236,7 +1236,7 @@ async function editTags(){const i=shown[cur];const t=prompt('标签（逗号分�
  await api('api/images/'+i.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:t.split(/[,，]/).map(s=>s.trim()).filter(Boolean),category:c.trim()||i.category})});
  await load();const x=shown.findIndex(v=>v.id===i.id);if(x>=0)openLb(x)}
 /* ---- temporary share links ---- */
-let shareDays=7,shareDl=false,shareBusy=false,shareImageId=null;
+let shareDays=7,shareDl=false,shareBusy=false,shareImageId=null,sharePkgId=null;
 let sharesCache=[],sharesOpen=false;
 function setShareDays(d){shareDays=d;
  document.querySelectorAll('#sharedays button').forEach(b=>
@@ -1244,18 +1244,34 @@ function setShareDays(d){shareDays=d;
 function toggleShareDl(){shareDl=!shareDl;const b=$('sharedl');
  b.classList.toggle('on',shareDl);
  b.setAttribute('aria-checked',String(shareDl))}
-function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;
+function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;sharePkgId=null;
+ $('sharetitle').textContent='分享这张图';
+ $('sharedesc').textContent='生成临时链接，对方免登录只能看这一张图的预览，不含提示词等信息。';
+ $('sharedltitle').textContent='允许下载原图';
+ $('sharedlnote').textContent='关闭时对方只能看预览图，无法下载原图。';
+ $('sharelisttitle').textContent='这张图的分享链接';
+ setShareDays(7);
+ if(shareDl)toggleShareDl();
+ $('sharelinkrow').style.display='none';$('sharelink').value='';
+ $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
+ $('sharewrap').classList.add('show');loadShares()}
+function openPkgShare(id){sharePkgId=id;shareImageId=null;
+ $('sharetitle').textContent='分享发布包';
+ $('sharedesc').textContent='生成临时链接，对方免登录可看包内全部图片预览和文案，不含提示词等信息。';
+ $('sharedltitle').textContent='允许下载 ZIP';
+ $('sharedlnote').textContent='关闭时对方只能看预览和文案，无法下载发布包 ZIP。';
+ $('sharelisttitle').textContent='这个发布包的分享链接';
  setShareDays(7);
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
  $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');loadShares()}
 function closeShare(){$('sharewrap').classList.remove('show')}
-async function createShare(){if(shareBusy||!shareImageId)return;
+async function createShare(){if(shareBusy||(!shareImageId&&!sharePkgId))return;
  shareBusy=true;const btn=$('sharegen');
  btn.disabled=true;btn.innerHTML='<span class="spin"></span>生成中…';
  try{
-  const r=await api('api/images/'+shareImageId+'/shares',{method:'POST',
+  const r=await api(sharePkgId?'api/packages/'+sharePkgId+'/shares':'api/images/'+shareImageId+'/shares',{method:'POST',
    headers:{'Content-Type':'application/json'},
    body:JSON.stringify({days:shareDays,allow_download:shareDl})});
   const d=await r.json();
@@ -1273,22 +1289,26 @@ async function createShare(){if(shareBusy||!shareImageId)return;
  }catch(e){if(e!==0)toast('生成失败：网络错误，请重试')}
  finally{shareBusy=false;btn.disabled=false;btn.textContent='生成链接'}}
 function renderShareList(el,list,emptyText){if(!el)return;
- el.innerHTML=list.map(sh=>`<div class="srow ${sh.expired?'expired':''}">
-  <img loading="lazy" src="thumb/${sh.image_id}" alt="" onerror="this.style.visibility='hidden'">
+ el.innerHTML=list.map(sh=>{const pkg=sh.kind==='package';
+  const thumb=pkg?sh.thumb_id:sh.image_id;
+  const label=pkg?('发布包 · '+(sh.image_count||0)+' 张图'+(sh.package_title?' · '+esc(sh.package_title):''))
+   :'单张图片';
+  return `<div class="srow ${sh.expired?'expired':''}">
+  ${thumb?`<img loading="lazy" src="thumb/${thumb}" alt="" onerror="this.style.visibility='hidden'">`:''}
   <div class="smeta"><div>${sh.expired
     ?'<span class="badge over">已过期</span>'
-    :'<span class="badge done">有效</span>'} ${sh.allow_download?'可下载原图':'仅预览'}</div>
+    :'<span class="badge done">有效</span>'} ${label} · ${sh.allow_download?(pkg?'可下载 ZIP':'可下载原图'):'仅预览'}</div>
   <div class="sub">到期 ${fmtDateTime(sh.expires_at)} · 创建 ${fmtDateTime(sh.created_at)}</div></div>
-  <button class="ghost danger" onclick="revokeShare('${sh.id}')">撤销</button></div>`).join('')
+  <button class="ghost danger" onclick="revokeShare('${sh.id}')">撤销</button></div>`}).join('')
  ||`<p class="share-note">${emptyText}</p>`}
 async function loadShares(){
  try{const r=await api('api/shares');
   sharesCache=(await r.json()).shares||[]}catch(e){return}
  renderShareList($('sharelist'),
-  sharesCache.filter(sh=>sh.image_id===shareImageId),
-  '这张图还没有分享链接。');
+  sharesCache.filter(sh=>sharePkgId?sh.package_id===sharePkgId:sh.image_id===shareImageId),
+  sharePkgId?'这个发布包还没有分享链接。':'这张图还没有分享链接。');
  renderShareList($('shareslist'),sharesCache,
-  '还没有分享链接，在大图里点「分享」生成。');
+  '还没有分享链接，在大图或发布包里点「分享」生成。');
  const active=sharesCache.filter(sh=>!sh.expired).length;
  const bd=$('sharesbadge');if(bd){bd.textContent=active;bd.classList.toggle('show',active>0)}}
 async function revokeShare(id){
@@ -1401,6 +1421,7 @@ function pkgCard(p){
  <div class="row pkg-actions">
  <button class="primary" onclick="downloadPkg('${p.id}',this)">下载 ZIP</button>
  <button onclick="copyPkg('${p.id}')">复制文案</button>
+ <button onclick="openPkgShare('${p.id}')">分享</button>
  <span class="spacer"></span>
  <button class="ghost" onclick="editPkg('${p.id}')">编辑文案</button>
  <button class="ghost" onclick="regenPkg('${p.id}',this)">重新生成文案</button>
@@ -1505,19 +1526,24 @@ async function loadPkgs(){const r=await api('api/packages');pkgs=(await r.json()
 async function downloadPkg(id,btn){if(pkgBusy)return;pkgBusy=true;
  if(btn){btn.disabled=true;btn.dataset.label=btn.textContent;
   btn.innerHTML='<span class="spin"></span>打包中…'}
- toastLoading('正在打包发布包（原图+水印版，16:9 含左右分割）…','原图在云端，拉取需要一点时间…');
+ toastLoading('正在打包发布包（原图+水印版，16:9 含左右分割）…','图多时需要几分钟，打包好自动开始下载…');
  try{
-  const r=await api('api/packages/'+id+'/download');
-  if(!r.ok){const e=await r.json().catch(()=>({}));
-   toast('下载失败：'+(e.error||r.status));return}
-  const blob=await r.blob();
-  const cd=r.headers.get('Content-Disposition')||'';
-  const m=cd.match(/filename="([^"]+)"/);
+  let r=await api('api/packages/'+id+'/prepare',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  let d=await r.json().catch(()=>({}));
+  if(!r.ok){toast('下载失败：'+(d.error||r.status));return}
+  while(d.state==='building'||d.state==='idle'){
+   if(btn&&btn.isConnected)btn.innerHTML=
+    '<span class="spin"></span>打包中 '+d.done+'/'+d.total+' 张…';
+   await new Promise(res=>setTimeout(res,2000));
+   r=await api('api/packages/'+id+'/prepare');
+   d=await r.json().catch(()=>({}));
+   if(!r.ok){toast('下载失败：'+(d.error||r.status));return}}
+  if(d.state==='error'){toast('打包失败：'+(d.error||'请重试'));return}
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);a.download=m?m[1]:'douyin_package.zip';
+  a.href='api/packages/'+id+'/download';a.download='';
   document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  toast('✓ 发布包已打包下载')
+  toast('✓ 打包完成，开始下载（'+(d.size?(d.size/1048576).toFixed(0)+' MB':'')+'）')
  }catch(e){if(e!==0)toast('下载失败：网络错误，请重试')}
  finally{pkgBusy=false;hideToast();
   if(btn&&btn.isConnected){btn.disabled=false;
