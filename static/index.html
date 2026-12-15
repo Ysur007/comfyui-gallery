@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-16.2">
+<meta name="gallery-build" content="2026-12-16.3">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -902,7 +902,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.2</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.3</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1182,13 +1182,13 @@ async function installApp(){
  if(isStandalone()){toast('已经在桌面 App 里打开了');return}
  if(deferredInstall){const p=deferredInstall;deferredInstall=null;
   p.prompt();try{await p.userChoice}catch(e){}return}
- $('installsheet').classList.add('show')}
-function closeInstall(){$('installsheet').classList.remove('show')}
+ $('installsheet').classList.add('show');pushLayer('install',fp=>closeInstall(fp))}
+function closeInstall(fp){$('installsheet').classList.remove('show');if(!fp)popLayerEntry('install')}
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){closeInstall();closeLogout();closeShortcuts()}});
-function openShortcuts(){$('shortcutssheet').classList.add('show')}
-function closeShortcuts(){const el=$('shortcutssheet');
- if(el)el.classList.remove('show')}
+function openShortcuts(){$('shortcutssheet').classList.add('show');pushLayer('shortcuts',fp=>closeShortcuts(fp))}
+function closeShortcuts(fp){const el=$('shortcutssheet');
+ if(el)el.classList.remove('show');if(!fp)popLayerEntry('shortcuts')}
 updateInstallBtn();
 
 
@@ -1298,6 +1298,31 @@ function startLiveRefresh(){
  document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='visible')pollChanges()})}
 
+/* ---- overlay history: system back closes the top overlay ----
+   Opening detail/a sheet pushes ONE history entry; back (button,
+   gesture, browser) pops it and closes just that layer, keeping
+   grid scroll/filter/search. In-layer actions (prev/next, fav,
+   rating, info) never push. UI-initiated close consumes its entry
+   via history.back() with a suppress flag so popstate doesn't
+   double-close or jump away. */
+let layerStack=[],histSuppress=0;
+function pushLayer(name,close,url){
+ if(layerStack.some(l=>l.name===name))return;
+ layerStack.push({name,close});
+ history.pushState({galleryLayer:name},'',url||location.href)}
+function registerLayer(name,close){ /* entry already in history (deep link/forward) */
+ if(!layerStack.some(l=>l.name===name))layerStack.push({name,close})}
+function popLayerEntry(name){ /* UI close: drop layer + consume its history entry */
+ const idx=layerStack.findIndex(l=>l.name===name);if(idx<0)return;
+ const wasTop=idx===layerStack.length-1;
+ layerStack.splice(idx,1);
+ if(wasTop){histSuppress++;history.back()}}
+function layerOpen(name){return layerStack.some(l=>l.name===name)}
+window.addEventListener('popstate',()=>{
+ if(histSuppress>0){histSuppress--;return}
+ const top=layerStack.pop();
+ if(top)top.close(true)});
+
 /* ---- pages router (hash routes, both entry paths) ----
    #/ gallery home, #/prompts #/trash #/shares #/packages #/stats,
    #/settings[/tab]. Home DOM stays mounted so scroll position and
@@ -1308,6 +1333,7 @@ function parseRoute(){
  const h=location.hash.replace(/^#\/?/,'');
  const parts=h.split('/');
  if(PAGE_IDS.includes(parts[0]))return{name:parts[0],arg:parts[1]||''};
+ if(parts[0]==='img'&&parts[1])return{name:'home',arg:decodeURIComponent(parts[1]),img:true};
  return{name:'home',arg:''}}
 function goPage(name,arg){window._navFromHome=true;
  const target='#/'+name+(arg?'/'+arg:'');
@@ -1324,7 +1350,9 @@ function applyRoute(){
  $('view-home').style.display=name==='home'?'':'none';
  PAGE_IDS.forEach(p=>$('page-'+p).classList.toggle('open',p===name));
  $('pkgbtn').classList.toggle('on',name==='packages');
- if(name==='home'){if(layoutMode==='rows')render();
+ if(name==='home'){
+  if(route.img){openDetailRoute(route.arg);return}
+  if(layoutMode==='rows')render();
   window.scrollTo(0,homeScrollY);return}
  window.scrollTo(0,0);
  if(name==='prompts')openPromptLib();
@@ -1373,8 +1401,8 @@ function basePath(){const p=location.pathname;return p.endsWith('/')?p:p.slice(0
 async function login(){const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,base:basePath()})});
  if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute)}
  else{let m='密码不对';try{m=(await r.json()).error||m}catch(e){}$('lerr').textContent=m}}
-function openLogout(){$('logoutsheet').classList.add('show')}
-function closeLogout(){$('logoutsheet').classList.remove('show')}
+function openLogout(){$('logoutsheet').classList.add('show');pushLayer('logout',fp=>closeLogout(fp))}
+function closeLogout(fp){$('logoutsheet').classList.remove('show');if(!fp)popLayerEntry('logout')}
 async function confirmLogout(btn){btn.disabled=true;await logout();btn.disabled=false}
 async function logout(){closeLogout();await fetch('api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:basePath()})});showLogin();if(location.hash&&location.hash!=='#/')history.replaceState(null,'','#\/')}
 let loadSeq=0;
@@ -1523,7 +1551,7 @@ function syncCompare(){if(!cmpA||!cmpB)return;
 function openCompare(a,b){if(!a||!b||a.id===b.id){
   toast('需要两张不同的图片才能对比');return}
  stopPlay();cmpA=a;cmpB=b;cmpSplit=50;syncCompare();
- $('compare').classList.add('show')}
+ $('compare').classList.add('show');pushLayer('compare',fp=>closeCompare(fp))}
 function compareSelected(){const ids=[...selected];
  if(ids.length!==2){toast('恰好选中 2 张图再点对比');return}
  openCompare(items.find(i=>i.id===ids[0]),items.find(i=>i.id===ids[1]))}
@@ -1531,7 +1559,7 @@ function compareWithNext(){if(shown.length<2){
   toast('当前列表只有一张图，没法对比');return}
  openCompare(shown[cur],shown[(cur+1)%shown.length])}
 function swapCompare(){[cmpA,cmpB]=[cmpB,cmpA];syncCompare()}
-function closeCompare(){$('compare').classList.remove('show');cmpA=cmpB=null}
+function closeCompare(fp){$('compare').classList.remove('show');cmpA=cmpB=null;if(!fp)popLayerEntry('compare')}
 (function(){let dragging=false;
  const stage=()=>$('cmpstage');
  const move=e=>{const r=stage().getBoundingClientRect();
@@ -2014,12 +2042,12 @@ function syncLbGroupBtn(){
 function openGroupPickerDetail(){
  const i=shown[cur];if(!i)return;
  groupPicker={mode:'detail',imageId:i.id};
- renderGroupPicker();$('favgroupsheet').classList.add('show')}
+ renderGroupPicker();$('favgroupsheet').classList.add('show');pushLayer('grouppicker',fp=>closeGroupPicker(fp))}
 function openGroupPickerBatch(){
  if(!selected.size){toast('先选图片');return}
  groupPicker={mode:'batch',imageId:null};
- renderGroupPicker();$('favgroupsheet').classList.add('show')}
-function closeGroupPicker(){$('favgroupsheet').classList.remove('show')}
+ renderGroupPicker();$('favgroupsheet').classList.add('show');pushLayer('grouppicker',fp=>closeGroupPicker(fp))}
+function closeGroupPicker(fp){$('favgroupsheet').classList.remove('show');if(!fp)popLayerEntry('grouppicker')}
 function renderGroupPicker(){
  const{counts}=favGroupCounts();
  const detail=groupPicker.mode==='detail';
@@ -2089,8 +2117,8 @@ async function createGroupFromPicker(){
  }catch(e){if(e!==0)toast(e.message||'创建失败，请重试')}}
 /* ---- manage panel: rename / delete ---- */
 function openGroupManage(){
- renderGroupManage();$('favgroupmanage').classList.add('show')}
-function closeGroupManage(){$('favgroupmanage').classList.remove('show')}
+ renderGroupManage();$('favgroupmanage').classList.add('show');pushLayer('groupmanage',fp=>closeGroupManage(fp))}
+function closeGroupManage(fp){$('favgroupmanage').classList.remove('show');if(!fp)popLayerEntry('groupmanage')}
 function renderGroupManage(){
  const{counts}=favGroupCounts();
  $('favgroup-manage-list').innerHTML=favGroups.length
@@ -2311,7 +2339,24 @@ document.addEventListener('click',e=>{
  const el=e.target.closest?e.target.closest('[data-filter-kind]'):null;
  if(el&&$('lbinfo').contains(el))
   filterFromDetail(el.dataset.filterKind,el.dataset.filterValue)});
-function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
+function lbIsOpen(){return $('lb').style.display==='block'}
+function openDetailRoute(id){
+ /* deep link / refresh / forward landing on #/img/<id> */
+ if(lbIsOpen()){const x=shown.findIndex(v=>v.id===id);
+  if(x>=0&&x!==cur)openLb(x);return}
+ if(!items.length)return; /* load() will re-run applyRoute */
+ let x=shown.findIndex(v=>v.id===id);
+ if(x<0){clearAllFilters();x=shown.findIndex(v=>v.id===id)}
+ if(x<0){history.replaceState(null,'','#/');return}
+ if(history.state&&history.state.galleryLayer==='lb'){
+  registerLayer('lb',fp=>closeLb(fp));openLb(x,true)}
+ else{/* fresh entry (copied link): plant list beneath so back lands there */
+  history.replaceState(null,'','#/');
+  openLb(x)}}
+function openLb(x,noPush){cur=x;const i=shown[x];const img=$('lbimg');
+ if(!lbIsOpen()&&!noPush)pushLayer('lb',fp=>closeLb(fp),'#/img/'+encodeURIComponent(i.id));
+ else if(lbIsOpen()&&layerOpen('lb'))
+  history.replaceState({galleryLayer:'lb'},'','#/img/'+encodeURIComponent(i.id));
  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
  const seq=++lbSeq;lbOrigBusy=false;lbLevel='thumb';
  lbW=i.width||0;lbH=i.height||0;
@@ -2332,7 +2377,9 @@ function openLb(x){cur=x;const i=shown[x];const img=$('lbimg');
  syncLbFav();syncLbGroupBtn();syncLbRating();renderLbInfo(i);
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(i)$('lbfav').textContent=i.favorite?'★ 已收藏':'☆ 收藏'}
-function closeLb(){stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';document.body.classList.remove('lb-open');if(document.fullscreenElement)document.exitFullscreen();
+function closeLb(fromPop){if(!lbIsOpen()&&!layerOpen('lb'))return;
+ stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';
+ if(!fromPop)popLayerEntry('lb');document.body.classList.remove('lb-open');if(document.fullscreenElement)document.exitFullscreen();
  favChangedInLb=false;
  {const y=window.scrollY;render();window.scrollTo(0,y)}
  if(pendingLbNew){const n=pendingLbNew;pendingLbNew=0;
@@ -2375,7 +2422,7 @@ function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;sharePkgI
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
  $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
- $('sharewrap').classList.add('show');loadShares()}
+ $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
 function openPkgShare(id){sharePkgId=id;shareImageId=null;
  $('sharetitle').textContent='分享发布包';
  $('sharedesc').textContent='生成临时链接，对方免登录可看包内全部图片预览和文案，不含提示词等信息。';
@@ -2386,8 +2433,8 @@ function openPkgShare(id){sharePkgId=id;shareImageId=null;
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
  $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
- $('sharewrap').classList.add('show');loadShares()}
-function closeShare(){$('sharewrap').classList.remove('show')}
+ $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
+function closeShare(fp){$('sharewrap').classList.remove('show');if(!fp)popLayerEntry('share')}
 async function createShare(){if(shareBusy||(!shareImageId&&!sharePkgId))return;
  shareBusy=true;const btn=$('sharegen');
  btn.disabled=true;btn.innerHTML='<span class="spin"></span>生成中…';
@@ -2887,9 +2934,9 @@ async function openQuarkPicker(ids){
  $('qkpicksub').textContent='把 '+ids.length+' 张明文原图（已清理元数据）同步到夸克，选择存放位置';
  $('qkdate').checked=st.last_date_subfolder!==false;
  $('qksetdef').checked=false;$('qknewname').value='';
- $('qkpick').classList.add('show');
+ $('qkpick').classList.add('show');pushLayer('qkpick',fp=>closeQuarkPicker(fp));
  qkPickLoad(qkPick.path)}
-function closeQuarkPicker(){$('qkpick').classList.remove('show')}
+function closeQuarkPicker(fp){$('qkpick').classList.remove('show');if(!fp)popLayerEntry('qkpick')}
 function qkCrumbs(){
  const parts=qkPick.path.split('/').filter(Boolean);
  let h='<button onclick="qkPickLoad(\'/\')">根目录</button>',acc='';
