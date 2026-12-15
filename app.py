@@ -2915,6 +2915,93 @@ def api_rate_check(kid):
         hits.append(now); _api_rate[kid] = hits
         return True, API_RATE_LIMIT - len(hits), 0
 
+API_BATCH_MAX_IDS = 1000      # ids per batch call (internal UI batch
+                              # has no cap; the public API does)
+
+def orientation_of(item):
+    """Same rule as the web UI: ratio within +/-5% of 1 is square."""
+    w, h = item.get("width") or 0, item.get("height") or 0
+    if not (isinstance(w, (int, float)) and isinstance(h, (int, float))
+            and w > 0 and h > 0):
+        return ""
+    r = w / h
+    return "landscape" if r > 1.05 else "portrait" if r < 0.95 else "square"
+
+def validate_image_patch(patch):
+    """Validate a PATCH body (single + batch share this). Returns
+    (clean, error_message); clean holds only the fields present."""
+    clean = {}
+    if "tags" in patch:
+        tags = patch["tags"]
+        if isinstance(tags, str):
+            tags = re.split(r"[,，]", tags)
+        if not isinstance(tags, list) or \
+                not all(isinstance(t, str) for t in tags):
+            return None, "tags must be a list of strings or a string"
+        tags = [t.strip() for t in tags if t.strip()]
+        if len(tags) > 50 or any(len(t) > 100 for t in tags):
+            return None, "tags: at most 50 tags, each at most 100 chars"
+        clean["tags"] = tags
+    if "favorite" in patch:
+        if not isinstance(patch["favorite"], bool):
+            return None, "favorite must be a boolean"
+        clean["favorite"] = patch["favorite"]
+    if "rating" in patch:
+        if valid_rating(patch["rating"]) is None:
+            return None, "rating must be an integer 0-5"
+        clean["rating"] = patch["rating"]
+    if "category" in patch:
+        cat = patch["category"]
+        if not isinstance(cat, str) or not cat.strip():
+            return None, "category must be a non-empty string"
+        cat = cat.strip()
+        if len(cat) > 100 or cat in (".", "..") or \
+                any(c in cat for c in "/\\\x00"):
+            return None, "category must not contain path separators"
+        clean["category"] = cat
+    return clean, None
+
+def apply_image_patch(item, clean):
+    """Apply a validated patch in place (caller holds INDEX_LOCK and
+    saves). Category change moves the original, like the UI does."""
+    if "tags" in clean:
+        item["tags"] = clean["tags"]
+    if "favorite" in clean:
+        item["favorite"] = clean["favorite"]
+    if "rating" in clean:
+        item["rating"] = clean["rating"]
+    newcat = clean.get("category")
+    if newcat and newcat != item["category"] and not item.get("deleted_at"):
+        ext = os.path.splitext(item["relpath"])[1]
+        rel = "/".join((newcat, item["date"], item["id"] + ext))
+        fp = os.path.join(DATA, rel)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        try:
+            os.replace(os.path.join(DATA, item["relpath"]), fp)
+            item["relpath"] = rel
+        except OSError:
+            pass
+        item["category"] = newcat
+
+def validate_batch_ids(body, extra_fields):
+    """Validate a batch request body. Returns (ids, error_message).
+    ids are de-duplicated, request order preserved."""
+    unknown = set(body) - {"ids"} - set(extra_fields)
+    if unknown:
+        return None, "unknown field(s): %s" % ", ".join(sorted(unknown))
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids:
+        return None, "ids (non-empty list) required"
+    if len(ids) > API_BATCH_MAX_IDS:
+        return None, "at most %d ids per batch call" % API_BATCH_MAX_IDS
+    if not all(isinstance(i, str) and i.strip() for i in ids):
+        return None, "ids must be non-empty strings"
+    seen, out = set(), []
+    for i in ids:
+        if i not in seen:
+            seen.add(i); out.append(i)
+    return out, None
+
 def ingest_image(orig, data, fields):
     """Shared ingest for /api/upload and POST /api/v1/images.
     Returns (item, duplicate, restored_from_trash)."""
@@ -2975,7 +3062,43 @@ def openapi_spec():
     paths = {
         "/health": {"get": {"summary": "Health check (no auth)",
                             "responses": {"200": {"description": "OK"}}}},
-        "/images": {"get": op("List images (paginated, searchable)"),
+        "/images": {"get": dict(
+            op("List images (paginated, searchable, filterable)"),
+            parameters=[
+                {"name": n, "in": "query", "schema": s}
+                for n, s in [
+                    ("page", {"type": "integer", "default": 1}),
+                    ("page_size", {"type": "integer", "default": 50,
+                                   "maximum": 200}),
+                    ("q", {"type": "string"}),
+                    ("category", {"type": "string"}),
+                    ("favorite", {"type": "string", "enum": ["1"]}),
+                    ("min_rating", {"type": "integer", "minimum": 0,
+                                    "maximum": 5}),
+                    ("rating", {"type": "integer", "minimum": 0,
+                                "maximum": 5,
+                                "description": "exact rating"}),
+                    ("unrated", {"type": "string", "enum": ["1"],
+                                 "description": "only rating=0"}),
+                    ("model", {"type": "string",
+                               "description": "exact model name"}),
+                    ("lora", {"type": "string",
+                              "description": "exact LoRA name"}),
+                    ("tag", {"type": "string",
+                             "description": "exact tag"}),
+                    ("orientation", {"type": "string", "enum": [
+                        "landscape", "portrait", "square"],
+                        "description": "square = ratio within "
+                                       "+/-5% of 1, as in the UI"}),
+                    ("min_long_edge", {"type": "integer", "minimum": 1,
+                                       "description": "max(width,"
+                                       "height) >= value"}),
+                    ("date_from", {"type": "string",
+                                   "format": "date"}),
+                    ("date_to", {"type": "string", "format": "date"}),
+                    ("sort", {"type": "string", "enum": [
+                        "newest", "oldest", "size_desc", "size_asc",
+                        "rating_desc"], "default": "newest"})]]),
                     "post": op("Upload image (multipart)", "write")},
         "/images/{id}": {"get": op("Image detail"),
                          "patch": op("Update tags/category/favorite/rating (0-5)", "write"),
@@ -3000,6 +3123,26 @@ def openapi_spec():
                  "schema": {"type": "string",
                             "enum": ["keep", "strip"],
                             "default": "keep"}}])},
+        "/images/batch-delete": {"post": op(
+            "Batch move images to trash {ids}; missing/already-"
+            "trashed ids are reported in 'missing', not an error",
+            "write")},
+        "/images/batch-patch": {"post": op(
+            "Batch update {ids, tags?/category?/favorite?/rating?}; "
+            "validated like PATCH /images/{id}; missing ids "
+            "reported in 'missing'", "write")},
+        "/images/batch-zip": {"post": op(
+            "Batch download ZIP {ids, metadata=keep|strip}; strip "
+            "uses _clean filenames; missing ids skipped "
+            "(X-Missing-Count header), 400 if none exist", "write")},
+        "/trash": {"get": op(
+            "List trash (paginated; deleted_at + days_left)")},
+        "/trash/{id}/restore": {"post": op(
+            "Restore image from trash", "write")},
+        "/trash/{id}": {"delete": op(
+            "Permanently purge one trashed image", "write")},
+        "/trash/empty": {"post": op(
+            "Permanently purge the whole trash", "write")},
         "/categories": {"get": op("Category counts")},
         "/stats": {"get": op("Totals and storage")},
         "/refresh": {"post": op("Trigger notebook pull", "write")},
@@ -3189,17 +3332,22 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
 
-    def serve_bytes(self, data, ctype, download_name=None):
+    def serve_bytes(self, data, ctype, download_name=None,
+                    extra_headers=None):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         if getattr(self, "_cors", False):
             self.send_header("Access-Control-Allow-Origin", "*")
+            for k, v in getattr(self, "_rate_headers", {}).items():
+                self.send_header(k, v)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         if download_name:
             self.send_header(
                 "Content-Disposition",
                 'attachment; filename="%s"' % download_name)
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
         self.end_headers(); self.wfile.write(data)
 
     def resolve_package(self, pkg_id):
@@ -3498,16 +3646,81 @@ class H(BaseHTTPRequestHandler):
             if q1("category"):
                 items = [i for i in items
                          if i.get("category") == q1("category")]
-            if q1("favorite") in ("1", "true", "yes"):
+            if q1("favorite"):
+                if q1("favorite") not in ("1", "true", "yes"):
+                    return self.api_error(
+                        "bad_request", "favorite must be 1", 400)
                 items = [i for i in items if i.get("favorite")]
-            if q1("min_rating"):
+            def rating_param(name):
                 try:
-                    min_rating = int(q1("min_rating"))
-                    if not 0 <= min_rating <= 5: raise ValueError
+                    v = int(q1(name))
+                    if not 0 <= v <= 5: raise ValueError
+                    return v
                 except ValueError:
+                    return None
+            min_rating = rating = None
+            if q1("min_rating"):
+                min_rating = rating_param("min_rating")
+                if min_rating is None:
                     return self.api_error(
                         "bad_request", "min_rating must be 0-5", 400)
                 items = [i for i in items if rating_of(i) >= min_rating]
+            if q1("rating"):
+                rating = rating_param("rating")
+                if rating is None:
+                    return self.api_error(
+                        "bad_request", "rating must be 0-5", 400)
+                items = [i for i in items if rating_of(i) == rating]
+            if q1("unrated"):
+                if q1("unrated") not in ("1", "true", "yes"):
+                    return self.api_error(
+                        "bad_request", "unrated must be 1", 400)
+                if (rating or 0) > 0 or (min_rating or 0) > 0:
+                    return self.api_error(
+                        "bad_request",
+                        "unrated=1 conflicts with rating/min_rating > 0",
+                        400)
+                items = [i for i in items if rating_of(i) == 0]
+            if q1("model"):
+                items = [i for i in items
+                         if ((i.get("gen") or {}).get("model") or "")
+                         == q1("model")]
+            if q1("lora"):
+                items = [i for i in items
+                         if q1("lora") in
+                         ((i.get("gen") or {}).get("loras") or [])]
+            if q1("tag"):
+                items = [i for i in items
+                         if q1("tag") in (i.get("tags") or [])]
+            if q1("orientation"):
+                if q1("orientation") not in ("landscape", "portrait",
+                                              "square"):
+                    return self.api_error(
+                        "bad_request",
+                        "orientation must be "
+                        "landscape|portrait|square", 400)
+                items = [i for i in items
+                         if orientation_of(i) == q1("orientation")]
+            if q1("min_long_edge"):
+                try:
+                    mle = int(q1("min_long_edge"))
+                    if not 1 <= mle <= 100000: raise ValueError
+                except ValueError:
+                    return self.api_error(
+                        "bad_request",
+                        "min_long_edge must be a positive integer", 400)
+                items = [i for i in items
+                         if max(i.get("width") or 0,
+                                i.get("height") or 0) >= mle]
+            for name in ("date_from", "date_to"):
+                if q1(name):
+                    try:
+                        time.strptime(q1(name), "%Y-%m-%d")
+                        if len(q1(name)) != 10: raise ValueError
+                    except ValueError:
+                        return self.api_error(
+                            "bad_request",
+                            "%s must be YYYY-MM-DD" % name, 400)
             if q1("date_from"):
                 items = [i for i in items
                          if (i.get("date") or "") >= q1("date_from")]
@@ -3515,6 +3728,12 @@ class H(BaseHTTPRequestHandler):
                 items = [i for i in items
                          if (i.get("date") or "") <= q1("date_to")]
             sort = q1("sort", "newest")
+            if sort not in ("newest", "oldest", "size_desc",
+                            "size_asc", "rating_desc"):
+                return self.api_error(
+                    "bad_request",
+                    "sort must be newest|oldest|size_desc|size_asc|"
+                    "rating_desc", 400)
             if sort == "oldest":
                 items.sort(key=lambda i: i.get("uploaded_at", 0))
             elif sort == "size_desc":
@@ -3560,9 +3779,9 @@ class H(BaseHTTPRequestHandler):
             except Exception: patch = None
             if not isinstance(patch, dict):
                 return self.api_error("bad_request", "invalid JSON", 400)
-            if "rating" in patch and valid_rating(patch["rating"]) is None:
-                return self.api_error(
-                    "bad_request", "rating must be an integer 0-5", 400)
+            clean, err = validate_image_patch(patch)
+            if err:
+                return self.api_error("bad_request", err, 400)
             with INDEX_LOCK:
                 items = load_json(INDEX, [])
                 item = next((i for i in items if i["id"] == m.group(1)
@@ -3570,30 +3789,7 @@ class H(BaseHTTPRequestHandler):
                 if not item:
                     return self.api_error("not_found",
                                           "image not found", 404)
-                if "tags" in patch:
-                    tags = patch["tags"]
-                    if isinstance(tags, str):
-                        tags = re.split(r"[,，]", tags)
-                    item["tags"] = [str(t).strip() for t in tags
-                                    if str(t).strip()]
-                if "favorite" in patch:
-                    item["favorite"] = bool(patch["favorite"])
-                if "rating" in patch:
-                    item["rating"] = patch["rating"]
-                newcat = patch.get("category")
-                if isinstance(newcat, str) and newcat.strip() \
-                        and newcat.strip() != item["category"]:
-                    newcat = newcat.strip()
-                    ext = os.path.splitext(item["relpath"])[1]
-                    rel = "/".join((newcat, item["date"], item["id"] + ext))
-                    fp = os.path.join(DATA, rel)
-                    os.makedirs(os.path.dirname(fp), exist_ok=True)
-                    try:
-                        os.replace(os.path.join(DATA, item["relpath"]), fp)
-                        item["relpath"] = rel
-                    except OSError:
-                        pass
-                    item["category"] = newcat
+                apply_image_patch(item, clean)
                 save_index(items)
             return self.send_json({"item": self.api_image(item)})
         if m and method == "DELETE":
@@ -3606,6 +3802,182 @@ class H(BaseHTTPRequestHandler):
                                           "image not found", 404)
                 trash_item(item); save_index(items)
             return self.send_json({"ok": True, "trashed": True,
+                                   "id": m.group(1)})
+        # ---- batch (write scope enforced by handle_api_v1) ----
+        if sub in ("/images/batch-delete", "/images/batch-patch",
+                   "/images/batch-zip") and method == "POST":
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            extra = {"delete": (),
+                     "patch": ("tags", "category", "favorite",
+                               "rating"),
+                     "zip": ("metadata",)}[
+                         sub.rsplit("-", 1)[1]]
+            ids, err = validate_batch_ids(body, extra)
+            if err:
+                return self.api_error("bad_request", err, 400)
+            if sub == "/images/batch-delete":
+                with INDEX_LOCK:
+                    items = load_json(INDEX, [])
+                    by_id = {i["id"]: i for i in items}
+                    removed, missing = [], []
+                    for iid in ids:
+                        item = by_id.get(iid)
+                        if item and trash_item(item):
+                            removed.append(iid)
+                        else:
+                            missing.append(iid)
+                    if removed: save_index(items)
+                return self.send_json({
+                    "ok": True, "trashed": True,
+                    "removed": len(removed), "ids": removed,
+                    "missing": missing})
+            if sub == "/images/batch-patch":
+                patch = {k: body[k] for k in extra if k in body}
+                if not patch:
+                    return self.api_error(
+                        "bad_request",
+                        "at least one of tags/category/favorite/"
+                        "rating required", 400)
+                clean, err = validate_image_patch(patch)
+                if err:
+                    return self.api_error("bad_request", err, 400)
+                with INDEX_LOCK:
+                    items = load_json(INDEX, [])
+                    by_id = {i["id"]: i for i in items
+                             if not i.get("deleted_at")}
+                    updated, missing = [], []
+                    for iid in ids:
+                        item = by_id.get(iid)
+                        if item:
+                            apply_image_patch(item, clean)
+                            updated.append(item)
+                        else:
+                            missing.append(iid)
+                    if updated: save_index(items)
+                return self.send_json({
+                    "ok": True, "updated": len(updated),
+                    "items": [self.api_image(i) for i in updated],
+                    "missing": missing})
+            # batch-zip: same ZIP construction as the internal
+            # /api/batch/zip (stored, de-duplicated names, _clean
+            # names + stripped bytes for metadata=strip)
+            metadata = body.get("metadata", "keep")
+            if metadata not in ("keep", "strip"):
+                return self.api_error(
+                    "bad_request", "metadata must be keep|strip", 400)
+            by_id = {i["id"]: i for i in items_all()}
+            found = [by_id[i] for i in ids if i in by_id]
+            missing = [i for i in ids if i not in by_id]
+            if not found:
+                return self.api_error(
+                    "bad_request", "none of the images exist", 400)
+            buf = io.BytesIO(); used = {}; skipped = list(missing)
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+                for i in found:
+                    try: fp = ensure_original_path(i)
+                    except Exception: fp = None
+                    if not fp or not os.path.isfile(fp):
+                        skipped.append(i["id"]); continue
+                    name = i["original_name"] or (
+                        i["id"] + os.path.splitext(fp)[1])
+                    if metadata == "strip":
+                        name = clean_download_name(name)
+                    if name in used:
+                        stem, ext = os.path.splitext(name)
+                        used[name] += 1
+                        name = "%s_%d%s" % (stem, used[name], ext)
+                    else:
+                        used[name] = 1
+                    if metadata == "strip":
+                        with open(fp, "rb") as f:
+                            z.writestr(name, strip_export_metadata(
+                                f.read()))
+                    else:
+                        z.write(fp, name)
+            if not used:
+                return self.api_error(
+                    "gone", "no originals available", 422)
+            return self.serve_bytes(
+                buf.getvalue(), "application/zip",
+                download_name=("gallery-clean.zip"
+                               if metadata == "strip"
+                               else "gallery.zip"),
+                extra_headers={"X-Missing-Count": str(len(skipped))})
+        # ---- trash ----
+        if sub == "/trash" and method == "GET":
+            try:
+                page = max(1, int(q1("page", "1")))
+                page_size = min(200, max(1, int(q1("page_size", "50"))))
+            except ValueError:
+                return self.api_error(
+                    "bad_request",
+                    "page/page_size must be integers", 400)
+            with INDEX_LOCK:
+                cleanup_expired_trash()
+                trashed = sorted(
+                    (i for i in load_json(INDEX, [])
+                     if i.get("deleted_at")),
+                    key=lambda i: i["deleted_at"], reverse=True)
+            now = time.time()
+            def trash_image(i):
+                out = self.api_image(i)
+                out["deleted_at"] = i["deleted_at"]
+                # same days-left rule as the web trash page
+                out["days_left"] = max(0, TRASH_KEEP_DAYS - int(
+                    (now - i["deleted_at"]) // 86400))
+                return out
+            total = len(trashed)
+            chunk = trashed[(page - 1) * page_size: page * page_size]
+            return self.send_json({
+                "items": [trash_image(i) for i in chunk],
+                "page": page, "page_size": page_size, "total": total,
+                "total_pages": (total + page_size - 1) // page_size,
+                "keep_days": TRASH_KEEP_DAYS})
+        if sub == "/trash/empty" and method == "POST":
+            self.read_body()
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                keep, n = [], 0
+                for i in items:
+                    if i.get("deleted_at"):
+                        purge_item(i); n += 1
+                    else:
+                        keep.append(i)
+                if n: save_index(keep)
+            return self.send_json({"ok": True, "purged": n})
+        m = re.match(r"^/trash/([0-9a-f]+)/restore$", sub)
+        if m and method == "POST":
+            self.read_body()
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                item = next((i for i in items if i["id"] == m.group(1)
+                             and i.get("deleted_at")), None)
+                if not item:
+                    return self.api_error(
+                        "not_found", "image not in trash", 404)
+                if not restore_item(item):
+                    return self.api_error(
+                        "gone", "original file missing, cannot "
+                                "restore", 422)
+                save_index(items)
+            return self.send_json({"ok": True,
+                                   "item": self.api_image(item)})
+        m = re.match(r"^/trash/([0-9a-f]+)$", sub)
+        if m and method == "DELETE":
+            with INDEX_LOCK:
+                items = load_json(INDEX, [])
+                item = next((i for i in items if i["id"] == m.group(1)
+                             and i.get("deleted_at")), None)
+                if not item:
+                    return self.api_error(
+                        "not_found", "image not in trash", 404)
+                purge_item(item)
+                save_index([i for i in items
+                            if i["id"] != m.group(1)])
+            return self.send_json({"ok": True, "purged": True,
                                    "id": m.group(1)})
         m = re.match(r"^/images/([0-9a-f]+)/file$", sub)
         if m and method == "GET":
