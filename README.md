@@ -137,9 +137,14 @@ OpenList address + account (or token) and the target remote folder
 to OpenList — it never sees your Quark cookie.
 
 This backup is **plaintext and manual-only**: nothing is uploaded
-automatically. Multi-select images in the gallery and press
-「同步到夸克」; exactly those originals are copied to the remote folder
-(under a per-date subfolder, original filenames kept). Images whose
+automatically. Multi-select images in the gallery (or open one image's
+detail view) and press 「同步到夸克」; a destination picker lets you
+browse the OpenList/Quark folders, create a new folder, pick a custom
+location for this sync, and toggle the per-date subfolder (on by
+default, original filenames kept). The settings folder is the default
+destination and only changes if you tick “设为默认位置”; the last-used
+destination is remembered for the next picker. Browsing is read-only
+and cancelling writes nothing. Images whose
 local original was cleaned up are pulled back from GitHub LFS and
 decrypted server-side first. Already-present same-size files are
 skipped; nothing is ever deleted on either side. The connection test
