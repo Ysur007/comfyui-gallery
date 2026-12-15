@@ -24,10 +24,11 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 
 | 档位 | 说明 |
 |---|---|
-| 只读 `read` | 所有 GET 查询与下载 |
-| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏/评分、删图、批量操作、回收站恢复/彻底删除、触发拉图、生成/管理发布包、收藏提示词、创建/撤销分享链接 |
+| 只读 `read` | 所有 GET 查询与下载，外加只读浏览夸克文件夹的 `POST /quark/list`（路径放请求体，但绝不写远程，见下） |
+| 读写 `write` | 只读全部 + 上传、改标签/分类/收藏/评分、删图、批量操作、回收站恢复/彻底删除、触发拉图、生成/管理发布包、收藏提示词、创建/撤销分享链接、夸克建文件夹/同步 |
 
-只读 Key 调用写接口返回 `403`。Key 泄露或不用了，在设置页吊销即刻失效。
+只读 Key 调用写接口返回 `403`（`POST /quark/list` 是唯一的只读 POST 例外）。
+Key 泄露或不用了，在设置页吊销即刻失效。
 
 免鉴权端点：`GET /health`、`GET /openapi.json`、`GET /docs`。
 
@@ -57,6 +58,7 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | 401 | `unauthorized` | 缺 Key 或 Key 无效 |
 | 403 | `forbidden` | 只读 Key 调用写接口 |
 | 404 | `not_found` / `gone` | 资源不存在 / 文件已不可用 |
+| 409 | `not_configured` / `conflict` | 夸克备份未配置 / 远程文件夹已存在 |
 | 422 | `upstream_error` / `ai_failed` / `build_failed` | 原图拉取、AI 文案或打包失败 |
 | 429 | `rate_limited` | 超过限流，看 `Retry-After` |
 | 500 | `internal_error` | 服务器内部错误 |
@@ -97,6 +99,16 @@ X-API-Key: gk_live_xxxxxxxxxxxxxxxx
 | GET | `/shares` | 只读 | 分享链接列表（管理用，见下） |
 | POST | `/shares` | 读写 | 创建分享链接（图片或发布包） |
 | DELETE | `/shares/{id}` | 读写 | 撤销分享链接 |
+| GET | `/images/changes?since=<ts>[&total=<n>]` | 只读 | 增量拉取新图（轮询用） |
+| GET | `/groups` | 只读 | 相似图分组（与网页端同一规则）+ 单图 id |
+| GET | `/storage` | 只读 | 存储明细（各部分字节/配额/占比/最近备份） |
+| GET | `/sources/status` | 只读 | ComfyUI 来源实例与拉图状态（无 token） |
+| GET | `/backup/status` | 只读 | 最近一次备份任务报告 |
+| GET | `/quark/status` | 只读 | 夸克备份状态（默认/上次目录、同步结果；无任何凭据） |
+| POST | `/quark/list` | 只读 | 浏览夸克远程文件夹（只读，绝不创建） |
+| POST | `/quark/mkdir` | 读写 | 在夸克远程新建一个文件夹 |
+| POST | `/quark/sync` | 读写 | 把选定图片同步到夸克（明文、已去元数据） |
+| GET | `/quark/sync/status` | 只读 | 夸克同步进度/最近结果 |
 
 ## 图片对象
 
@@ -451,6 +463,138 @@ curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"
 撤销分享链接，公开链接立即失效。返回 `{"ok": true, "revoked": true, "id": "..."}`；
 id 不存在返回 404。
 
+### GET /images/changes
+
+增量轮询新图，与网页端实时刷新同一语义。`since` 为 Unix 秒水位（默认 `0`）：
+`since > 0` 返回 `uploaded_at >= since` 的图（同秒上传不漏，调用方按 `id` 去重）；
+`since = 0` 时配合 `total`（你已知的总数）只返回多出来的最新几张。
+单次最多 100 张，按入库时间倒序。`since`/`total` 非非负整数返回 400。
+
+```json
+{"total": 1234, "since": 1765720000, "latest": 1765723600,
+ "items": [/* 图片对象，同 GET /images */]}
+```
+
+轮询姿势：记住上次的 `latest` 作为下次 `since`，间隔别太密（限流 120/分钟/Key）。
+
+### GET /groups
+
+相似图分组，规则与网页端分组视图完全一致（服务端移植同一算法）：
+提示词完全相同（忽略大小写/首尾空白）直接成组；否则提示词 token
+Jaccard 相似度 ≥ 0.88 且（有共同标签或入库相差 ≤ 2 天）才成组；
+只有 ≥ 2 张才算组，其余是单图。回收站中的图不参与。
+
+```json
+{"total_images": 1234,
+ "groups": [{"count": 3, "cover_id": "a358f784a1772d10",
+             "prompt": "a girl in a surreal landscape...",
+             "latest_at": 1765723600,
+             "image_ids": ["...", "...", "..."]}],
+ "singles_count": 1200, "single_ids": ["..."]}
+```
+
+组内按入库时间倒序，组间按组内最新一张倒序。拿详情用 `GET /images/{id}`。
+
+### GET /storage
+
+存储明细（字节）：`parts` 分 `images`（原图）/`thumbs`/`previews`/
+`packages`/`trash`，外加 `total`、`quota`、`percent`（占配额百分比），
+以及 `backup`（最近备份报告，同 `GET /backup/status`，无报告时为 `null`）。
+只读，不触发任何清理（过期回收站的常规清理由服务端顺带做，与网页端一致）。
+
+### GET /sources/status
+
+ComfyUI 来源实例列表与拉图状态：每项 `id/name/url/enabled/status`
+（`unknown|ok|error`）/`last_ok_at/last_check_at/last_error/pulled_count/created_at`。
+URL 已去掉查询串与账号信息；不含任何 token。来源的增删改仍是网页端操作。
+
+### GET /backup/status
+
+最近一次备份任务的报告：`{"backup": {"at": ..., "ok": true, "files": N,
+"bytes": N, "error": ""}}`；从未报告过则 `{"backup": null}`。只读，
+触发备份不在 API 范围（备份任务自己跑、自己上报）。
+
+### 夸克备份（/quark/*）
+
+规则与网页端完全一致：通过自部署 OpenList 把**明文原图（已清理元数据：
+去提示词/工作流/EXIF，像素不变；图库原图不受影响）**同步到夸克网盘。
+**永不自动同步**——只有显式调用 `POST /quark/sync` 才上传；**永不删除
+远程文件**；浏览（`list`）零写入，不存在的文件夹只报告 `exists: false`。
+OpenList 地址/账号/密码/Token 的配置只能在网页设置里做，API 任何响应
+都不带这些（连打码版也没有）。未配置时 `list/mkdir/sync` 返回
+`409 not_configured`；OpenList 本身上游报错返回 `422 upstream_error`。
+
+### GET /quark/status
+
+```json
+{"configured": true, "default_dir": "/夸克/comfyui-gallery",
+ "last_target_dir": "/夸克/精选", "last_date_subfolder": true,
+ "synced_count": 42, "syncing": false, "last_error": "",
+ "last_run_at": 1765723600,
+ "last_result": {"total": 3, "uploaded": 2, "skipped": 1,
+                 "failed": 0, "errors": []}}
+```
+
+`default_dir` 是网页设置里的默认远程文件夹，`last_target_dir` 是上次
+同步实际用的目录（选择器记忆），`last_result`/`last_run_at` 是最近一次
+同步结果（从未同步过为 `null`）。同步进度也内嵌在这里。
+
+### POST /quark/list（只读）
+
+浏览远程文件夹。路径放在请求体里所以是 POST，但这是**纯只读**操作，
+只读 Key 即可调用（唯一的只读 POST 例外）：
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"path": "/夸克"}' https://gallery.example.com/api/v1/quark/list
+# {"ok": true, "path": "/夸克", "parent": "/", "exists": true,
+#  "folders": [{"name": "comfyui-gallery", "path": "/夸克/comfyui-gallery", "size": 0}],
+#  "files": [{"name": "旧图.png", "path": "/夸克/旧图.png", "size": 12345}]}
+```
+
+`path` 可省略（默认 `/`）。含 `..`、反斜杠、控制字符或未知字段返回 400。
+文件夹不存在返回 `exists: false` + 空列表，不会顺手创建。
+
+### POST /quark/mkdir（读写）
+
+新建一个远程文件夹，两种传法：`{"path": "/夸克/精选/2026"}`（完整路径，
+父级不存在会自动补建），或网页选择器同款 `{"path": "/夸克/精选", "name": "2026"}`
+（`name` 只能是单段）。成功 `201 {"ok": true, "path": ..., "parent": ..., "name": ...}`；
+已存在（文件夹或同名文件）返回 `409 conflict`；路径穿越/非法名返回 400。
+
+### POST /quark/sync（读写）
+
+把选定图片同步到夸克（后台执行）：
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"image_ids": ["a358f784a1772d10"], "target_dir": "/夸克/精选",
+       "date_subfolder": false}' \
+  https://gallery.example.com/api/v1/quark/sync
+# 202 {"ok": true, "started": true, "total": 1,
+#      "target_dir": "/夸克/精选", "date_subfolder": false, "syncing": true}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `image_ids` | 必填，非空列表，一次最多 500 张（重复 id 自动去重） |
+| `target_dir` | 目标文件夹，省略用默认目录；不存在会自动创建（同步时才建） |
+| `date_subfolder` | 布尔，默认 `true`：在目标下再按入库日期分子目录 |
+
+已有同步在跑时返回 `200 {"started": false, ...}` 不重复启动。
+不存在/已删的 id 不整单报错，计入结果的 `failed`/`errors`。
+同名不同内容不覆盖删除：自动加 `-<id前8位>` 后缀另存一份。
+API 同步不会改默认目录（网页选择器的「设为默认」是网页端操作，
+API 每次传 `target_dir` 即可）。
+
+### GET /quark/sync/status
+
+同步进度：`{"configured": true, "syncing": false, "last_run_at": ...,
+"last_result": {"total": N, "uploaded": N, "skipped": N, "failed": N,
+"errors": [{"id": "...", "error": "..."}]}, "last_error": ""}`。
+`POST /quark/sync` 后轮询它直到 `syncing: false`（间隔 ≥ 2 秒）。
+同样的字段也内嵌在 `GET /quark/status` 里，二选一即可。
+
 ## Python 示例
 
 ```python
@@ -492,6 +636,21 @@ while True:
 - 时间戳均为 Unix 秒；`date` 为入库日期 `YYYY-MM-DD`（服务器时区）。
 - 图片 `id` 为 16 位十六进制字符串，长期稳定。
 - `DELETE /images/{id}` 与批量删除是软删除（回收站保留 30 天后自动彻底删除）；彻底删除走 `DELETE /trash/{id}` / `POST /trash/empty`（需读写 Key）。
-- API 不提供密码、API Key、会话、设置与偏好的读写；这些只能在网页端操作。
-- 发布包文案的手工编辑、AI 候选文案、清理旧发布包也仍是网页端操作；API 只提供状态切换与整篇重新生成。
 - 内部接口 `/api/*`（网页端/puller 使用）不在本文档范围，不要依赖。
+
+## 仅网页端（API 有意不提供）
+
+以下操作**故意不进 API**，只能登录网页端做，原因是它们要么涉及凭据/
+会话安全，要么是低频的人工管理动作，不该让一把 API Key 拿到：
+
+- **登录密码**的校验与修改；**API Key** 的创建/吊销/列表（Key 不能管理 Key）。
+- **登录会话/设备**列表与下线。
+- **一切设置里的密钥与连接配置**：GitHub LFS（PAT）、Filebase
+  （Access/Secret Key）、AI 文案（API Key、模型、风格模板）、夸克/OpenList
+  （地址、账号、密码、Token、默认目录、「设为默认位置」、连接测试）。
+  API 只给夸克的状态/浏览/建文件夹/同步，响应永不带凭据。
+- **偏好设置**（外观、密度等）的读写——那是浏览器 UI 的事。
+- **ComfyUI 来源**的添加/编辑/删除/启停（API 只读状态）；
+  puller 的上报接口（拉图结果、来源状态、备份报告）走内部 upload token，不走 API Key。
+- **发布包文案的手工编辑、AI 候选文案、清理旧发布包**：API 只提供状态切换与整篇重新生成。
+- **分享链接 token 的找回**：只存哈希，创建时显示一次，丢了只能撤销重建（网页端同样如此）。

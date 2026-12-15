@@ -1579,6 +1579,101 @@ def qk_status():
             "last_result": QK_STATE["last_result"] or
                            state.get("last_result")}
 
+def qk_status_public():
+    """Quark status for API v1: destinations + sync outcome only.
+    Never carries the OpenList base_url, username, password or token
+    (not even masked) — those stay web-settings-only."""
+    st = qk_status()
+    return {"configured": st["configured"],
+            "default_dir": st["remote_dir"],
+            "last_target_dir": st["last_target_dir"],
+            "last_date_subfolder": st["last_date_subfolder"],
+            "synced_count": st["synced"],
+            "syncing": st["syncing"],
+            "last_error": st["last_error"],
+            "last_run_at": st["last_run_at"],
+            "last_result": st["last_result"]}
+
+def backup_status_public():
+    """Whitelisted backup report (written by the backup job via the
+    upload token): at/ok/files/bytes/error only, types coerced, so a
+    stray field in backup_status.json can never leak via the API."""
+    d = load_json(BACKUP_STATUS, None)
+    if not isinstance(d, dict):
+        return None
+    def _int(v):
+        try: return max(0, int(v))
+        except (TypeError, ValueError): return 0
+    return {"at": _int(d.get("at")), "ok": bool(d.get("ok")),
+            "files": _int(d.get("files")), "bytes": _int(d.get("bytes")),
+            "error": str(d.get("error") or "")[:300]}
+
+def source_public(s):
+    """ComfyUI source for API v1: identity + pull status, no tokens.
+    The URL is re-normalized and any userinfo stripped (stored URLs
+    already drop query/fragment via normalize_source_url)."""
+    url = normalize_source_url(s.get("url") or "") or ""
+    if url:
+        u = urllib.parse.urlparse(url)
+        if u.username or u.password:
+            host = u.hostname or ""
+            if u.port: host += ":%d" % u.port
+            url = urllib.parse.urlunparse(
+                (u.scheme, host, u.path, "", "", ""))
+    return {"id": s.get("id", ""), "name": s.get("name", ""),
+            "url": url, "enabled": bool(s.get("enabled", True)),
+            "status": s.get("status", "unknown"),
+            "last_ok_at": s.get("last_ok_at"),
+            "last_check_at": s.get("last_check_at"),
+            "last_error": str(s.get("last_error") or "")[:200],
+            "pulled_count": s.get("pulled_count", 0),
+            "created_at": s.get("created_at")}
+
+def _prompt_tokens(t):
+    return set(w for w in re.split(
+        r"[^a-z0-9\u4e00-\u9fff]+", str(t or "").lower())
+        if len(w) > 1)
+
+def group_images(items):
+    """Server-side port of the web UI's groupImages (index.html),
+    same conservative rule: exact same prompt, or prompt token
+    Jaccard >= 0.88 AND (shared tag or <= 2 days apart). Input order
+    is preserved inside groups; groups sort by newest member first.
+    Returns (groups, singles) as lists of items."""
+    groups, used = [], set()
+    by_prompt = {}
+    for i in items:
+        k = (i.get("prompt") or "").strip().lower()
+        if k: by_prompt.setdefault(k, []).append(i)
+    for m in by_prompt.values():
+        if len(m) >= 2:
+            groups.append(m)
+            used.update(i["id"] for i in m)
+    rest = [i for i in items
+            if i["id"] not in used and (i.get("prompt") or "").strip()]
+    toks = {i["id"]: _prompt_tokens(i.get("prompt")) for i in rest}
+    for a in range(len(rest)):
+        if rest[a]["id"] in used: continue
+        grp = [rest[a]]
+        for b in range(a + 1, len(rest)):
+            if rest[b]["id"] in used: continue
+            A, B = toks[rest[a]["id"]], toks[rest[b]["id"]]
+            if not A or not B: continue
+            jac = len(A & B) / len(A | B)
+            shared_tag = bool(set(rest[a].get("tags") or [])
+                              & set(rest[b].get("tags") or []))
+            close_time = abs((rest[a].get("uploaded_at") or 0)
+                             - (rest[b].get("uploaded_at") or 0)) \
+                <= 2 * 86400
+            if jac >= 0.88 and (shared_tag or close_time):
+                grp.append(rest[b])
+        if len(grp) >= 2:
+            groups.append(grp)
+            used.update(i["id"] for i in grp)
+    groups.sort(key=lambda g: max(i.get("uploaded_at") or 0
+                                  for i in g), reverse=True)
+    return groups, [i for i in items if i["id"] not in used]
+
 
 def share_token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -3225,6 +3320,48 @@ def openapi_spec():
                        "public url once", "write")},
         "/shares/{id}": {"delete": op("Revoke a share link",
                                       "write")},
+        "/images/changes": {"get": dict(
+            op("Incremental feed: images with uploaded_at >= since "
+               "(max 100, newest first); since=0 uses total like the "
+               "web live-refresh poll"),
+            parameters=[
+                {"name": "since", "in": "query",
+                 "schema": {"type": "integer", "minimum": 0,
+                            "default": 0}},
+                {"name": "total", "in": "query",
+                 "description": "Known total, only with since=0",
+                 "schema": {"type": "integer", "minimum": 0,
+                            "default": 0}}])},
+        "/groups": {"get": op(
+            "Similar-image groups (same rule as the web UI: exact "
+            "prompt, or token Jaccard >= 0.88 with shared tag / "
+            "<=2 days apart) + single ids")},
+        "/storage": {"get": op(
+            "Storage breakdown (images/thumbs/previews/packages/"
+            "trash bytes, quota, percent, last backup report)")},
+        "/sources/status": {"get": op(
+            "ComfyUI source instances and pull status (no tokens)")},
+        "/backup/status": {"get": op(
+            "Last backup job report {at, ok, files, bytes, error} "
+            "or backup=null when none reported yet")},
+        "/quark/status": {"get": op(
+            "Quark/OpenList backup status: configured, default/last "
+            "destination, last sync result; no credentials, no "
+            "base_url/username")},
+        "/quark/list": {"post": op(
+            "Browse remote folders {path} (read-only despite POST: "
+            "never creates anything; read scope is enough)")},
+        "/quark/mkdir": {"post": op(
+            "Create one remote folder {path} or {path, name}",
+            "write")},
+        "/quark/sync": {"post": op(
+            "Sync selected images to Quark {image_ids, target_dir?, "
+            "date_subfolder?}; plaintext metadata-stripped copies, "
+            "explicit call only, remote files never deleted; "
+            "202 when started, poll /quark/sync/status", "write")},
+        "/quark/sync/status": {"get": op(
+            "Quark sync progress: syncing/last_run_at/last_result/"
+            "last_error (also included in /quark/status)")},
     }
     return {"openapi": "3.0.3",
             "info": {"title": "sorrel Gallery API", "version": "1.0.0",
@@ -3701,7 +3838,12 @@ class H(BaseHTTPRequestHandler):
                            extra={"Retry-After": str(retry)})
             return True
         touch_api_key(key["id"])
-        if method != "GET" and key.get("scope") != "write":
+        # POST /quark/list is a read-only browse (path in the body,
+        # zero remote writes), so a read key may use it; every other
+        # non-GET still needs write scope.
+        read_only_post = (method == "POST" and sub == "/quark/list")
+        if method != "GET" and not read_only_post \
+                and key.get("scope") != "write":
             self.api_error("forbidden",
                            "this API key is read-only", 403)
             return True
@@ -4500,6 +4642,183 @@ class H(BaseHTTPRequestHandler):
                 drop_legacy_package_zip(m.group(1))
             return self.send_json({"ok": True, "deleted": True,
                                    "id": m.group(1)})
+        # ---- batch 3: changes / groups / status / quark ----
+        if sub == "/images/changes" and method == "GET":
+            def _nonneg(name):
+                v = q1(name, "0")
+                return int(v) if re.match(r"^\d+$", v or "") else None
+            since, known = _nonneg("since"), _nonneg("total")
+            if since is None or known is None:
+                return self.api_error(
+                    "bad_request",
+                    "since/total must be non-negative integers", 400)
+            items = sorted(items_all(),
+                           key=lambda i: i["uploaded_at"], reverse=True)
+            if since > 0:
+                new = [i for i in items
+                       if i["uploaded_at"] >= since][:100]
+            else:
+                new = items[:max(0, min(len(items) - known, 100))]
+            return self.send_json({
+                "total": len(items), "since": since,
+                "latest": items[0]["uploaded_at"] if items else 0,
+                "items": [self.api_image(i) for i in new]})
+        if sub == "/groups" and method == "GET":
+            items = sorted(items_all(),
+                           key=lambda i: i["uploaded_at"], reverse=True)
+            groups, singles = group_images(items)
+            return self.send_json({
+                "total_images": len(items),
+                "groups": [{
+                    "count": len(g), "cover_id": g[0]["id"],
+                    "prompt": g[0].get("prompt", ""),
+                    "latest_at": max(i.get("uploaded_at") or 0
+                                     for i in g),
+                    "image_ids": [i["id"] for i in g]}
+                    for g in groups],
+                "singles_count": len(singles),
+                "single_ids": [i["id"] for i in singles]})
+        if sub == "/storage" and method == "GET":
+            with INDEX_LOCK: cleanup_expired_trash()
+            st = storage_info()
+            return self.send_json({
+                "parts": st["parts"], "total": st["total"],
+                "quota": st["quota"], "percent": st["percent"],
+                "backup": backup_status_public()})
+        if sub == "/sources/status" and method == "GET":
+            with INDEX_LOCK: sources = load_sources()
+            return self.send_json(
+                {"sources": [source_public(s) for s in sources]})
+        if sub == "/backup/status" and method == "GET":
+            return self.send_json({"backup": backup_status_public()})
+        if sub == "/quark/status" and method == "GET":
+            return self.send_json(qk_status_public())
+        if sub == "/quark/sync/status" and method == "GET":
+            st = qk_status_public()
+            return self.send_json({
+                "configured": st["configured"],
+                "syncing": st["syncing"],
+                "last_run_at": st["last_run_at"],
+                "last_result": st["last_result"],
+                "last_error": st["last_error"]})
+        if sub in ("/quark/list", "/quark/mkdir", "/quark/sync") \
+                and method == "POST":
+            raw = self.read_body()
+            if raw.strip():
+                try: d = json.loads(raw)
+                except Exception: d = None
+            else:
+                d = {}
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            if not qk_configured():
+                return self.api_error(
+                    "not_configured",
+                    "quark backup is not configured (set it up in "
+                    "the web settings first)", 409)
+            if sub == "/quark/list":
+                unknown = set(d) - {"path"}
+                if unknown:
+                    return self.api_error(
+                        "bad_request", "unknown field(s): %s"
+                        % ", ".join(sorted(unknown)), 400)
+                path = d.get("path", "/")
+                if not isinstance(path, str):
+                    return self.api_error(
+                        "bad_request", "path must be a string", 400)
+                try:
+                    qk_sanitize_remote_path(path, default="/")
+                except LfsError as e:
+                    return self.api_error("bad_request", str(e), 400)
+                try:
+                    # read-only browse: never creates remote folders
+                    return self.send_json(
+                        {"ok": True, **qk_list_folders(path)})
+                except LfsError as e:
+                    return self.api_error("upstream_error", str(e), 422)
+            if sub == "/quark/mkdir":
+                unknown = set(d) - {"path", "name"}
+                if unknown:
+                    return self.api_error(
+                        "bad_request", "unknown field(s): %s"
+                        % ", ".join(sorted(unknown)), 400)
+                path, name = d.get("path"), d.get("name")
+                if not isinstance(path, str) or not path.strip():
+                    return self.api_error(
+                        "bad_request", "path (string) required", 400)
+                if name is not None and not isinstance(name, str):
+                    return self.api_error(
+                        "bad_request", "name must be a string", 400)
+                try:
+                    if name is None:
+                        # {path} = full path of the folder to create
+                        full = qk_sanitize_remote_path(path, default="/")
+                        if full == "/":
+                            raise LfsError("不能创建根目录")
+                        path, name = full.rsplit("/", 1)
+                        path = path or "/"
+                    qk_sanitize_remote_path(path, default="/")
+                    qk_validate_folder_name(name)
+                except LfsError as e:
+                    return self.api_error("bad_request", str(e), 400)
+                try:
+                    return self.send_json(
+                        {"ok": True, **qk_mkdir(path, name)}, 201)
+                except LfsError as e:
+                    code = 409 if "已存在" in str(e) else 422
+                    return self.api_error(
+                        "conflict" if code == 409 else "upstream_error",
+                        str(e), code)
+            # POST /quark/sync (write scope enforced in handle_api_v1)
+            unknown = set(d) - {"image_ids", "target_dir",
+                                "date_subfolder"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            ids = d.get("image_ids")
+            if not isinstance(ids, list) or not ids:
+                return self.api_error(
+                    "bad_request",
+                    "image_ids (non-empty list) required", 400)
+            if len(ids) > 500:
+                return self.api_error(
+                    "bad_request",
+                    "at most 500 images per sync; split the call", 400)
+            if not all(isinstance(i, str) and re.match(
+                    r"^[A-Za-z0-9_-]{1,64}$", i) for i in ids):
+                return self.api_error(
+                    "bad_request", "image_ids format invalid", 400)
+            target_dir = d.get("target_dir")
+            if target_dir is not None:
+                if not isinstance(target_dir, str) \
+                        or not target_dir.strip():
+                    return self.api_error(
+                        "bad_request",
+                        "target_dir must be a non-empty string", 400)
+                try:
+                    target_dir = qk_sanitize_remote_path(
+                        target_dir, default="/")
+                except LfsError as e:
+                    return self.api_error("bad_request", str(e), 400)
+            date_sub = d.get("date_subfolder", True)
+            if not isinstance(date_sub, bool):
+                return self.api_error(
+                    "bad_request",
+                    "date_subfolder must be a boolean", 400)
+            try:
+                started = qk_sync_selected(
+                    ids, target_dir=target_dir, date_subfolder=date_sub)
+            except LfsError as e:
+                return self.api_error("bad_request", str(e), 400)
+            st = qk_status_public()
+            return self.send_json(
+                {"ok": True, "started": started,
+                 "total": len(dict.fromkeys(ids)),
+                 "target_dir": target_dir or st["default_dir"],
+                 "date_subfolder": date_sub, "syncing": st["syncing"]
+                 or started},
+                202 if started else 200)
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
