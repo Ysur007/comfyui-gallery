@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-16.3">
+<meta name="gallery-build" content="2026-12-16.4">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -832,11 +832,106 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 #favgroupsheet,#favgroupmanage{z-index:32}
 @media(max-width:699px){.fg-new button{padding:10px 12px}
  .fg-manage-row button{padding:10px 11px}}
+
+/* ============================================================
+   Redesign 2026-12-16: content-first gallery system.
+   Baseline: Apple DESIGN.md (awesome-design-md) adapted to a
+   personal photo gallery — parchment canvas, white surfaces,
+   one Action Blue, pill actions, frosted chrome, system type,
+   photography leads and UI recedes. Tokens drive both themes;
+   theme flip stays same-frame (.theme-switching kills motion).
+   ============================================================ */
+:root{--r-sm:8px;--r-md:12px;--r-lg:18px;--r-xl:22px;
+ --shadow-card:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05);
+ --shadow-pop:rgba(0,0,0,.18) 0 16px 40px;
+ --ease:cubic-bezier(.22,1,.36,1)}
+html[data-theme="dark"]{--shadow-card:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+ --shadow-pop:rgba(0,0,0,.6) 0 16px 40px}
+body{font-size:15px}
+h1,h2,h3{letter-spacing:-.02em}
+/* header: quiet frosted bar, title left, actions right, one row */
+header{padding:14px 20px 12px}
+.topbar h1{font-size:22px;font-weight:600}
+.topbar h1 #count{font-size:13px;font-variant-numeric:tabular-nums}
+.actions button{min-height:40px;padding:8px 16px;font-weight:500}
+#refreshbtn{background:transparent;border-color:transparent}
+#refreshbtn:hover{background:rgba(0,102,204,.08)}
+html[data-theme="dark"] #refreshbtn:hover{background:rgba(41,151,255,.14)}
+.toolbar{margin-top:12px}
+#q{background:var(--canvas);min-height:44px;padding-left:18px}
+.filters select,.filters .chip{min-height:40px}
+#cats .chip,#favgroupbar .chip{min-height:36px;padding:7px 15px;white-space:nowrap;flex:none}
+/* cards: image leads, meta whispers, one soft shadow */
+.card{border-radius:var(--r-lg);box-shadow:var(--shadow-card)}
+.card:hover{transform:translateY(-3px)}
+#grid.rows .card{border-radius:var(--r-md);box-shadow:none}
+.card.sel{outline:3px solid var(--accent);outline-offset:-3px}
+.meta{padding:11px 14px 13px}
+.star{width:40px;height:40px;min-height:40px}
+#grid.rows .card.narrow .star{width:40px;height:40px;min-height:40px;top:2px;right:2px}
+#grid.rows .card.narrow .check{width:40px;height:40px;min-height:40px;top:0;left:0}
+.empty{padding:72px 24px}
+.empty h2{font-size:22px}
+#drop{border-radius:var(--r-lg);background:var(--canvas);border-color:var(--hairline)}
+/* login: centered card on parchment, brand mark, quiet */
+#login{max-width:380px;margin:15vh auto 0;padding:44px 36px 36px;
+ border-radius:var(--r-xl);box-shadow:var(--shadow-card);
+ border:1px solid var(--hairline);position:relative}
+#login .mark{width:56px;height:56px;margin:0 auto 16px;border-radius:16px;
+ background:var(--ink);color:var(--parchment);display:flex;align-items:center;
+ justify-content:center}
+#login .mark svg{width:30px;height:30px}
+#login h1{font-size:26px;margin:0 0 4px}
+#login .sub{margin:0 0 26px;font-size:14px}
+#login .pwrow{position:relative;margin:0 0 12px}
+#login .pwrow input{width:100%;margin:0;text-align:left;padding:12px 48px 12px 18px;min-height:48px}
+#login .eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);
+ width:44px;height:44px;min-height:44px;padding:0;border:none;background:transparent;
+ color:var(--muted);border-radius:50%;display:flex;align-items:center;justify-content:center}
+#login .eye:hover{background:rgba(128,128,140,.12)}
+#login .eye svg{width:21px;height:21px}
+#login button[type=submit]{width:100%;min-height:48px;font-size:16px;font-weight:600}
+#login button[type=submit]:disabled{opacity:.55;cursor:default;transform:none}
+#lerr{min-height:20px;margin:12px 0 0;font-size:13.5px}
+#login.shake{animation:loginshake .4s var(--ease)}
+@keyframes loginshake{0%,100%{transform:none}25%{transform:translateX(-7px)}55%{transform:translateX(6px)}80%{transform:translateX(-3px)}}
+@media(max-width:699px){
+ /* mobile header: title+count one line, actions equal row below,
+    never squeezed; upload stays primary */
+ header{padding:12px 14px 10px}
+ .topbar{flex-direction:column;align-items:stretch;gap:10px;flex-wrap:nowrap}
+ .topbar h1{font-size:20px;display:flex;align-items:baseline;gap:2px;white-space:nowrap;overflow:hidden}
+ .actions{margin:0;display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px}
+ .actions button{min-height:44px;padding:8px 4px;font-size:14px;justify-content:center;display:inline-flex;align-items:center}
+ .morewrap{display:contents}
+ #morebtn{width:100%}
+ #moremenu{top:calc(100% + 8px);min-width:230px}
+ .toolbar{gap:8px;margin-top:10px}
+ #q{min-height:44px;font-size:16px} /* 16px stops iOS focus zoom */
+ /* filters: one scroll row with fade hint, compact segmented */
+ .filters{position:relative;overflow-x:auto;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);
+  mask-image:linear-gradient(90deg,#000 92%,transparent);
+  padding-right:28px}
+ .filters select,.filters .chip{min-height:40px;flex:none}
+ .layoutseg{padding:3px}
+ .layoutseg button{min-height:34px;padding:5px 12px}
+ #cats{margin-top:8px;gap:6px;
+  -webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);
+  mask-image:linear-gradient(90deg,#000 92%,transparent);padding-right:24px}
+ #cats .chip{min-height:36px;padding:7px 14px}
+ #favgroupbar{-webkit-mask-image:linear-gradient(90deg,#000 92%,transparent);
+  mask-image:linear-gradient(90deg,#000 92%,transparent);padding-right:24px}
+ #grid{padding:10px;column-gap:10px}
+ .card{margin-bottom:10px;border-radius:14px}
+ .meta{padding:9px 11px 11px}
+ #login{margin:12vh 16px 0;padding:38px 26px 30px}
+}
 </style></head><body>
-<form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
+<form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3.5 3.5L16 13l4 4"/></svg></div><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
 <input id="loginuser" type="text" name="username" autocomplete="username" value="gallery" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;pointer-events:none;height:0;margin:0;padding:0;border:0">
-<input id="pw" type="password" name="password" autocomplete="current-password" placeholder="密码" aria-label="密码">
-<button class="primary" type="submit">登录</button><p id="lerr"></p></form>
+<div class="pwrow"><input id="pw" type="password" name="password" autocomplete="current-password" placeholder="密码" aria-label="密码"><button class="eye" type="button" id="pweye" aria-label="显示密码" aria-pressed="false" onclick="togglePwEye()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+<button class="primary" type="submit" id="loginbtn">登录</button><p id="lerr" role="alert"></p></form>
 <div id="app" style="display:none"><div id="view-home">
 <header><div class="wrap">
 <div class="topbar"><h1>sorrel 图库<span id="count"></span></h1>
@@ -863,7 +958,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 <div class="toolbar">
 <input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
 <div class="filters">
-<span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')">横向瀑布流</button><button id="layout-masonry" onclick="setLayout('masonry')">纵向瀑布流</button></span>
+<span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')" title="横向瀑布流" aria-label="横向瀑布流">横向</button><button id="layout-masonry" onclick="setLayout('masonry')" title="纵向瀑布流" aria-label="纵向瀑布流">纵向</button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
 <select id="sort" aria-label="排序" onchange="render()">
 <option value="new">时间 新→旧</option><option value="old">时间 旧→新</option>
@@ -902,7 +997,7 @@ html[data-theme="dark"] .qkerr{color:#ff6961}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.3</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.4</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1398,9 +1493,21 @@ async function loadSettingsData(){
   $('stbody').value=st.body_structure||'';$('sttags').value=st.fixed_tags||'';
   $('stbanned').value=st.banned_words||''}catch(e){}}
 function basePath(){const p=location.pathname;return p.endsWith('/')?p:p.slice(0,p.lastIndexOf('/')+1)}
-async function login(){const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,base:basePath()})});
- if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute)}
- else{let m='密码不对';try{m=(await r.json()).error||m}catch(e){}$('lerr').textContent=m}}
+function togglePwEye(){const pw=$('pw'),eye=$('pweye');
+ const show=pw.type==='password';pw.type=show?'text':'password';
+ eye.setAttribute('aria-pressed',String(show));
+ eye.setAttribute('aria-label',show?'隐藏密码':'显示密码');pw.focus()}
+async function login(){const btn=$('loginbtn');
+ if(btn.disabled)return;btn.disabled=true;btn.textContent='登录中…';
+ $('lerr').textContent='';
+ try{const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,base:basePath()})});
+  if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute);return}
+  let m='密码不对';try{m=(await r.json()).error||m}catch(e){}
+  $('lerr').textContent=m;
+  const card=$('login');card.classList.remove('shake');void card.offsetWidth;
+  card.classList.add('shake');$('pw').select();
+ }catch(e){$('lerr').textContent='网络错误，请重试'}
+ finally{btn.disabled=false;btn.textContent='登录'}}
 function openLogout(){$('logoutsheet').classList.add('show');pushLayer('logout',fp=>closeLogout(fp))}
 function closeLogout(fp){$('logoutsheet').classList.remove('show');if(!fp)popLayerEntry('logout')}
 async function confirmLogout(btn){btn.disabled=true;await logout();btn.disabled=false}
@@ -3304,6 +3411,7 @@ protectSearchInput($('q'));
 observeLoadMore();
 $('q').value=''; /* drop browser-autofilled username/password-manager text */
 $('app').style.display='block';
+if(innerWidth<700)$('q').placeholder='搜索提示词 / 标签 / 模型 / 种子';
 load().then(()=>{applyRoute();resumeRefresh();startLiveRefresh()}).catch(e=>{startLiveRefresh();
  if(e!==0){$('grid').removeAttribute('aria-busy');$('grid').innerHTML='<div class="empty"><h2>加载失败</h2><p>网络或服务器暂时不可用，刷新页面重试。</p></div>'}});
 </script></body></html>
