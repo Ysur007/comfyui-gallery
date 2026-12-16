@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-17.2">
+<meta name="gallery-build" content="2026-12-17.3">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -1116,6 +1116,48 @@ button .ic{margin:0}
  #lbbar button.lbstar{padding:6px 1px}
  #lbbar button.lbstar .ic{width:15px;height:15px}
 }
+/* ---- AI 修图工具箱 (Group C) ---- */
+#editsheet{z-index:27}
+#editsheet .modal-card{width:min(520px,100%)}
+.edit-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 4px}
+.edit-tools button{display:flex;align-items:center;gap:9px;text-align:left;border-radius:14px;padding:12px 14px;min-height:52px;font-weight:600}
+.edit-tools button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.edit-tools button .ic{flex:none}
+.edit-label{display:block;font-size:13px;color:var(--muted);margin:16px 0 7px}
+.edit-srcstrip{display:flex;gap:8px;overflow-x:auto;padding:2px;scrollbar-width:none}
+.edit-srcstrip::-webkit-scrollbar{display:none}
+.edit-thumb{flex:none;width:58px;height:58px;min-height:58px;padding:0;border-radius:12px;overflow:hidden;border:2px solid transparent;background:var(--pearl)}
+.edit-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.edit-thumb.on{border-color:var(--accent)}
+.edit-srcname{font-size:12.5px;color:var(--muted);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.edit-grid .edit-label{margin-top:12px}
+#editsheet select,#editsheet input[type=text],#editsheet input[type=number]{width:100%}
+#editsheet input[type=range]{width:100%;padding:0;border:none;background:transparent;min-height:44px}
+#editsheet input[type=color]{width:100%;height:48px;padding:4px;border-radius:14px}
+.edit-val{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600}
+.edit-seg{display:flex;gap:6px;flex-wrap:wrap}
+.edit-seg button{flex:1;min-height:44px;padding:8px 6px;font-size:13.5px;white-space:nowrap}
+.edit-seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.edit-note{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:10px}
+.edit-alert{display:none;border-radius:14px;padding:13px 15px;font-size:13.5px;line-height:1.65;margin-top:16px;background:#fff4e0;color:#7a5200}
+.edit-alert.show{display:block}
+.edit-alert.err{background:#ffe9e7;color:#a30d00}
+.edit-alert.ok{background:#e4f6e4;color:#146c2e}
+.edit-alert ul{margin:6px 0 0;padding-left:18px}
+html[data-theme="dark"] .edit-alert{background:rgba(255,159,10,.16);color:#ffb340}
+html[data-theme="dark"] .edit-alert.err{background:rgba(255,69,58,.16);color:#ff6961}
+html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d158}
+#editjob{display:none;margin-top:16px;border:1px solid var(--hairline);border-radius:16px;padding:15px}
+#editjob.show{display:block}
+#editjob .ej-head{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
+#editjob .ej-head img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex:none;background:var(--pearl)}
+.edit-progress{height:8px;border-radius:999px;background:var(--pearl);overflow:hidden;margin:11px 0 6px}
+.edit-progress i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .4s}
+#editjob .ej-meta{font-size:12.5px;color:var(--muted);line-height:1.6;word-break:break-word}
+#editjob .ej-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+#editjob .ej-actions button{flex:1;min-height:46px;white-space:nowrap}
+#edit-submit,#editjob .ej-actions button{display:flex;align-items:center;justify-content:center;gap:8px}
 
 /* ---- AI tagging + semantic search ---- */
 .searchseg{flex:none}
@@ -1134,7 +1176,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 .setrow .txt b{display:block;font-size:14.5px}
 .setrow .txt p{margin:2px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
 @media(max-width:640px){.searchseg button{padding:8px 10px}}
-</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-jobs" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><path d="M3.8 6h.01M3.8 12h.01M3.8 18h.01"/></symbol><symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5M15 4l.7 1.8L17.5 6.5l-1.8.7L15 9l-.7-1.8L12.5 6.5l1.8-.7zM19.5 11l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5zM6 3.5l.4 1.1 1.1.4-1.1.4L6 6.5l-.4-1.1L4.5 5l1.1-.4z"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol></defs></svg>
+</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-jobs" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><path d="M3.8 6h.01M3.8 12h.01M3.8 18h.01"/></symbol><symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5M15 4l.7 1.8L17.5 6.5l-1.8.7L15 9l-.7-1.8L12.5 6.5l1.8-.7zM19.5 11l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5zM6 3.5l.4 1.1 1.1.4-1.1.4L6 6.5l-.4-1.1L4.5 5l1.1-.4z"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol><symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.8L20 19M8.2 15.2L20 5"/></symbol><symbol id="i-eraser" viewBox="0 0 24 24"><path d="M7 20h13M5.5 15.5L14 7l4.5 4.5-6 6H8zM11 10l4.5 4.5"/></symbol></defs></svg>
 <form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3.5 3.5L16 13l4 4"/></svg></div><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
 <input id="loginuser" type="text" name="username" autocomplete="username" value="gallery" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;pointer-events:none;height:0;margin:0;padding:0;border:0">
 <div class="pwrow"><input id="pw" type="password" name="password" autocomplete="current-password" placeholder="密码" aria-label="密码"><button class="eye" type="button" id="pweye" aria-label="显示密码" aria-pressed="false" onclick="togglePwEye()"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
@@ -1211,7 +1253,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.2</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.3</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1404,6 +1446,12 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button onclick="closeLbMenu();editTags()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>改标签/分类</span></button>
 <button onclick="closeLbMenu();compareWithNext()" title="与列表中的下一张左右对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>与下一张对比</span></button>
 <button id="lborig" onclick="loadOrig()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-image"/></svg><span>查看原图</span></button></div>
+<h4>AI 修图工具箱</h4><div class="mrow">
+<button onclick="closeLbMenu();openEditToolbox('upscale')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-wand"/></svg><span>高清修复</span></button>
+<button onclick="closeLbMenu();openEditToolbox('outpaint')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-expand"/></svg><span>扩图</span></button>
+<button onclick="closeLbMenu();openEditToolbox('bgremove')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-scissors"/></svg><span>抠图换背景</span></button>
+<button onclick="closeLbMenu();openEditToolbox('inpaint')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-eraser"/></svg><span>去水印</span></button>
+<button onclick="closeLbMenu();compareEditPair()" title="原图与修图结果左右对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>修图前后对比</span></button></div>
 <h4>播放与显示</h4><div class="mrow">
 <button id="playbtn" onclick="togglePlay()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-play"/></svg><span>幻灯片</span></button>
 <select id="interval" aria-label="幻灯片间隔" onchange="restartPlay()"><option value="2000">2秒</option><option value="3000" selected>3秒</option><option value="5000">5秒</option></select>
@@ -1412,6 +1460,12 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button onclick="nav(1)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-chev-r"/></svg><span>下一张</span></button></div>
 <h4>危险操作</h4><div class="mrow">
 <button class="danger" onclick="closeLbMenu();del()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-trash"/></svg><span>删除</span></button></div>
+</div></div>
+<div id="editsheet" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="edittitle" onclick="if(event.target===this)closeEditToolbox()">
+<div class="modal-card">
+<h3 id="edittitle">AI 修图工具箱</h3>
+<p id="editdesc">用 ComfyUI 修这张图，结果入库为一张新图，原图不动。</p>
+<div id="editbody"></div>
 </div></div>
 <div id="compare" role="dialog" aria-modal="true" aria-label="双图对比">
 <div id="cmpstage">
@@ -1942,6 +1996,272 @@ function compareWithNext(){if(shown.length<2){
  openCompare(shown[cur],shown[(cur+1)%shown.length])}
 function swapCompare(){[cmpA,cmpB]=[cmpB,cmpA];syncCompare()}
 function closeCompare(fp){$('compare').classList.remove('show');cmpA=cmpB=null;if(!fp)popLayerEntry('compare')}
+/* ---- AI 修图工具箱 (Group C): detail More -> toolbox sheet ----
+   Submits edit jobs (shared contract: GET api/jobs, cancel/retry),
+   preflight lists missing ComfyUI nodes/models before submit, done
+   jobs open the existing A/B compare as before/after. */
+const EDIT_TOOLS=[
+ {id:'upscale',label:'高清修复',icon:'wand',desc:'放大并修复细节，生成一张新的高清图'},
+ {id:'outpaint',label:'扩图',icon:'expand',desc:'向选定方向扩展画面并补全内容'},
+ {id:'bgremove',label:'抠图换背景',icon:'scissors',desc:'抠出主体，换成透明 / 纯色 / 另一张图背景'},
+ {id:'inpaint',label:'去水印',icon:'eraser',desc:'整图重绘修复水印、文字与瑕疵（免蒙版）'}];
+let editState=null,editPollTimer=null,editSources=[];
+const editToolMeta=id=>EDIT_TOOLS.find(t=>t.id===id)||EDIT_TOOLS[0];
+function openEditToolbox(tool){
+ const curItem=shown[cur];if(!curItem){toast('先打开一张图再修图');return}
+ editState={tool:tool||'upscale',sourceImageId:curItem.id,comfySourceId:'',
+  jobId:null,preflight:null,preflightBusy:false,submitting:false,
+  values:{scale:'2',denoise:'',direction:'all',amount:'256',
+   bg_mode:'color',bg_color:'#ffffff',bg_image_id:'',prompt:''}};
+ $('editsheet').classList.add('show');
+ pushLayer('editsheet',fp=>closeEditToolbox(fp));
+ renderEditPanel();loadEditSources()}
+function closeEditToolbox(fp){
+ $('editsheet').classList.remove('show');
+ if(editPollTimer){clearInterval(editPollTimer);editPollTimer=null}
+ if(!fp)popLayerEntry('editsheet')}
+async function loadEditSources(){
+ try{const r=await api('api/edit/tools');const d=await r.json();
+  editSources=(d.sources||[]).filter(s=>s.enabled);
+  if(editState&&!editState.comfySourceId&&editSources.length)
+   editState.comfySourceId=editSources[0].id;
+  renderEditPanel();runEditPreflight()}
+ catch(e){if(e!==0){renderEditPanel();
+  showEditAlert('err','修图工具信息加载失败，检查图库服务是否已更新并重启。')}}}
+function editSourceItem(){return items.find(i=>i.id===editState.sourceImageId)
+ ||shown[cur]}
+function readEditValues(){
+ if(!editState)return;
+ const v=editState.values;
+ [['scale','edit-scale'],['direction','edit-direction'],
+  ['amount','edit-amount'],['bg_color','edit-bgcolor'],
+  ['bg_image_id','edit-bgimage'],['prompt','edit-prompt']]
+  .forEach(([k,id])=>{const el=$(id);if(el)v[k]=el.value});
+ const dn=$('edit-denoise');if(dn)v.denoise=dn.value}
+function editParams(){
+ readEditValues();const v=editState.values,p={};
+ if(v.prompt.trim())p.prompt=v.prompt.trim();
+ if(editState.tool==='upscale'){p.scale=+v.scale;
+  p.denoise=v.denoise===''?0.35:+v.denoise}
+ else if(editState.tool==='outpaint'){p.direction=v.direction;
+  p.amount=+v.amount;p.denoise=v.denoise===''?0.85:+v.denoise}
+ else if(editState.tool==='bgremove'){p.bg_mode=v.bg_mode;
+  p.bg_color=v.bg_color;if(v.bg_mode==='image')p.bg_image_id=v.bg_image_id}
+ else if(editState.tool==='inpaint'){
+  p.denoise=v.denoise===''?0.8:+v.denoise}
+ return p}
+function denoiseField(def,min,max){
+ const v=editState.values.denoise===''?def:editState.values.denoise;
+ return `<label class="edit-label" for="edit-denoise">重绘强度 <span class="edit-val" id="edit-denoise-val">${(+v).toFixed(2)}</span>（越大改得越多）</label>
+ <input id="edit-denoise" name="edit-denoise" type="range" min="${min}" max="${max}" step="0.05" value="${v}" autocomplete="off" oninput="document.getElementById('edit-denoise-val').textContent=(+this.value).toFixed(2)">`}
+function renderEditPanel(){
+ if(!editState)return;readEditValues();
+ const st=editState,v=st.values,meta=editToolMeta(st.tool);
+ $('edittitle').textContent='AI 修图 · '+meta.label;
+ $('editdesc').textContent=meta.desc+'。结果入库为新图，原图不动。';
+ const src=editSourceItem();
+ const strip=[src,...items.filter(i=>i.id!==st.sourceImageId).slice(0,11)]
+  .filter(Boolean);
+ let h='<div class="edit-tools" role="group" aria-label="修图工具">'
+  +EDIT_TOOLS.map(t=>`<button type="button" class="${t.id===st.tool?'on':''}" aria-pressed="${t.id===st.tool}" onclick="switchEditTool('${t.id}')">${icon(t.icon)}<span>${t.label}</span></button>`).join('')
+  +'</div>';
+ h+='<span class="edit-label">原图（点缩略图可换一张）</span><div class="edit-srcstrip">'
+  +strip.map(i=>`<button type="button" class="edit-thumb ${i.id===st.sourceImageId?'on':''}" title="${esc(i.original_name||i.id)}" aria-label="选原图 ${esc(i.original_name||i.id)}" onclick="pickEditSource('${i.id}')"><img src="thumb/${i.id}" alt=""></button>`).join('')
+  +'</div><div class="edit-srcname">'+esc(src?(src.original_name||src.id):'')
+  +(src&&src.width?' · '+src.width+'×'+src.height:'')+'</div>';
+ if(editSources.length){
+  h+='<label class="edit-label" for="edit-comfy">ComfyUI 地址</label>'
+   +'<select id="edit-comfy" name="edit-comfy" autocomplete="off" onchange="editState.comfySourceId=this.value;runEditPreflight()">'
+   +editSources.map(s=>`<option value="${esc(s.id)}" ${s.id===st.comfySourceId?'selected':''}>${esc(s.name)}${s.status==='error'?'（上次连不上）':''}</option>`).join('')
+   +'</select>'}
+ else h+='<div class="edit-alert err show">还没有可用的 ComfyUI 地址。先到「设置 → ComfyUI 地址」添加并启用一个，再回来修图。</div>';
+ if(st.tool==='upscale'){
+  h+='<div class="edit-grid"><div><label class="edit-label" for="edit-scale">放大倍数</label>'
+   +'<select id="edit-scale" name="edit-scale" autocomplete="off">'
+   +[['1.5','1.5×'],['2','2×'],['3','3×'],['4','4×']].map(([x,t])=>
+     `<option value="${x}" ${v.scale===x?'selected':''}>${t}</option>`).join('')
+   +'</select></div><div>'+denoiseField(0.35,0,1)+'</div></div>'}
+ else if(st.tool==='outpaint'){
+  h+='<span class="edit-label">扩展方向</span><div class="edit-seg" role="group" aria-label="扩展方向">'
+   +[['all','四边'],['left','向左'],['right','向右'],['top','向上'],['bottom','向下']]
+    .map(([x,t])=>`<button type="button" class="${v.direction===x?'on':''}" aria-pressed="${v.direction===x}" onclick="editState.values.direction='${x}';renderEditPanel()">${t}</button>`).join('')
+   +'</div><input id="edit-direction" type="hidden" value="'+esc(v.direction)+'">'
+   +'<div class="edit-grid"><div><label class="edit-label" for="edit-amount">扩展像素（每边）</label>'
+   +'<select id="edit-amount" name="edit-amount" autocomplete="off">'
+   +['128','256','384','512','768','1024'].map(x=>
+     `<option value="${x}" ${v.amount===x?'selected':''}>${x}px</option>`).join('')
+   +'</select></div><div>'+denoiseField(0.85,0.5,1)+'</div></div>'
+   +promptField('补全内容提示词（可空）','例如：延续海边日落，沙滩和海浪')}
+ else if(st.tool==='bgremove'){
+  h+='<span class="edit-label">新背景</span><div class="edit-seg" role="group" aria-label="新背景">'
+   +[['transparent','透明'],['color','纯色'],['image','背景图']]
+    .map(([x,t])=>`<button type="button" class="${v.bg_mode===x?'on':''}" aria-pressed="${v.bg_mode===x}" onclick="editState.values.bg_mode='${x}';renderEditPanel();runEditPreflight()">${t}</button>`).join('')
+   +'</div>';
+  if(v.bg_mode==='color')
+   h+='<label class="edit-label" for="edit-bgcolor">背景颜色</label>'
+    +'<input id="edit-bgcolor" name="edit-bgcolor" type="color" value="'+esc(v.bg_color)+'" autocomplete="off">';
+  if(v.bg_mode==='image'){
+   const opts=items.filter(i=>i.id!==st.sourceImageId).slice(0,60);
+   if(!v.bg_image_id&&opts.length)v.bg_image_id=opts[0].id;
+   h+='<label class="edit-label" for="edit-bgimage">选一张图作背景</label>'
+    +'<select id="edit-bgimage" name="edit-bgimage" autocomplete="off">'
+    +opts.map(i=>`<option value="${i.id}" ${i.id===v.bg_image_id?'selected':''}>${esc(i.original_name||i.id)}${i.width?' · '+i.width+'×'+i.height:''}</option>`).join('')
+    +'</select><div class="edit-note">主体按左上角对齐合成，背景图尺寸和原图接近效果最好。</div>'}}
+ else if(st.tool==='inpaint'){
+  h+=denoiseField(0.8,0.3,1)
+   +promptField('修复提示词（可空）','默认：去掉水印/文字/logo，保持原画风')
+   +'<div class="edit-note">免蒙版整图重绘：强度太低水印去不干净，太高画面会变样，0.7–0.85 比较稳。</div>'}
+ h+='<div id="edit-alert" class="edit-alert" role="alert"></div>';
+ h+='<div id="editjob"></div>';
+ h+='<div class="modal-actions"><button type="button" onclick="closeEditToolbox()">关闭</button>'
+  +'<button type="button" class="primary" id="edit-submit" onclick="submitEditJob()">'
+  +icon(meta.icon)+'<span>开始'+meta.label+'</span></button></div>';
+ $('editbody').innerHTML=h;
+ syncEditSubmit();renderEditJob(st.job)}
+function promptField(label,ph){
+ return '<label class="edit-label" for="edit-prompt">'+label+'</label>'
+  +'<input id="edit-prompt" name="edit-prompt" type="text" maxlength="500" placeholder="'+esc(ph)+'" value="'+esc(editState.values.prompt)+'" autocomplete="off">'}
+function switchEditTool(tool){readEditValues();editState.tool=tool;
+ editState.values.denoise='';editState.preflight=null;
+ renderEditPanel();runEditPreflight()}
+function pickEditSource(id){readEditValues();editState.sourceImageId=id;
+ if(editState.values.bg_image_id===id)editState.values.bg_image_id='';
+ renderEditPanel()}
+function showEditAlert(kind,html){
+ const el=$('edit-alert');if(!el)return;
+ el.className='edit-alert show '+kind;el.innerHTML=html}
+function syncEditSubmit(){
+ const b=$('edit-submit');if(!b||!editState)return;
+ const pf=editState.preflight;
+ b.disabled=editState.submitting||!editSources.length
+  ||editState.preflightBusy||(pf&&!pf.ok)}
+async function runEditPreflight(){
+ if(!editState||!editSources.length)return;
+ const st=editState;st.preflightBusy=true;syncEditSubmit();
+ showEditAlert('','正在检查 ComfyUI 里有没有这个工具需要的节点和模型…');
+ try{
+  const q=new URLSearchParams({tool:st.tool,
+   source_id:st.comfySourceId||'',bg_mode:st.values.bg_mode});
+  const r=await api('api/edit/preflight?'+q.toString());
+  const d=await r.json().catch(()=>({}));
+  if(editState!==st)return;
+  if(!r.ok){st.preflight={ok:false};
+   showEditAlert('err',esc(d.error||'ComfyUI 检查失败'))}
+  else if(d.ok){st.preflight=d;
+   showEditAlert('ok','✓ ComfyUI 里节点和模型都齐，可以开始。')}
+  else{st.preflight=d;
+   const miss=d.missing||{};let itemsHtml='';
+   (miss.nodes||[]).forEach(n=>itemsHtml+='<li>缺节点：'+esc(n)+'</li>');
+   (miss.models||[]).forEach(m=>itemsHtml+='<li>缺模型：'+esc(m.name)
+    +'（'+esc(m.node)+' 的 '+esc(m.input)+'）</li>');
+   showEditAlert('err','<b>还不能跑，ComfyUI 里缺这些：</b><ul>'+itemsHtml
+    +'</ul>装好后重新打开面板，或把 templates/edit/ 里的模板换成你自己的工作流。')}}
+ catch(e){if(e!==0&&editState===st){st.preflight={ok:false};
+  showEditAlert('err','ComfyUI 检查失败：网络错误')}}
+ finally{if(editState===st){st.preflightBusy=false;syncEditSubmit()}}}
+async function submitEditJob(){
+ if(!editState||editState.submitting)return;
+ const st=editState;st.submitting=true;syncEditSubmit();
+ try{
+  const r=await api('api/edit',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({tool:st.tool,source_image_id:st.sourceImageId,
+    source_id:st.comfySourceId,params:editParams()})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){
+   if(d.missing){st.preflight={ok:false,missing:d.missing};
+    let itemsHtml='';
+    (d.missing.nodes||[]).forEach(n=>itemsHtml+='<li>缺节点：'+esc(n)+'</li>');
+    (d.missing.models||[]).forEach(m=>itemsHtml+='<li>缺模型：'+esc(m.name)+'</li>');
+    showEditAlert('err','<b>'+esc(d.error||'还不能跑')+'</b><ul>'+itemsHtml+'</ul>')}
+   else showEditAlert('err',esc(d.error||('提交失败（'+r.status+'）')));
+   return}
+  st.jobId=d.job.id;st.job=d.job;renderEditJob(d.job);
+  toast('已提交'+editToolMeta(st.tool).label+'，生成中…');
+  pollEditJob()}
+ catch(e){if(e!==0)showEditAlert('err','提交失败：网络错误')}
+ finally{st.submitting=false;syncEditSubmit()}}
+function renderEditJob(job){
+ const box=$('editjob');if(!box)return;
+ if(!job){box.className='';box.innerHTML='';return}
+ box.className='show';
+ const pct=Math.max(0,Math.min(100,job.progress||0));
+ const resultId=(job.result_image_ids||[])[0];
+ let h='<div class="ej-head">';
+ if(job.status==='done'&&resultId)
+  h+='<img src="thumb/'+resultId+'" alt="">';
+ h+='<span>'+esc(job.label||'修图任务')+'</span></div>'
+  +'<div class="edit-progress"><i style="width:'+pct+'%"></i></div>'
+  +'<div class="ej-meta">状态：'+esc({queued:'排队中',running:'生成中',
+   done:'完成',failed:'失败',cancelled:'已取消'}[job.status]||job.status)
+  +' · '+pct+'%'
+  +(job.error?'<br>'+esc(job.error):'')+'</div><div class="ej-actions">';
+ if(job.status==='queued'||job.status==='running')
+  h+='<button type="button" onclick="cancelEditJob()">取消任务</button>';
+ if(job.status==='failed'||job.status==='cancelled')
+  h+='<button type="button" class="primary" onclick="retryEditJob()">重试</button>';
+ if(job.status==='done'&&resultId)
+  h+='<button type="button" class="primary" onclick="compareEditResult()">'
+   +icon('compare')+'<span>前后对比</span></button>';
+ h+='</div>';box.innerHTML=h}
+function pollEditJob(){
+ if(editPollTimer)clearInterval(editPollTimer);
+ const tick=async()=>{
+  if(!editState||!editState.jobId)return;
+  try{const r=await api('api/jobs');const d=await r.json();
+   const job=(d.jobs||[]).find(j=>j.id===editState.jobId);
+   if(!job)return;editState.job=job;renderEditJob(job);
+   if(['done','failed','cancelled'].includes(job.status)){
+    clearInterval(editPollTimer);editPollTimer=null;
+    if(job.status==='done'){toast('✓ 修图完成，新图已入库');
+     refreshItemsKeepDetail()}
+    else if(job.status==='failed')toast('修图失败：'+(job.error||''))}}
+  catch(e){if(e===0&&editPollTimer){clearInterval(editPollTimer);
+   editPollTimer=null}}};
+ editPollTimer=setInterval(tick,1500);tick()}
+async function refreshItemsKeepDetail(){
+ const curId=shown[cur]&&shown[cur].id;
+ try{const r=await api('api/images');const d=await r.json();
+  if(Array.isArray(d.items)){items=d.items;buildFilters();render();
+   const x=shown.findIndex(i=>i.id===curId);if(x>=0)cur=x}}
+ catch(e){}}
+async function cancelEditJob(){
+ if(!editState||!editState.jobId)return;
+ try{const r=await api('api/jobs/'+editState.jobId+'/cancel',
+   {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){editState.job=d.job;editState.jobId=d.job.id;renderEditJob(d.job);pollEditJob()}
+  else toast(d.error||'取消失败')}
+ catch(e){if(e!==0)toast('取消失败：网络错误')}}
+async function retryEditJob(){
+ if(!editState||!editState.jobId)return;
+ try{const r=await api('api/jobs/'+editState.jobId+'/retry',
+   {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){editState.job=d.job;editState.jobId=d.job.id;renderEditJob(d.job);pollEditJob()}
+  else{showEditAlert('err',esc(d.error||'重试失败'));
+   if(d.missing)editState.preflight={ok:false,missing:d.missing};
+   syncEditSubmit()}}
+ catch(e){if(e!==0)toast('重试失败：网络错误')}}
+function compareEditResult(){
+ if(!editState||!editState.job)return;
+ const src=items.find(i=>i.id===editState.job.source_image_id)
+  ||editSourceItem();
+ const rid=(editState.job.result_image_ids||[])[0];
+ const result=items.find(i=>i.id===rid);
+ if(!src||!result){toast('结果图还没加载到列表，稍等再试');return}
+ openCompare(src,result)}
+/* detail More entry: before/after for an edit result or its source */
+function compareEditPair(){
+ const i=shown[cur];if(!i)return;
+ const parentId=i.edit_of||i.parent_id;
+ if(parentId){const p=items.find(x=>x.id===parentId);
+  if(p){openCompare(p,i);return}}
+ const child=items.filter(x=>(x.edit_of||x.parent_id)===i.id)
+  .sort((a,b)=>(b.uploaded_at||0)-(a.uploaded_at||0))[0];
+ if(child){openCompare(i,child);return}
+ toast('这张图还没有修图结果，先用修图工具箱修一张')}
+
 (function(){let dragging=false;
  const stage=()=>$('cmpstage');
  const move=e=>{const r=stage().getBoundingClientRect();
@@ -4063,7 +4383,9 @@ $('file').onchange=e=>{upload(e.target.files);e.target.value=''};
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
-document.onkeydown=e=>{if(e.key==='Escape'&&$('favgroupsheet').classList.contains('show')){closeGroupPicker();return}
+document.onkeydown=e=>{if(e.key==='Escape'&&$('compare').classList.contains('show')){closeCompare();return}
+ if(e.key==='Escape'&&$('editsheet').classList.contains('show')){closeEditToolbox();return}
+ if(e.key==='Escape'&&$('favgroupsheet').classList.contains('show')){closeGroupPicker();return}
 if(e.key==='Escape'&&$('favgroupmanage').classList.contains('show')){closeGroupManage();return}
 if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();return}if($('compare').classList.contains('show')){
  if(e.key==='Escape')closeCompare();
@@ -4195,7 +4517,14 @@ function jobRowHtml(j){
   <div class="jobrow-actions">
    ${active?`<button onclick="cancelJob('${j.id}',this)">取消</button>`:''}
    ${(j.status==='failed'||j.status==='cancelled')?`<button class="primary" onclick="retryJob('${j.id}',this)">重试</button>`:''}
+   ${(j.type==='edit'&&j.status==='done'&&j.source_image_id&&(j.result_image_ids||[]).length)?`<button class="primary" onclick="compareJobEdit('${j.source_image_id}','${j.result_image_ids[0]}')">前后对比</button>`:''}
   </div></div>`}
+async function compareJobEdit(srcId,resultId){
+ let src=items.find(i=>i.id===srcId),result=items.find(i=>i.id===resultId);
+ if(!src||!result){await load();
+  src=items.find(i=>i.id===srcId);result=items.find(i=>i.id===resultId)}
+ if(!src||!result){toast('原图或结果图不在当前列表里，刷新后再试');return}
+ openCompare(src,result)}
 function renderJobList(){const el=$('joblist');if(!el)return;
  if(!jobsCache.length){el.innerHTML='<p class="rep-note">还没有任务。在图片详情的「更多」里点复刻出图或变体出图，这里就会有进度。</p>';return}
  const groups=[['进行中',jobsCache.filter(j=>j.status==='queued'||j.status==='running')],

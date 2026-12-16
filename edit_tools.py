@@ -7,28 +7,16 @@ templates/edit/*.json against one of the configured ComfyUI sources
 image linked to its parent (parent_id / edit_of / edit_tool). The
 original file is only ever read, never modified.
 
-Shared job contract (Group A owns jobs.py + the job-center UI; this
-module codes against the contract and the coordinator integrates):
-
-    job = {id, type: 'edit', status: queued|running|done|failed|cancelled,
-           source_image_id, result_image_ids: [], progress, label, error,
-           created_at, updated_at, params: {tool, ...}}
-    GET  /api/jobs
-    POST /api/jobs/{id}/cancel | /retry
-
-If a real jobs.py is importable its helpers are used when they expose a
-compatible surface (create_job/update_job/get_job/list_jobs); otherwise
-the clearly-marked local shim below (persisted to jobs.json) provides
-exactly the same shape so this branch is testable standalone.
-INTEGRATION: delete _ShimJobStore + the fallback branch once Group A's
-jobs.py lands, and point _store() at it.
+Jobs live in the unified store (jobs.py JobStore, injected by app.py
+via init({"job_store": ..., "start_job": ...})); this module registers
+run_job as the 'edit' runner, so edit jobs appear in the job center
+with cancel/retry alongside replicate/variant/tag/semantic.
 """
 import copy, json, os, re, secrets, threading, time
 import urllib.error, urllib.parse, urllib.request
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES_DIR = os.path.join(BASE, "templates", "edit")
-JOBS_FILE = os.path.join(BASE, "jobs.json")  # shim only; see above
 
 POLL_INTERVAL = float(os.environ.get("GALLERY_EDIT_POLL", "1.0"))
 JOB_TIMEOUT = float(os.environ.get("GALLERY_EDIT_TIMEOUT", "900"))
@@ -71,96 +59,12 @@ class EditError(RuntimeError):
         self.missing = missing  # {nodes:[...], models:[...]} for preflight
 
 # ------------------------------------------------------------------ jobs
-# INTEGRATION SHIM (remove when Group A's jobs.py lands): same job shape
-# and state machine as the shared contract, persisted to jobs.json.
-class _ShimJobStore:
-    def __init__(self):
-        self.lock = threading.Lock()
-        self.jobs = {}
-        try:
-            with open(JOBS_FILE, encoding="utf-8") as f:
-                for j in json.load(f):
-                    if isinstance(j, dict) and j.get("id"):
-                        # a job left running by a previous process can
-                        # never finish; surface it as failed/retryable
-                        if j.get("status") in ("queued", "running"):
-                            j["status"] = "failed"
-                            j["error"] = "图库服务重启，任务中断，可重试"
-                        self.jobs[j["id"]] = j
-        except Exception:
-            pass
-        self._save_locked()
-
-    def _save_locked(self):
-        try:
-            tmp = JOBS_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(sorted(self.jobs.values(),
-                                 key=lambda j: j.get("created_at", 0)),
-                          f, ensure_ascii=False)
-            os.replace(tmp, JOBS_FILE)
-        except OSError:
-            pass
-
-    def create(self, job):
-        with self.lock:
-            self.jobs[job["id"]] = job
-            self._save_locked()
-            return copy.deepcopy(job)
-
-    def update(self, job_id, **fields):
-        with self.lock:
-            job = self.jobs.get(job_id)
-            if not job:
-                return None
-            job.update(fields)
-            job["updated_at"] = int(time.time())
-            self._save_locked()
-            return copy.deepcopy(job)
-
-    def get(self, job_id):
-        with self.lock:
-            job = self.jobs.get(job_id)
-            return copy.deepcopy(job) if job else None
-
-    def list(self):
-        with self.lock:
-            return copy.deepcopy(sorted(
-                self.jobs.values(),
-                key=lambda j: j.get("created_at", 0), reverse=True))
-
-class _JobsPyAdapter:
-    """Use Group A's jobs.py when present and compatible."""
-    def __init__(self, mod):
-        self.mod = mod
-    def create(self, job):
-        return self.mod.create_job(job)
-    def update(self, job_id, **fields):
-        return self.mod.update_job(job_id, **fields)
-    def get(self, job_id):
-        return self.mod.get_job(job_id)
-    def list(self):
-        return self.mod.list_jobs()
-
-_store_singleton = None
-_store_lock = threading.Lock()
+# Unified JobStore injected by app.py (see module docstring).
 def _store():
-    global _store_singleton
-    with _store_lock:
-        if _store_singleton is None:
-            try:
-                import jobs as _jobs_mod  # Group A; may not exist yet
-                if all(hasattr(_jobs_mod, n) for n in
-                       ("create_job", "update_job", "get_job", "list_jobs")):
-                    _store_singleton = _JobsPyAdapter(_jobs_mod)
-            except Exception:
-                pass
-            if _store_singleton is None:
-                _store_singleton = _ShimJobStore()
-        return _store_singleton
+    return _CTX["job_store"]
 
 def list_jobs():
-    return _store().list()
+    return _store().list(limit=100)
 
 def get_job(job_id):
     return _store().get(job_id)
@@ -531,7 +435,10 @@ def _run_job(job_id):
     label = TOOLS[tool]["label"]
     def cancelled():
         with _cancel_lock:
-            return bool(_cancel_flags.get(job_id))
+            if _cancel_flags.get(job_id):
+                return True
+        cur = store.get(job_id)
+        return bool(cur and cur.get("status") == "cancelled")
     try:
         if cancelled():
             store.update(job_id, status="cancelled", label="已取消",
@@ -672,52 +579,49 @@ def submit(body):
     if not check["ok"]:
         raise EditError(missing_message(tool, check["missing"]), 422,
                         missing=check["missing"])
-    now = int(time.time())
-    job = {"id": secrets.token_hex(8), "type": "edit", "status": "queued",
-           "source_image_id": sid, "result_image_ids": [], "progress": 0,
-           "label": "%s：排队中" % TOOLS[tool]["label"], "error": "",
-           "created_at": now, "updated_at": now, "params": params}
-    job = _store().create(job)
-    threading.Thread(target=_run_job, args=(job["id"],),
-                     daemon=True).start()
+    job = _store().create(
+        "edit", sid, params,
+        label="%s：排队中" % TOOLS[tool]["label"])
+    start = _CTX.get("start_job")
+    if start:
+        start(job)
+    else:
+        threading.Thread(target=_run_job, args=(job["id"],),
+                         daemon=True).start()
     return job
 
-def cancel(job_id):
-    job = _store().get(job_id)
-    if not job:
-        raise EditError("任务不存在", 404)
-    if job["status"] not in ("queued", "running"):
-        raise EditError("任务已经%s，不能取消" %
-                        {"done": "完成", "failed": "失败",
-                         "cancelled": "取消"}.get(job["status"],
-                                                  job["status"]), 409)
+def cancel_active(job):
+    """Best-effort synchronous ComfyUI stop for a running edit job
+    (queue delete + interrupt), so cancellation takes effect now
+    instead of at the worker's next poll. The worker flag is still
+    set via request_cancel so it settles the job as cancelled."""
+    request_cancel(job["id"])
+    prompt_id = (job.get("params") or {}).get("prompt_id")
+    if not prompt_id:
+        return
+    try:
+        source = pick_source((job.get("params") or {}).get(
+            "source_id", ""))
+    except Exception:
+        return
+    try:
+        _http_json(source, "POST", "queue",
+                   {"delete": [prompt_id]}, timeout=5)
+    except Exception:
+        pass
+    try:
+        _http(source, "POST", "interrupt", data=b"{}",
+              ctype="application/json", timeout=5)
+    except Exception:
+        pass
+
+def request_cancel(job_id):
+    """Flag a running edit job for cancellation; the worker polls the
+    flag, drops the ComfyUI prompt / interrupts, and settles the job
+    as cancelled. app.py's unified cancel_job calls this for edit
+    jobs (the store status flip itself is the caller's)."""
     with _cancel_lock:
         _cancel_flags[job_id] = True
-    if job["status"] == "queued":
-        return _store().update(job_id, status="cancelled",
-                               label="已取消", progress=0)
-    return _store().update(job_id, label="正在取消…")
 
-def retry(job_id):
-    job = _store().get(job_id)
-    if not job:
-        raise EditError("任务不存在", 404)
-    if job.get("type") != "edit":
-        raise EditError("这个任务不是修图任务", 409)
-    if job["status"] not in ("failed", "cancelled"):
-        raise EditError("只有失败/取消的任务能重试", 409)
-    tool = job["params"]["tool"]
-    source = pick_source(job["params"].get("source_id", ""))
-    check = preflight(source, tool, job["params"])
-    if not check["ok"]:
-        msg = missing_message(tool, check["missing"])
-        _store().update(job_id, status="failed", error=msg,
-                        label="%s失败" % TOOLS[tool]["label"])
-        raise EditError(msg, 422, missing=check["missing"])
-    with _cancel_lock:
-        _cancel_flags.pop(job_id, None)
-    job = _store().update(job_id, status="queued", progress=0, error="",
-                          result_image_ids=[],
-                          label="%s：排队中（重试）" % TOOLS[tool]["label"])
-    threading.Thread(target=_run_job, args=(job_id,), daemon=True).start()
-    return job
+# Runner entry registered with app.py's register_job_runner("edit", ...)
+run_job = _run_job
