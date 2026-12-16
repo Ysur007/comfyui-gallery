@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-17.3">
+<meta name="gallery-build" content="2026-12-17.4">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -276,6 +276,14 @@ header{padding:16px 20px 12px}
 #pkgs.open{display:grid}.pkg{margin-bottom:0}}
 .pkg{padding:24px}
 .pkg-actions{margin-top:16px}
+.direct-panel{margin-top:14px;padding:14px;border:1px solid var(--border,#e5e5ea);border-radius:14px}
+.direct-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border,#eee);flex-wrap:wrap}
+.direct-name{flex:1;min-width:140px;word-break:break-all;font-size:14px}
+.direct-drop{margin-top:12px;padding:16px;border:1.5px dashed var(--border,#ccc);border-radius:12px;color:var(--muted);font-size:13.5px;line-height:1.6}
+.direct-drop.over{border-color:var(--accent);color:var(--accent)}
+.direct-drop input{display:block;margin-top:8px}
+@media(max-width:640px){.direct-row .ghost{min-height:44px}}
+
 .pkg-actions .spacer{flex:1}
 button.ghost{background:transparent;border-color:transparent;color:var(--accent);padding:10px 12px}
 button.ghost:hover{background:rgba(0,102,204,.07)}
@@ -1253,7 +1261,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.3</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.4</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -3728,6 +3736,7 @@ function pkgCard(p){
  ${sched?`<button class="ghost" onclick="schedulePkg('${p.id}','')">清除排期</button>`:''}</div>
  <div class="row pkg-actions">
  <button class="primary" onclick="downloadPkg('${p.id}',this)">下载 ZIP</button>
+ <button onclick="toggleDirect('${p.id}')">GitHub 直连原图</button>
  <button onclick="copyPkg('${p.id}')">复制文案</button>
  <button onclick="openPkgShare('${p.id}')">分享</button>
  <span class="spacer"></span>
@@ -3736,6 +3745,7 @@ function pkgCard(p){
  <button class="ghost cand-gen" onclick="genCandidates('${p.id}',this)">生成 3 篇候选</button>
  <button class="ghost" onclick="togglePublished('${p.id}')">${p.status==='published'?'改回待发布':'标记已发布'}</button>
  <button class="ghost danger" onclick="deletePkg('${p.id}')">删除</button></div>
+ <div class="direct-panel" id="direct-${p.id}" style="display:none"></div>
  <div id="edit-${p.id}" style="display:none">
  <input type="text" id="et-${p.id}" value="${esc(p.title)}" placeholder="标题" autocomplete="off">
  <textarea id="eb-${p.id}" rows="4" placeholder="正文" autocomplete="off">${esc(p.body)}</textarea>
@@ -3857,6 +3867,208 @@ async function downloadPkg(id,btn){if(pkgBusy)return;pkgBusy=true;
   if(btn&&btn.isConnected){btn.disabled=false;
    if(btn.dataset.label){btn.textContent=btn.dataset.label;
     delete btn.dataset.label}}}}
+/* ---- GitHub direct originals: bytes GitHub CDN -> browser, decrypt
+   + strip metadata locally; server bandwidth ~zero. GitHub only ever
+   holds AES-256-GCM ciphertext (private LFS repo). If the CDN blocks
+   cross-origin reads, fall back to downloading .enc files and
+   dropping them back here for local decryption. ---- */
+const directManifests={};
+async function toggleDirect(id){
+ const box=$('direct-'+id);if(!box)return;
+ if(box.style.display!=='none'){box.style.display='none';return}
+ box.style.display='block';box.innerHTML='<p class="note">正在查 GitHub 同步状态…</p>';
+ try{
+  const r=await api('api/packages/'+id+'/direct-manifest');
+  const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+  directManifests[id]=d;
+  const gh=d.files.filter(f=>f.source==='github').length;
+  box.innerHTML=`<p class="note">原图共 ${fmtBytes(d.total_size)} · ${gh}/${d.files.length} 张已在 GitHub（加密存储），直连下载不走服务器带宽，浏览器本地解密并清除元数据。含水印/分割的完整包仍用「下载 ZIP」（走服务器）。</p>`
+   +d.files.map(f=>`<div class="direct-row"><span class="direct-name">${esc(f.name)}</span>
+     <span class="badge ${f.source==='github'?'done':''}">${f.source==='github'?'直连 GitHub':'走服务器'}</span>
+     <span class="note">${fmtBytes(f.size)}</span>
+     ${f.source==='github'?`<button class="ghost" onclick="directOne('${id}','${f.image_id}',this)">直连下载</button>`:''}</div>`).join('')
+   +`<div class="row" style="margin-top:10px">
+     <button class="primary" onclick="directAll('${id}',this)" ${gh?'':'disabled'}>全部直连下载（本地打包）</button>
+     ${gh<d.files.length?`<button onclick="syncPkgGithub('${id}',this)">同步缺失到 GitHub</button>`:''}</div>
+     <div class="direct-drop" id="drop-${id}">若浏览器拦截直连读取，会改为下载 .enc 密文文件；把下载好的 .enc 拖到这里（或点选）即可本地解密成原图。
+     <input type="file" multiple accept=".enc" aria-label="选择密文文件解密" onchange="directDrop('${id}',this.files)"></div>
+     <p class="note" id="direct-status-${id}"></p>`;
+  const dz=$('drop-'+id);
+  dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('over')});
+  dz.addEventListener('dragleave',()=>dz.classList.remove('over'));
+  dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');
+   directDrop(id,e.dataTransfer.files)});
+ }catch(e){if(e!==0)box.innerHTML='<p class="note">直连状态查询失败：'+esc(e.message||e)+'</p>'}}
+async function syncPkgGithub(id,btn){
+ btn.disabled=true;
+ try{const r=await api('api/packages/'+id+'/sync-github',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+  toast(d.queued?'已开始同步 '+d.queued+' 张到 GitHub，稍后刷新查看':'已全部在 GitHub');
+  setTimeout(()=>{const b=$('direct-'+id);if(b){b.style.display='none';toggleDirect(id)}},4000);
+ }catch(e){if(e!==0)toast('同步失败：'+(e.message||e))}
+ finally{btn.disabled=false}}
+function b64Bytes(s){const bin=atob(s);const out=new Uint8Array(bin.length);
+ for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
+async function directKey(keyB64){
+ if(!crypto||!crypto.subtle)throw new Error('当前页面不是 HTTPS，浏览器不允许本地解密；请用 HTTPS 地址打开图库');
+ return crypto.subtle.importKey('raw',b64Bytes(keyB64),{name:'AES-GCM'},false,['decrypt'])}
+async function decryptEnc(buf,key){
+ const b=new Uint8Array(buf);
+ if(b.length<33||String.fromCharCode(...b.slice(0,4))!=='SGR1'||b[4]!==1)
+  throw new Error('不是图库加密原图格式');
+ const plain=await crypto.subtle.decrypt(
+  {name:'AES-GCM',iv:b.slice(5,17),additionalData:new TextEncoder().encode('sgr-enc-v1')},
+  key,b.slice(17));
+ return new Uint8Array(plain)}
+function stripMetaJS(b){
+ const eq=(o,a)=>a.every((v,i)=>b[o+i]===v);
+ if(b.length>8&&eq(0,[137,80,78,71,13,10,26,10])){
+  const drop=new Set(['tEXt','iTXt','zTXt','eXIf','tIME']);
+  const parts=[b.slice(0,8)];let pos=8;
+  while(pos+8<=b.length){const ln=new DataView(b.buffer,b.byteOffset+pos,4).getUint32(0);
+   const typ=String.fromCharCode(...b.slice(pos+4,pos+8));const end=pos+12+ln;
+   if(end>b.length)return b;
+   if(!drop.has(typ))parts.push(b.slice(pos,end));
+   pos=end;if(typ==='IEND')break}
+  return concatBytes(parts)}
+ if(b.length>2&&b[0]===255&&b[1]===216){
+  const parts=[b.slice(0,2)];let pos=2;
+  while(pos+4<=b.length){if(b[pos]!==255)return b;
+   const marker=b[pos+1];
+   if(marker===218){parts.push(b.slice(pos));return concatBytes(parts)}
+   const ln=(b[pos+2]<<8)|b[pos+3];
+   if(ln<2||pos+2+ln>b.length)return b;
+   if(![225,237,254].includes(marker))parts.push(b.slice(pos,pos+2+ln));
+   pos+=2+ln}
+  parts.push(b.slice(pos));return concatBytes(parts)}
+ if(b.length>12&&String.fromCharCode(...b.slice(0,4))==='RIFF'
+    &&String.fromCharCode(...b.slice(8,12))==='WEBP'){
+  const parts=[];let pos=12;
+  while(pos+8<=b.length){const typ=String.fromCharCode(...b.slice(pos,pos+4));
+   const ln=new DataView(b.buffer,b.byteOffset+pos+4,4).getUint32(0,true);
+   const end=pos+8+ln+(ln&1);if(end>b.length)return b;
+   if(typ!=='EXIF'&&typ!=='XMP '){const chunk=b.slice(pos,end);
+    if(typ==='VP8X'&&ln>=1)chunk[8]&=~12;parts.push(chunk)}
+   pos=end}
+  const body=concatBytes([new TextEncoder().encode('WEBP'),...parts]);
+  const head=new Uint8Array(8);head.set(new TextEncoder().encode('RIFF'));
+  new DataView(head.buffer).setUint32(4,body.length,true);
+  return concatBytes([head,body])}
+ return b}
+function concatBytes(parts){const n=parts.reduce((a,p)=>a+p.length,0);
+ const out=new Uint8Array(n);let o=0;
+ for(const p of parts){out.set(p,o);o+=p.length}return out}
+const CRC_TABLE=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;
+ for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=0xFFFFFFFF;
+ for(let i=0;i<b.length;i++)c=CRC_TABLE[(c^b[i])&255]^(c>>>8);
+ return (c^0xFFFFFFFF)>>>0}
+function zipStore(entries){/* entries: [{name,data:Uint8Array}] stored, UTF-8 */
+ const enc=new TextEncoder();const parts=[];const central=[];let offset=0;
+ for(const e of entries){const name=enc.encode(e.name);const crc=crc32(e.data);
+  const h=new DataView(new ArrayBuffer(30));
+  h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);
+  h.setUint16(6,0x800,true);h.setUint32(14,crc,true);
+  h.setUint32(18,e.data.length,true);h.setUint32(22,e.data.length,true);
+  h.setUint16(26,name.length,true);
+  parts.push(new Uint8Array(h.buffer),name,e.data);
+  const c=new DataView(new ArrayBuffer(46));
+  c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);
+  c.setUint16(8,0x800,true);c.setUint32(16,crc,true);
+  c.setUint32(20,e.data.length,true);c.setUint32(24,e.data.length,true);
+  c.setUint16(28,name.length,true);c.setUint32(42,offset,true);
+  central.push(new Uint8Array(c.buffer),name);
+  offset+=30+name.length+e.data.length}
+ const cdSize=central.reduce((a,p)=>a+p.length,0);
+ const end=new DataView(new ArrayBuffer(22));
+ end.setUint32(0,0x06054b50,true);
+ end.setUint16(8,entries.length,true);end.setUint16(10,entries.length,true);
+ end.setUint32(12,cdSize,true);end.setUint32(16,offset,true);
+ return new Blob([...parts,...central,new Uint8Array(end.buffer)],
+  {type:'application/zip'})}
+function saveBlob(blob,name){const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);a.download=name;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),8000)}
+async function sha256Hex(b){const h=await crypto.subtle.digest('SHA-256',b);
+ return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function directSession(id){
+ const r=await api('api/packages/'+id+'/direct-session',{method:'POST',
+  headers:{'Content-Type':'application/json'},body:'{}'});
+ const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
+ return d}
+function directStatus(id,t){const el=$('direct-status-'+id);if(el)el.textContent=t}
+async function directFetchDecrypt(id,onlyId){
+ const sess=await directSession(id);
+ const key=await directKey(sess.key_b64);
+ const files=sess.files.filter(f=>f.source==='github'&&f.signed_url
+  &&(!onlyId||f.image_id===onlyId));
+ const out=[];
+ for(let i=0;i<files.length;i++){const f=files[i];
+  directStatus(id,'直连下载中 '+(i+1)+'/'+files.length+'：'+f.name);
+  const resp=await fetch(f.signed_url);
+  if(!resp.ok)throw new Error('GitHub 直连 HTTP '+resp.status);
+  const plain=await decryptEnc(await resp.arrayBuffer(),key);
+  if(f.sha256&&await sha256Hex(plain)!==f.sha256)
+   throw new Error(f.name+' 解密校验失败');
+  out.push({name:f.name,data:stripMetaJS(plain)})}
+ return {sess,out}}
+async function directAll(id,btn){
+ btn.disabled=true;
+ try{
+  const {sess,out}=await directFetchDecrypt(id,null);
+  if(!out.length)throw new Error('没有可直连的原图');
+  const entries=out.map(f=>({name:'原图/'+f.name,data:f.data}));
+  entries.push({name:'文案.txt',data:new TextEncoder().encode(sess.copy_text||'')});
+  saveBlob(zipStore(entries),'douyin_原图直连.zip');
+  const skipped=sess.files.length-out.length;
+  directStatus(id,'完成：'+out.length+' 张原图已直连下载并本地打包'
+   +(skipped?'；'+skipped+' 张未同步 GitHub，未包含（可同步后重试或走服务器 ZIP）':''));
+  toast('✓ 原图直连下载完成');
+ }catch(e){
+  if(e!==0){directStatus(id,'直连读取被拦截或失败（'+(e.message||e)
+    +'）。已改为逐个下载 .enc 密文，下载完拖回上方区域本地解密。');
+   const d=directManifests[id];
+   if(d)for(const f of d.files.filter(x=>x.source==='github')){
+    const a=document.createElement('a');
+    a.href='api/packages/'+id+'/files/'+f.image_id+'/direct';a.download='';
+    document.body.appendChild(a);a.click();a.remove();
+    await new Promise(r=>setTimeout(r,600))}}}
+ finally{btn.disabled=false}}
+async function directOne(id,imageId,btn){
+ btn.disabled=true;
+ try{const {out}=await directFetchDecrypt(id,imageId);
+  if(!out.length)throw new Error('这张还没同步到 GitHub');
+  saveBlob(new Blob([out[0].data]),out[0].name);
+  directStatus(id,'完成：'+out[0].name+' 已直连下载');
+ }catch(e){if(e!==0){directStatus(id,'直连读取被拦截，已下载 .enc 密文，拖回上方区域解密。');
+  const a=document.createElement('a');
+  a.href='api/packages/'+id+'/files/'+imageId+'/direct';a.download='';
+  document.body.appendChild(a);a.click();a.remove()}}
+ finally{btn.disabled=false}}
+async function directDrop(id,fileList){
+ const files=[...fileList];if(!files.length)return;
+ try{
+  const sess=await directSession(id);
+  const key=await directKey(sess.key_b64);
+  const bySha={};sess.files.forEach(f=>{if(f.sha256)bySha[f.sha256]=f});
+  const out=[];
+  for(const file of files){
+   directStatus(id,'本地解密中：'+file.name);
+   const plain=await decryptEnc(await file.arrayBuffer(),key);
+   const sha=await sha256Hex(plain);
+   const meta=bySha[sha];
+   out.push({name:meta?meta.name:file.name.replace(/\.enc$/i,''),
+    data:stripMetaJS(plain)})}
+  if(out.length===1)saveBlob(new Blob([out[0].data]),out[0].name);
+  else{const entries=out.map(f=>({name:'原图/'+f.name,data:f.data}));
+   entries.push({name:'文案.txt',
+    data:new TextEncoder().encode(sess.copy_text||'')});
+   saveBlob(zipStore(entries),'douyin_原图直连.zip')}
+  directStatus(id,'完成：'+out.length+' 张已本地解密');
+  toast('✓ 本地解密完成');
+ }catch(e){if(e!==0)directStatus(id,'解密失败：'+(e.message||e))}}
 function copyPkg(id){const p=pkgs.find(v=>v.id===id);
  copyText(p.title+'\n\n'+p.body+'\n\n'+(p.hashtags||[]).join(' '),'文案已复制')}
 function editPkg(id){const el=$('edit-'+id);el.style.display=el.style.display==='none'?'block':'none'}
