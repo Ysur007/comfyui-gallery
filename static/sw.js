@@ -4,7 +4,7 @@
    non-GET requests and cross-origin requests all go straight to network.
    Registered with a relative URL ('sw.js'), so the scope follows the
    deployment path: /gallery/ under nginx, / at a root domain. */
-const CACHE = 'sorrel-gallery-shell-v3';
+const CACHE = 'sorrel-gallery-shell-v5';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest',
                'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const SHELL_PATHS = new Set(['', 'index.html', 'manifest.webmanifest',

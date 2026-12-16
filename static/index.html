@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-17.1">
+<meta name="gallery-build" content="2026-12-17.2">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -519,6 +519,36 @@ button.cand-gen .spin{border-color:rgba(0,102,204,.25);border-top-color:var(--ac
  .set-nav button.on{background:rgba(0,102,204,.1);color:var(--accent);font-weight:600}
  .set-sec{padding:30px 32px}}
 @media(max-width:699px){.set-sec{padding:22px 18px}}
+/* ---- job center + replicate/variant panel ---- */
+#jobsbtn{position:relative}
+#jobsbadge{display:none;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ff3b30;color:#fff;font-size:11px;font-weight:700;line-height:1}
+.rep-card{width:min(520px,100%)}
+.rep-sub{margin-bottom:6px}
+.rep-err{background:rgba(255,59,48,.1);color:#d70015;border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.55;margin:10px 0}
+.rep-label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:14px 0 6px}
+.rep-card select,.rep-card textarea,.rep-card input[type=number]{width:100%;box-sizing:border-box}
+.rep-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media(max-width:520px){.rep-grid{grid-template-columns:repeat(2,1fr)}}
+.rep-note{font-size:13px;color:var(--muted);line-height:1.6;margin-top:14px}
+.replora{display:flex;align-items:center;gap:10px;margin:6px 0}
+.replora span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.replora input{width:96px!important;flex:none}
+.jobgroup{margin:18px 0 8px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.06em}
+.jobrow{border:1px solid var(--line,rgba(0,0,0,.08));border-radius:16px;padding:12px 14px;margin:8px 0}
+.jobrow-main{display:flex;gap:12px;align-items:flex-start}
+.jobrow-txt{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.jobrow-txt small{flex-basis:100%;color:var(--muted);font-size:12.5px;line-height:1.5;word-break:break-word}
+.jobstatus{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,122,255,.12);color:var(--accent)}
+.jobstatus.st-done{background:rgba(48,209,88,.16);color:#1d7a3a}
+.jobstatus.st-failed{background:rgba(255,59,48,.13);color:#d70015}
+.jobstatus.st-cancelled{background:rgba(142,142,147,.18);color:var(--muted)}
+.jobbar{height:6px;border-radius:999px;background:rgba(127,127,127,.22);overflow:hidden;margin-top:10px}
+.jobfill{height:100%;border-radius:999px;background:var(--accent);transition:width .4s}
+.jobresults{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.jobthumb{padding:0;border:none;background:none;border-radius:10px;overflow:hidden;width:56px;height:56px;flex:none;cursor:pointer}
+.jobthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.jobrow-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+.jobrow-actions:empty{display:none}
 .modal-wrap{position:fixed;inset:0;z-index:26;background:rgba(0,0,0,.36);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center}
 .modal-wrap.show{display:flex}
 .modal-card{background:var(--canvas);width:min(440px,100%);max-height:88dvh;overflow:auto;border-radius:22px 22px 0 0;padding:26px 24px calc(22px + env(safe-area-inset-bottom));animation:rise .3s cubic-bezier(.22,1,.36,1) both}
@@ -1086,49 +1116,25 @@ button .ic{margin:0}
  #lbbar button.lbstar{padding:6px 1px}
  #lbbar button.lbstar .ic{width:15px;height:15px}
 }
-/* ---- AI 修图工具箱 (Group C) ---- */
-#editsheet{z-index:27}
-#editsheet .modal-card{width:min(520px,100%)}
-.edit-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0 4px}
-.edit-tools button{display:flex;align-items:center;gap:9px;text-align:left;border-radius:14px;padding:12px 14px;min-height:52px;font-weight:600}
-.edit-tools button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.edit-tools button .ic{flex:none}
-.edit-label{display:block;font-size:13px;color:var(--muted);margin:16px 0 7px}
-.edit-srcstrip{display:flex;gap:8px;overflow-x:auto;padding:2px;scrollbar-width:none}
-.edit-srcstrip::-webkit-scrollbar{display:none}
-.edit-thumb{flex:none;width:58px;height:58px;min-height:58px;padding:0;border-radius:12px;overflow:hidden;border:2px solid transparent;background:var(--pearl)}
-.edit-thumb img{width:100%;height:100%;object-fit:cover;display:block}
-.edit-thumb.on{border-color:var(--accent)}
-.edit-srcname{font-size:12.5px;color:var(--muted);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.edit-grid .edit-label{margin-top:12px}
-#editsheet select,#editsheet input[type=text],#editsheet input[type=number]{width:100%}
-#editsheet input[type=range]{width:100%;padding:0;border:none;background:transparent;min-height:44px}
-#editsheet input[type=color]{width:100%;height:48px;padding:4px;border-radius:14px}
-.edit-val{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600}
-.edit-seg{display:flex;gap:6px;flex-wrap:wrap}
-.edit-seg button{flex:1;min-height:44px;padding:8px 6px;font-size:13.5px;white-space:nowrap}
-.edit-seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.edit-note{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:10px}
-.edit-alert{display:none;border-radius:14px;padding:13px 15px;font-size:13.5px;line-height:1.65;margin-top:16px;background:#fff4e0;color:#7a5200}
-.edit-alert.show{display:block}
-.edit-alert.err{background:#ffe9e7;color:#a30d00}
-.edit-alert.ok{background:#e4f6e4;color:#146c2e}
-.edit-alert ul{margin:6px 0 0;padding-left:18px}
-html[data-theme="dark"] .edit-alert{background:rgba(255,159,10,.16);color:#ffb340}
-html[data-theme="dark"] .edit-alert.err{background:rgba(255,69,58,.16);color:#ff6961}
-html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d158}
-#editjob{display:none;margin-top:16px;border:1px solid var(--hairline);border-radius:16px;padding:15px}
-#editjob.show{display:block}
-#editjob .ej-head{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
-#editjob .ej-head img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex:none;background:var(--pearl)}
-.edit-progress{height:8px;border-radius:999px;background:var(--pearl);overflow:hidden;margin:11px 0 6px}
-.edit-progress i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .4s}
-#editjob .ej-meta{font-size:12.5px;color:var(--muted);line-height:1.6;word-break:break-word}
-#editjob .ej-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-#editjob .ej-actions button{flex:1;min-height:46px;white-space:nowrap}
-#edit-submit,#editjob .ej-actions button{display:flex;align-items:center;justify-content:center;gap:8px}
-</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol><symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5M17 3l.7 1.8L19.5 5.5l-1.8.7L17 8l-.7-1.8L14.5 5.5l1.8-.7zM20 10l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4zM9 3.5l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/></symbol><symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.8L20 19M8.2 15.2L20 5"/></symbol><symbol id="i-eraser" viewBox="0 0 24 24"><path d="M7 20h13M5.5 15.5L14 7l4.5 4.5-6 6H8zM11 10l4.5 4.5"/></symbol></defs></svg>
+
+/* ---- AI tagging + semantic search ---- */
+.searchseg{flex:none}
+.searchseg button{min-height:44px;padding:8px 14px;white-space:nowrap}
+#sembar{display:none;margin-top:10px;padding:10px 14px;border-radius:14px;background:#f0eafd;color:#4b2a85;font-size:13.5px;line-height:1.55}
+#sembar.show{display:block}
+#sembar.err{background:#fdecec;color:#a11}
+#sembar button{min-height:34px;padding:5px 12px;margin-left:8px}
+html[data-theme="dark"] #sembar{background:#2a2140;color:#d6c8ff}
+html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
+.simbadge{flex:none;background:#7d4fd0;color:#fff;border-radius:999px;padding:1px 8px;font-weight:600;font-variant-numeric:tabular-nums}
+.aisuggest{background:rgba(125,79,208,.16);border:1px solid rgba(125,79,208,.45);border-radius:12px;padding:12px;margin-top:10px}
+.aisuggest .t{font-weight:600;color:#cdb2ff;margin-bottom:4px}
+.setrow{display:flex;align-items:center;gap:12px;margin-top:16px}
+.setrow .txt{flex:1;min-width:0}
+.setrow .txt b{display:block;font-size:14.5px}
+.setrow .txt p{margin:2px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
+@media(max-width:640px){.searchseg button{padding:8px 10px}}
+</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-jobs" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><path d="M3.8 6h.01M3.8 12h.01M3.8 18h.01"/></symbol><symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5M15 4l.7 1.8L17.5 6.5l-1.8.7L15 9l-.7-1.8L12.5 6.5l1.8-.7zM19.5 11l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5zM6 3.5l.4 1.1 1.1.4-1.1.4L6 6.5l-.4-1.1L4.5 5l1.1-.4z"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol></defs></svg>
 <form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3.5 3.5L16 13l4 4"/></svg></div><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
 <input id="loginuser" type="text" name="username" autocomplete="username" value="gallery" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;pointer-events:none;height:0;margin:0;padding:0;border:0">
 <div class="pwrow"><input id="pw" type="password" name="password" autocomplete="current-password" placeholder="密码" aria-label="密码"><button class="eye" type="button" id="pweye" aria-label="显示密码" aria-pressed="false" onclick="togglePwEye()"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
@@ -1138,6 +1144,7 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <div class="topbar"><h1>sorrel 图库<span id="count"></span></h1>
 <div class="actions">
 <button id="refreshbtn" onclick="manualRefresh()" title="立即从 notebook 拉取新图"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span>刷新</span></button>
+<button id="jobsbtn" onclick="openJobCenter()" aria-label="任务中心"><svg class="ic" aria-hidden="true"><use href="#i-jobs"/></svg><span>任务</span><span id="jobsbadge"></span></button>
 <button id="pkgbtn" onclick="togglePkgs()"><svg class="ic" aria-hidden="true"><use href="#i-package"/></svg><span>待发布</span></button>
 <button class="primary" onclick="document.getElementById('file').click()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg><span>上传</span></button>
 <div class="morewrap"><button id="morebtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleMore(event)"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg><span>更多</span></button>
@@ -1157,7 +1164,8 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button role="menuitem"  onclick="closeMore();openLogout()"><span class="mi-icon" style="background:#636366"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 17l5-5-5-5M21 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mi-txt"><b>退出登录</b><small>仅退出当前设备</small></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
 </div></div></div></div>
 <div class="toolbar">
-<input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
+<span class="seg searchseg" role="group" aria-label="搜索模式"><button type="button" id="mode-kw" class="on" onclick="setSearchMode('keyword')">关键词</button><button type="button" id="mode-sem" onclick="setSearchMode('semantic')">语义</button></span>
+<input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）" oninput="onSearchInput()">
 <div class="filters">
 <span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')" title="横向瀑布流" aria-label="横向瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-rows"/></svg><span>横向</span></button><button id="layout-masonry" onclick="setLayout('masonry')" title="纵向瀑布流" aria-label="纵向瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-masonry"/></svg><span>纵向</span></button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
@@ -1175,6 +1183,7 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button id="favonly" class="chip" onclick="toggleFavOnly()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-layers"/></svg><span>分组视图</span></button>
 </div></div>
+<div id="sembar" role="status"></div>
 <div class="row" id="cats"></div>
 <div class="row" id="favgroupbar" aria-label="收藏分组"></div></div></header>
 <div id="refreshbar" role="status"></div>
@@ -1182,6 +1191,7 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button class="primary" id="batchpkg" onclick="makePackage([...selected],this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-package"/></svg><span>生成抖音发布包</span></button>
 <button id="batchquark" onclick="syncQuarkSelected(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-cloud"/></svg><span>同步到夸克</span></button>
 <button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>对比两张</span></button>
+<button id="batchaitag" onclick="batchAiTag(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
 <button id="batchgroup" onclick="openGroupPickerBatch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>加入分组</span></button>
 <button onclick="batchPatch({favorite:true},'已收藏')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button onclick="batchRate()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>评分</span></button>
@@ -1201,7 +1211,7 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.1</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.2</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1268,14 +1278,19 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button onclick="testQuark(this)">连接测试（只读）</button>
 <button onclick="clearQuarkSecret()">清除密码 / Token</button></div>
 <p class="note">连接测试只登录并列一下远程文件夹，不写任何文件；文件夹不存在时会在第一次手动同步时自动创建。已存在且大小一致的图片会跳过；只新增不删除。密码 / Token 只保存在服务器上，页面只显示掩码。</p>
-</section><section class="set-sec" data-setsec="ai"><h3>AI 文案设置</h3>
+</section><section class="set-sec" data-setsec="ai"><h3>AI 设置（文案 / 打标 / 语义搜索）</h3>
 <p id="aistatus"></p>
 <label>API Base URL</label><input id="aibase" placeholder="https://api.example.com/v1" autocomplete="off">
 <label>模型名</label><input id="aimodel" placeholder="model-name" autocomplete="off">
 <label>API Key（留空表示不修改）</label><input id="aikey" type="password" placeholder="sk-..." autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<div class="setrow"><div class="txt"><b>新图自动 AI 打标</b><p>上传/拉取到新图后，自动把缩略图发给你上面配置的 AI 服务商生成标签和备注。默认关闭；开启后每张新图都会产生一次模型调用费用。图片只发送到你配置的服务商，不会发到别处。</p></div><button type="button" id="aiautotag" class="switch" role="switch" aria-checked="false" aria-label="新图自动 AI 打标" onclick="toggleAiSwitch('aiautotag')"></button></div>
+<div class="setrow"><div class="txt"><b>语义搜索</b><p>按意思找图（例如搜「海边日落」）。需要服务商支持 Embedding 接口：图片的提示词/标签/备注文本会发给你配置的服务商生成向量，存在服务器本地。开启后请点「重建语义索引」。</p></div><button type="button" id="aisemantic" class="switch" role="switch" aria-checked="false" aria-label="语义搜索" onclick="toggleAiSwitch('aisemantic')"></button></div>
+<label>Embedding 模型名（语义搜索用，留空则语义搜索不可用）</label><input id="aiembedmodel" placeholder="text-embedding-3-small" autocomplete="off">
+<p class="note" id="semstatus">语义索引状态加载中…</p>
+<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button type="button" id="semrebuild" onclick="rebuildSemantic(this)">重建语义索引</button></div>
 <div class="row" style="margin-top:18px"><button class="primary" onclick="saveSettings()">保存</button>
 <button onclick="clearKey()">清除 Key</button></div>
-<p class="note">Key 只保存在服务器上，页面不会回显。兼容 OpenAI Chat Completions 格式接口。</p></section><section class="set-sec" data-setsec="style"><h3>文案风格模板</h3>
+<p class="note">Key 只保存在服务器上，页面不会回显。兼容 OpenAI Chat Completions / Embeddings 格式接口。AI 打标只发送缩略图、语义搜索只发送文本，且都只发到你上面配置的服务商；不配置就不会发送任何数据。</p></section><section class="set-sec" data-setsec="style"><h3>文案风格模板</h3>
 <p class="note">生成抖音文案时按这个模板写（AI 和模板兜底都套用固定标签与禁用词）。</p>
 <label>账号人设</label><textarea id="stpersona" rows="2" autocomplete="off"></textarea>
 <label>标题风格</label><textarea id="sttitle" rows="2" autocomplete="off"></textarea>
@@ -1373,6 +1388,9 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button id="lbmorebtn" aria-haspopup="true" aria-expanded="false" onclick="toggleLbMenu()"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg><span>更多</span></button>
 </div>
 <div id="lbmenu" role="menu" aria-label="更多操作">
+<h4>出图</h4><div class="mrow">
+<button id="lbreplicate" class="primary" onclick="openReplicate('replicate')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-copy"/></svg><span>复刻出图</span></button>
+<button id="lbvariant" onclick="openReplicate('variant')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-wand"/></svg><span>变体出图</span></button></div>
 <h4>分享与同步</h4><div class="mrow">
 <button id="lbquark" onclick="closeLbMenu();syncQuarkCurrent(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-cloud"/></svg><span>同步到夸克</span></button>
 <button onclick="closeLbMenu();openShare()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-share"/></svg><span>分享</span></button>
@@ -1381,15 +1399,11 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button onclick="dlClean()" title="去掉提示词/EXIF 等元数据，像素不变"><svg class="ic ic-s" aria-hidden="true"><use href="#i-shield"/></svg><span>下载去元数据版</span></button></div>
 <h4>编辑</h4><div class="mrow">
 <button id="lbgroup" onclick="closeLbMenu();openGroupPickerDetail()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>分组</span></button>
+<button id="lbaitag" onclick="closeLbMenu();aiTagCurrent(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
+<button id="lbsimilar" onclick="similarSearch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-search"/></svg><span>相似搜索</span></button>
 <button onclick="closeLbMenu();editTags()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>改标签/分类</span></button>
 <button onclick="closeLbMenu();compareWithNext()" title="与列表中的下一张左右对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>与下一张对比</span></button>
 <button id="lborig" onclick="loadOrig()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-image"/></svg><span>查看原图</span></button></div>
-<h4>AI 修图工具箱</h4><div class="mrow">
-<button onclick="closeLbMenu();openEditToolbox('upscale')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-wand"/></svg><span>高清修复</span></button>
-<button onclick="closeLbMenu();openEditToolbox('outpaint')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-expand"/></svg><span>扩图</span></button>
-<button onclick="closeLbMenu();openEditToolbox('bgremove')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-scissors"/></svg><span>抠图换背景</span></button>
-<button onclick="closeLbMenu();openEditToolbox('inpaint')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-eraser"/></svg><span>去水印</span></button>
-<button onclick="closeLbMenu();compareEditPair()" title="原图与修图结果左右对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>修图前后对比</span></button></div>
 <h4>播放与显示</h4><div class="mrow">
 <button id="playbtn" onclick="togglePlay()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-play"/></svg><span>幻灯片</span></button>
 <select id="interval" aria-label="幻灯片间隔" onchange="restartPlay()"><option value="2000">2秒</option><option value="3000" selected>3秒</option><option value="5000">5秒</option></select>
@@ -1398,12 +1412,6 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <button onclick="nav(1)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-chev-r"/></svg><span>下一张</span></button></div>
 <h4>危险操作</h4><div class="mrow">
 <button class="danger" onclick="closeLbMenu();del()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-trash"/></svg><span>删除</span></button></div>
-</div></div>
-<div id="editsheet" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="edittitle" onclick="if(event.target===this)closeEditToolbox()">
-<div class="modal-card">
-<h3 id="edittitle">AI 修图工具箱</h3>
-<p id="editdesc">用 ComfyUI 修这张图，结果入库为一张新图，原图不动。</p>
-<div id="editbody"></div>
 </div></div>
 <div id="compare" role="dialog" aria-modal="true" aria-label="双图对比">
 <div id="cmpstage">
@@ -1438,6 +1446,34 @@ html[data-theme="dark"] .edit-alert.ok{background:rgba(48,209,88,.16);color:#30d
 <div id="sharelist"></div>
 </div></div>
 
+<div id="repsheet" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="reptitle" onclick="if(event.target===this)closeReplicate()">
+<div class="modal-card rep-card">
+<h3 id="reptitle">复刻出图</h3>
+<p class="rep-sub" id="repsub">用这张图保存的工作流重新出图</p>
+<p class="rep-err" id="reperr" role="alert" style="display:none"></p>
+<label class="rep-label" for="repsource">ComfyUI 地址</label>
+<select id="repsource" name="rep-source" autocomplete="off"></select>
+<label class="rep-label" for="repprompt">正向提示词</label>
+<textarea id="repprompt" name="rep-prompt" rows="3" maxlength="8000" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore></textarea>
+<div id="replorabox"></div>
+<div class="rep-grid">
+<div><label class="rep-label" for="repsteps">Steps</label><input id="repsteps" name="rep-steps" type="number" min="1" max="150" step="1" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+<div><label class="rep-label" for="repcfg">CFG</label><input id="repcfg" name="rep-cfg" type="number" min="0" max="30" step="0.1" inputmode="decimal" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+<div><label class="rep-label" for="repwidth">宽</label><input id="repwidth" name="rep-width" type="number" min="64" max="4096" step="8" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+<div><label class="rep-label" for="repheight">高</label><input id="repheight" name="rep-height" type="number" min="64" max="4096" step="8" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+<div><label class="rep-label" for="repseed">Seed</label><input id="repseed" name="rep-seed" type="number" min="0" step="1" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+<div><label class="rep-label" for="repcount">张数（1-8）</label><input id="repcount" name="rep-count" type="number" min="1" max="8" step="1" inputmode="numeric" autocomplete="off" data-lpignore="true" data-1p-ignore></div>
+</div>
+<p class="rep-note" id="repnote"></p>
+<div class="modal-actions"><button onclick="closeReplicate()">取消</button><button class="primary" id="repsubmit" onclick="submitReplicate(this)">开始出图</button></div>
+</div></div>
+<div id="jobcenter" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="jobtitle" onclick="if(event.target===this)closeJobCenter()">
+<div class="modal-card rep-card">
+<h3 id="jobtitle">任务中心</h3>
+<p class="rep-sub">复刻 / 变体等后台任务的进度在这里，出完会提醒你</p>
+<div id="joblist"></div>
+<div class="modal-actions"><button onclick="closeJobCenter()">关闭</button></div>
+</div></div>
 <div id="favgroupsheet" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="favgrouptitle" onclick="if(event.target===this)closeGroupPicker()">
 <div class="modal-card">
 <h3 id="favgrouptitle">收藏分组</h3>
@@ -1718,7 +1754,9 @@ async function loadSettingsData(){
  loadSessions();loadSources();loadStorage();loadGithub();loadFilebase();loadQuark();loadApiKeys();
  try{const r=await api('api/ai/settings');const d=await r.json();
   $('aibase').value=d.base_url;$('aimodel').value=d.model;$('aikey').value='';
-  $('aistatus').textContent=d.configured?'已配置 Key（'+d.masked+'）':'尚未配置 Key，生成文案时会提示用模板兜底';
+  $('aistatus').textContent=d.configured?'已配置 Key（'+d.masked+'）':'尚未配置 Key，生成文案时会提示用模板兜底，AI 打标/语义搜索不可用';
+  setAiSwitch('aiautotag',!!d.ai_auto_tag);setAiSwitch('aisemantic',!!d.semantic_enabled);
+  $('aiembedmodel').value=d.embedding_model||'';loadSemanticStatus(true);
   const st=d.style||{};
   $('stpersona').value=st.persona||'';$('sttitle').value=st.title_style||'';
   $('stbody').value=st.body_structure||'';$('sttags').value=st.fixed_tags||'';
@@ -1733,7 +1771,7 @@ async function login(){const btn=$('loginbtn');
  if(btn.disabled)return;btn.disabled=true;btn.textContent='登录中…';
  $('lerr').textContent='';
  try{const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,base:basePath()})});
-  if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute);return}
+  if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute);startJobsPolling();return}
   let m='密码不对';try{m=(await r.json()).error||m}catch(e){}
   $('lerr').textContent=m;
   const card=$('login');card.classList.remove('shake');void card.offsetWidth;
@@ -1846,6 +1884,7 @@ function clearAdvancedFilters(){promptFilter='';tagFilter='';
  ['orient','resmin','daterange','minrating','notefilter'].forEach(id=>$(id).value='');
  render()}
 function clearAllFilters(){promptFilter='';tagFilter='';cat='';
+ semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
  favOnly=false;favGroupFilter='all';groupView=false;activeGroup=null;
  $('q').value='';$('date').value='';
  ['orient','resmin','daterange','minrating','notefilter','model','lora']
@@ -1903,272 +1942,6 @@ function compareWithNext(){if(shown.length<2){
  openCompare(shown[cur],shown[(cur+1)%shown.length])}
 function swapCompare(){[cmpA,cmpB]=[cmpB,cmpA];syncCompare()}
 function closeCompare(fp){$('compare').classList.remove('show');cmpA=cmpB=null;if(!fp)popLayerEntry('compare')}
-/* ---- AI 修图工具箱 (Group C): detail More -> toolbox sheet ----
-   Submits edit jobs (shared contract: GET api/jobs, cancel/retry),
-   preflight lists missing ComfyUI nodes/models before submit, done
-   jobs open the existing A/B compare as before/after. */
-const EDIT_TOOLS=[
- {id:'upscale',label:'高清修复',icon:'wand',desc:'放大并修复细节，生成一张新的高清图'},
- {id:'outpaint',label:'扩图',icon:'expand',desc:'向选定方向扩展画面并补全内容'},
- {id:'bgremove',label:'抠图换背景',icon:'scissors',desc:'抠出主体，换成透明 / 纯色 / 另一张图背景'},
- {id:'inpaint',label:'去水印',icon:'eraser',desc:'整图重绘修复水印、文字与瑕疵（免蒙版）'}];
-let editState=null,editPollTimer=null,editSources=[];
-const editToolMeta=id=>EDIT_TOOLS.find(t=>t.id===id)||EDIT_TOOLS[0];
-function openEditToolbox(tool){
- const curItem=shown[cur];if(!curItem){toast('先打开一张图再修图');return}
- editState={tool:tool||'upscale',sourceImageId:curItem.id,comfySourceId:'',
-  jobId:null,preflight:null,preflightBusy:false,submitting:false,
-  values:{scale:'2',denoise:'',direction:'all',amount:'256',
-   bg_mode:'color',bg_color:'#ffffff',bg_image_id:'',prompt:''}};
- $('editsheet').classList.add('show');
- pushLayer('editsheet',fp=>closeEditToolbox(fp));
- renderEditPanel();loadEditSources()}
-function closeEditToolbox(fp){
- $('editsheet').classList.remove('show');
- if(editPollTimer){clearInterval(editPollTimer);editPollTimer=null}
- if(!fp)popLayerEntry('editsheet')}
-async function loadEditSources(){
- try{const r=await api('api/edit/tools');const d=await r.json();
-  editSources=(d.sources||[]).filter(s=>s.enabled);
-  if(editState&&!editState.comfySourceId&&editSources.length)
-   editState.comfySourceId=editSources[0].id;
-  renderEditPanel();runEditPreflight()}
- catch(e){if(e!==0){renderEditPanel();
-  showEditAlert('err','修图工具信息加载失败，检查图库服务是否已更新并重启。')}}}
-function editSourceItem(){return items.find(i=>i.id===editState.sourceImageId)
- ||shown[cur]}
-function readEditValues(){
- if(!editState)return;
- const v=editState.values;
- [['scale','edit-scale'],['direction','edit-direction'],
-  ['amount','edit-amount'],['bg_color','edit-bgcolor'],
-  ['bg_image_id','edit-bgimage'],['prompt','edit-prompt']]
-  .forEach(([k,id])=>{const el=$(id);if(el)v[k]=el.value});
- const dn=$('edit-denoise');if(dn)v.denoise=dn.value}
-function editParams(){
- readEditValues();const v=editState.values,p={};
- if(v.prompt.trim())p.prompt=v.prompt.trim();
- if(editState.tool==='upscale'){p.scale=+v.scale;
-  p.denoise=v.denoise===''?0.35:+v.denoise}
- else if(editState.tool==='outpaint'){p.direction=v.direction;
-  p.amount=+v.amount;p.denoise=v.denoise===''?0.85:+v.denoise}
- else if(editState.tool==='bgremove'){p.bg_mode=v.bg_mode;
-  p.bg_color=v.bg_color;if(v.bg_mode==='image')p.bg_image_id=v.bg_image_id}
- else if(editState.tool==='inpaint'){
-  p.denoise=v.denoise===''?0.8:+v.denoise}
- return p}
-function denoiseField(def,min,max){
- const v=editState.values.denoise===''?def:editState.values.denoise;
- return `<label class="edit-label" for="edit-denoise">重绘强度 <span class="edit-val" id="edit-denoise-val">${(+v).toFixed(2)}</span>（越大改得越多）</label>
- <input id="edit-denoise" name="edit-denoise" type="range" min="${min}" max="${max}" step="0.05" value="${v}" autocomplete="off" oninput="document.getElementById('edit-denoise-val').textContent=(+this.value).toFixed(2)">`}
-function renderEditPanel(){
- if(!editState)return;readEditValues();
- const st=editState,v=st.values,meta=editToolMeta(st.tool);
- $('edittitle').textContent='AI 修图 · '+meta.label;
- $('editdesc').textContent=meta.desc+'。结果入库为新图，原图不动。';
- const src=editSourceItem();
- const strip=[src,...items.filter(i=>i.id!==st.sourceImageId).slice(0,11)]
-  .filter(Boolean);
- let h='<div class="edit-tools" role="group" aria-label="修图工具">'
-  +EDIT_TOOLS.map(t=>`<button type="button" class="${t.id===st.tool?'on':''}" aria-pressed="${t.id===st.tool}" onclick="switchEditTool('${t.id}')">${icon(t.icon)}<span>${t.label}</span></button>`).join('')
-  +'</div>';
- h+='<span class="edit-label">原图（点缩略图可换一张）</span><div class="edit-srcstrip">'
-  +strip.map(i=>`<button type="button" class="edit-thumb ${i.id===st.sourceImageId?'on':''}" title="${esc(i.original_name||i.id)}" aria-label="选原图 ${esc(i.original_name||i.id)}" onclick="pickEditSource('${i.id}')"><img src="thumb/${i.id}" alt=""></button>`).join('')
-  +'</div><div class="edit-srcname">'+esc(src?(src.original_name||src.id):'')
-  +(src&&src.width?' · '+src.width+'×'+src.height:'')+'</div>';
- if(editSources.length){
-  h+='<label class="edit-label" for="edit-comfy">ComfyUI 地址</label>'
-   +'<select id="edit-comfy" name="edit-comfy" autocomplete="off" onchange="editState.comfySourceId=this.value;runEditPreflight()">'
-   +editSources.map(s=>`<option value="${esc(s.id)}" ${s.id===st.comfySourceId?'selected':''}>${esc(s.name)}${s.status==='error'?'（上次连不上）':''}</option>`).join('')
-   +'</select>'}
- else h+='<div class="edit-alert err show">还没有可用的 ComfyUI 地址。先到「设置 → ComfyUI 地址」添加并启用一个，再回来修图。</div>';
- if(st.tool==='upscale'){
-  h+='<div class="edit-grid"><div><label class="edit-label" for="edit-scale">放大倍数</label>'
-   +'<select id="edit-scale" name="edit-scale" autocomplete="off">'
-   +[['1.5','1.5×'],['2','2×'],['3','3×'],['4','4×']].map(([x,t])=>
-     `<option value="${x}" ${v.scale===x?'selected':''}>${t}</option>`).join('')
-   +'</select></div><div>'+denoiseField(0.35,0,1)+'</div></div>'}
- else if(st.tool==='outpaint'){
-  h+='<span class="edit-label">扩展方向</span><div class="edit-seg" role="group" aria-label="扩展方向">'
-   +[['all','四边'],['left','向左'],['right','向右'],['top','向上'],['bottom','向下']]
-    .map(([x,t])=>`<button type="button" class="${v.direction===x?'on':''}" aria-pressed="${v.direction===x}" onclick="editState.values.direction='${x}';renderEditPanel()">${t}</button>`).join('')
-   +'</div><input id="edit-direction" type="hidden" value="'+esc(v.direction)+'">'
-   +'<div class="edit-grid"><div><label class="edit-label" for="edit-amount">扩展像素（每边）</label>'
-   +'<select id="edit-amount" name="edit-amount" autocomplete="off">'
-   +['128','256','384','512','768','1024'].map(x=>
-     `<option value="${x}" ${v.amount===x?'selected':''}>${x}px</option>`).join('')
-   +'</select></div><div>'+denoiseField(0.85,0.5,1)+'</div></div>'
-   +promptField('补全内容提示词（可空）','例如：延续海边日落，沙滩和海浪')}
- else if(st.tool==='bgremove'){
-  h+='<span class="edit-label">新背景</span><div class="edit-seg" role="group" aria-label="新背景">'
-   +[['transparent','透明'],['color','纯色'],['image','背景图']]
-    .map(([x,t])=>`<button type="button" class="${v.bg_mode===x?'on':''}" aria-pressed="${v.bg_mode===x}" onclick="editState.values.bg_mode='${x}';renderEditPanel();runEditPreflight()">${t}</button>`).join('')
-   +'</div>';
-  if(v.bg_mode==='color')
-   h+='<label class="edit-label" for="edit-bgcolor">背景颜色</label>'
-    +'<input id="edit-bgcolor" name="edit-bgcolor" type="color" value="'+esc(v.bg_color)+'" autocomplete="off">';
-  if(v.bg_mode==='image'){
-   const opts=items.filter(i=>i.id!==st.sourceImageId).slice(0,60);
-   if(!v.bg_image_id&&opts.length)v.bg_image_id=opts[0].id;
-   h+='<label class="edit-label" for="edit-bgimage">选一张图作背景</label>'
-    +'<select id="edit-bgimage" name="edit-bgimage" autocomplete="off">'
-    +opts.map(i=>`<option value="${i.id}" ${i.id===v.bg_image_id?'selected':''}>${esc(i.original_name||i.id)}${i.width?' · '+i.width+'×'+i.height:''}</option>`).join('')
-    +'</select><div class="edit-note">主体按左上角对齐合成，背景图尺寸和原图接近效果最好。</div>'}}
- else if(st.tool==='inpaint'){
-  h+=denoiseField(0.8,0.3,1)
-   +promptField('修复提示词（可空）','默认：去掉水印/文字/logo，保持原画风')
-   +'<div class="edit-note">免蒙版整图重绘：强度太低水印去不干净，太高画面会变样，0.7–0.85 比较稳。</div>'}
- h+='<div id="edit-alert" class="edit-alert" role="alert"></div>';
- h+='<div id="editjob"></div>';
- h+='<div class="modal-actions"><button type="button" onclick="closeEditToolbox()">关闭</button>'
-  +'<button type="button" class="primary" id="edit-submit" onclick="submitEditJob()">'
-  +icon(meta.icon)+'<span>开始'+meta.label+'</span></button></div>';
- $('editbody').innerHTML=h;
- syncEditSubmit();renderEditJob(st.job)}
-function promptField(label,ph){
- return '<label class="edit-label" for="edit-prompt">'+label+'</label>'
-  +'<input id="edit-prompt" name="edit-prompt" type="text" maxlength="500" placeholder="'+esc(ph)+'" value="'+esc(editState.values.prompt)+'" autocomplete="off">'}
-function switchEditTool(tool){readEditValues();editState.tool=tool;
- editState.values.denoise='';editState.preflight=null;
- renderEditPanel();runEditPreflight()}
-function pickEditSource(id){readEditValues();editState.sourceImageId=id;
- if(editState.values.bg_image_id===id)editState.values.bg_image_id='';
- renderEditPanel()}
-function showEditAlert(kind,html){
- const el=$('edit-alert');if(!el)return;
- el.className='edit-alert show '+kind;el.innerHTML=html}
-function syncEditSubmit(){
- const b=$('edit-submit');if(!b||!editState)return;
- const pf=editState.preflight;
- b.disabled=editState.submitting||!editSources.length
-  ||editState.preflightBusy||(pf&&!pf.ok)}
-async function runEditPreflight(){
- if(!editState||!editSources.length)return;
- const st=editState;st.preflightBusy=true;syncEditSubmit();
- showEditAlert('','正在检查 ComfyUI 里有没有这个工具需要的节点和模型…');
- try{
-  const q=new URLSearchParams({tool:st.tool,
-   source_id:st.comfySourceId||'',bg_mode:st.values.bg_mode});
-  const r=await api('api/edit/preflight?'+q.toString());
-  const d=await r.json().catch(()=>({}));
-  if(editState!==st)return;
-  if(!r.ok){st.preflight={ok:false};
-   showEditAlert('err',esc(d.error||'ComfyUI 检查失败'))}
-  else if(d.ok){st.preflight=d;
-   showEditAlert('ok','✓ ComfyUI 里节点和模型都齐，可以开始。')}
-  else{st.preflight=d;
-   const miss=d.missing||{};let itemsHtml='';
-   (miss.nodes||[]).forEach(n=>itemsHtml+='<li>缺节点：'+esc(n)+'</li>');
-   (miss.models||[]).forEach(m=>itemsHtml+='<li>缺模型：'+esc(m.name)
-    +'（'+esc(m.node)+' 的 '+esc(m.input)+'）</li>');
-   showEditAlert('err','<b>还不能跑，ComfyUI 里缺这些：</b><ul>'+itemsHtml
-    +'</ul>装好后重新打开面板，或把 templates/edit/ 里的模板换成你自己的工作流。')}}
- catch(e){if(e!==0&&editState===st){st.preflight={ok:false};
-  showEditAlert('err','ComfyUI 检查失败：网络错误')}}
- finally{if(editState===st){st.preflightBusy=false;syncEditSubmit()}}}
-async function submitEditJob(){
- if(!editState||editState.submitting)return;
- const st=editState;st.submitting=true;syncEditSubmit();
- try{
-  const r=await api('api/edit',{method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({tool:st.tool,source_image_id:st.sourceImageId,
-    source_id:st.comfySourceId,params:editParams()})});
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok){
-   if(d.missing){st.preflight={ok:false,missing:d.missing};
-    let itemsHtml='';
-    (d.missing.nodes||[]).forEach(n=>itemsHtml+='<li>缺节点：'+esc(n)+'</li>');
-    (d.missing.models||[]).forEach(m=>itemsHtml+='<li>缺模型：'+esc(m.name)+'</li>');
-    showEditAlert('err','<b>'+esc(d.error||'还不能跑')+'</b><ul>'+itemsHtml+'</ul>')}
-   else showEditAlert('err',esc(d.error||('提交失败（'+r.status+'）')));
-   return}
-  st.jobId=d.job.id;st.job=d.job;renderEditJob(d.job);
-  toast('已提交'+editToolMeta(st.tool).label+'，生成中…');
-  pollEditJob()}
- catch(e){if(e!==0)showEditAlert('err','提交失败：网络错误')}
- finally{st.submitting=false;syncEditSubmit()}}
-function renderEditJob(job){
- const box=$('editjob');if(!box)return;
- if(!job){box.className='';box.innerHTML='';return}
- box.className='show';
- const pct=Math.max(0,Math.min(100,job.progress||0));
- const resultId=(job.result_image_ids||[])[0];
- let h='<div class="ej-head">';
- if(job.status==='done'&&resultId)
-  h+='<img src="thumb/'+resultId+'" alt="">';
- h+='<span>'+esc(job.label||'修图任务')+'</span></div>'
-  +'<div class="edit-progress"><i style="width:'+pct+'%"></i></div>'
-  +'<div class="ej-meta">状态：'+esc({queued:'排队中',running:'生成中',
-   done:'完成',failed:'失败',cancelled:'已取消'}[job.status]||job.status)
-  +' · '+pct+'%'
-  +(job.error?'<br>'+esc(job.error):'')+'</div><div class="ej-actions">';
- if(job.status==='queued'||job.status==='running')
-  h+='<button type="button" onclick="cancelEditJob()">取消任务</button>';
- if(job.status==='failed'||job.status==='cancelled')
-  h+='<button type="button" class="primary" onclick="retryEditJob()">重试</button>';
- if(job.status==='done'&&resultId)
-  h+='<button type="button" class="primary" onclick="compareEditResult()">'
-   +icon('compare')+'<span>前后对比</span></button>';
- h+='</div>';box.innerHTML=h}
-function pollEditJob(){
- if(editPollTimer)clearInterval(editPollTimer);
- const tick=async()=>{
-  if(!editState||!editState.jobId)return;
-  try{const r=await api('api/jobs');const d=await r.json();
-   const job=(d.jobs||[]).find(j=>j.id===editState.jobId);
-   if(!job)return;editState.job=job;renderEditJob(job);
-   if(['done','failed','cancelled'].includes(job.status)){
-    clearInterval(editPollTimer);editPollTimer=null;
-    if(job.status==='done'){toast('✓ 修图完成，新图已入库');
-     refreshItemsKeepDetail()}
-    else if(job.status==='failed')toast('修图失败：'+(job.error||''))}}
-  catch(e){if(e===0&&editPollTimer){clearInterval(editPollTimer);
-   editPollTimer=null}}};
- editPollTimer=setInterval(tick,1500);tick()}
-async function refreshItemsKeepDetail(){
- const curId=shown[cur]&&shown[cur].id;
- try{const r=await api('api/images');const d=await r.json();
-  if(Array.isArray(d.items)){items=d.items;buildFilters();render();
-   const x=shown.findIndex(i=>i.id===curId);if(x>=0)cur=x}}
- catch(e){}}
-async function cancelEditJob(){
- if(!editState||!editState.jobId)return;
- try{const r=await api('api/jobs/'+editState.jobId+'/cancel',
-   {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){editState.job=d.job;renderEditJob(d.job);pollEditJob()}
-  else toast(d.error||'取消失败')}
- catch(e){if(e!==0)toast('取消失败：网络错误')}}
-async function retryEditJob(){
- if(!editState||!editState.jobId)return;
- try{const r=await api('api/jobs/'+editState.jobId+'/retry',
-   {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){editState.job=d.job;renderEditJob(d.job);pollEditJob()}
-  else{showEditAlert('err',esc(d.error||'重试失败'));
-   if(d.missing)editState.preflight={ok:false,missing:d.missing};
-   syncEditSubmit()}}
- catch(e){if(e!==0)toast('重试失败：网络错误')}}
-function compareEditResult(){
- if(!editState||!editState.job)return;
- const src=items.find(i=>i.id===editState.job.source_image_id)
-  ||editSourceItem();
- const rid=(editState.job.result_image_ids||[])[0];
- const result=items.find(i=>i.id===rid);
- if(!src||!result){toast('结果图还没加载到列表，稍等再试');return}
- openCompare(src,result)}
-/* detail More entry: before/after for an edit result or its source */
-function compareEditPair(){
- const i=shown[cur];if(!i)return;
- const parentId=i.edit_of||i.parent_id;
- if(parentId){const p=items.find(x=>x.id===parentId);
-  if(p){openCompare(p,i);return}}
- const child=items.filter(x=>(x.edit_of||x.parent_id)===i.id)
-  .sort((a,b)=>(b.uploaded_at||0)-(a.uploaded_at||0))[0];
- if(child){openCompare(i,child);return}
- toast('这张图还没有修图结果，先用修图工具箱修一张')}
-
 (function(){let dragging=false;
  const stage=()=>$('cmpstage');
  const move=e=>{const r=stage().getBoundingClientRect();
@@ -2340,7 +2113,7 @@ function cardHtml(i,x,w,h){return `<div class="card ${selected.has(i.id)?'sel':'
  <img loading="lazy" src="thumb/${i.id}" alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${noteOf(i).trim()?`<span class="cardnote" title="有备注">${icon('pencil','ic ic-s')}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${noteOf(i).trim()?`<span class="cardnote" title="有备注">${icon('pencil','ic ic-s')}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -2376,6 +2149,270 @@ function selectGroup(){shown.forEach(i=>selected.add(i.id));
  if(!selecting)setSelecting(true);render();
  toast('已选中整组 '+shown.length+' 张')}
 let lastGroups=[];
+
+/* ---- AI tagging + semantic search ---- */
+let searchMode='keyword';
+try{if(localStorage.getItem('gallery-search-mode')==='semantic')searchMode='semantic'}catch(e){}
+let semanticResults=null,semanticQuery='',semanticError='',semanticBusy=false;
+let semanticStatusCache=null;
+const simScores=new Map();
+const AI_PRIVACY='图片缩略图会发送到你配置的 AI 服务商生成标签（只发到该服务商）。继续？';
+function simBadge(i){const sc=simScores.get(i.id);
+ return sc==null?'':`<span class="simbadge" title="语义相似度">${Math.round(sc*100)}%</span>`}
+function aiPrivacyOk(){
+ try{if(localStorage.getItem('gallery-ai-tag-privacy')==='1')return true}catch(e){}
+ if(!confirm(AI_PRIVACY))return false;
+ try{localStorage.setItem('gallery-ai-tag-privacy','1')}catch(e){}
+ return true}
+function syncSearchMode(){
+ const kw=$('mode-kw'),sem=$('mode-sem');
+ if(kw)kw.classList.toggle('on',searchMode==='keyword');
+ if(sem)sem.classList.toggle('on',searchMode==='semantic');
+ const q=$('q');
+ if(q)q.placeholder=searchMode==='semantic'
+  ?'描述想找的画面，例如：海边日落的少女'
+  :(innerWidth<700?'搜索提示词 / 标签 / 备注 / 模型'
+    :'搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）')}
+function setSearchMode(m){
+ if(m===searchMode)return;
+ searchMode=m;
+ try{localStorage.setItem('gallery-search-mode',m)}catch(e){}
+ syncSearchMode();
+ semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
+ render();
+ if(m==='semantic')loadSemanticStatus().then(()=>{
+  if(searchMode==='semantic'&&!semanticResults)render()})}
+let semTimer=null;
+function onSearchInput(){
+ if(searchMode!=='semantic'){render();return}
+ clearTimeout(semTimer);
+ semTimer=setTimeout(runSemanticSearch,450);
+ renderSemantic()}
+function mergeSemanticItems(){
+ (semanticResults||[]).forEach(h=>{
+  const it=items.find(v=>v.id===h.item.id);
+  if(it)Object.assign(it,h.item);else items.push(h.item)})}
+async function semanticFetch(body){
+ const r=await api('api/semantic/search',{method:'POST',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+ return d.results||[]}
+async function runSemanticSearch(){
+ const q=$('q').value.trim();
+ semanticQuery=q;
+ if(!q){semanticResults=null;semanticError='';simScores.clear();
+  renderSemantic();return}
+ semanticBusy=true;renderSemantic();
+ try{
+  semanticResults=await semanticFetch({query:q,limit:60});
+  semanticError='';simScores.clear();
+  semanticResults.forEach(h=>simScores.set(h.item.id,h.score));
+  mergeSemanticItems();
+ }catch(e){if(e!==0){semanticResults=null;simScores.clear();
+   semanticError=e.message||'语义搜索失败'}}
+ semanticBusy=false;
+ if(searchMode==='semantic')renderSemantic()}
+async function similarSearch(){
+ const i=shown[cur];if(!i)return;
+ closeLbMenu();
+ searchMode='semantic';
+ try{localStorage.setItem('gallery-search-mode','semantic')}catch(e){}
+ syncSearchMode();
+ semanticBusy=true;semanticError='';
+ semanticQuery='与这张图相似';
+ closeLb();renderSemantic();
+ try{
+  semanticResults=await semanticFetch({image_id:i.id,limit:60});
+  simScores.clear();
+  semanticResults.forEach(h=>simScores.set(h.item.id,h.score));
+  mergeSemanticItems();
+ }catch(e){if(e!==0){semanticResults=null;simScores.clear();
+   semanticError=e.message||'相似搜索失败'}}
+ semanticBusy=false;renderSemantic();
+ window.scrollTo(0,0)}
+function renderSemantic(){
+ if(window.__guardSearch)__guardSearch();
+ renderFavGroupBar();
+ $('grid').removeAttribute('aria-busy');
+ const af=$('activefilter');af.className='';af.innerHTML='';
+ const bar=$('sembar'),st=semanticStatusCache;
+ if(semanticBusy){bar.className='show';bar.textContent='语义搜索中…'}
+ else if(semanticError){
+  bar.className='show err';
+  bar.innerHTML=esc(semanticError)
+   +'<button onclick="goPage(\'settings\',\'ai\')">去设置</button>'}
+ else if(semanticResults){
+  bar.className='show';
+  bar.textContent='语义搜索「'+semanticQuery+'」· '
+   +semanticResults.length+' 张，按相似度排序（百分比为相似度）'}
+ else{
+  bar.className='show';
+  bar.textContent=(st&&!st.enabled)
+   ?'语义搜索未开启：到设置 → AI 文案里打开开关、填 Embedding 模型名，再重建索引。'
+   :(st&&!st.configured)
+    ?(st.hint||'尚未配置 Embedding 模型')+'（设置 → AI 文案）'
+    :'输入描述按意思找图，例如「海边日落的少女」'
+     +(st?'（已索引 '+st.indexed+' / '+st.total+' 张）':'')}
+ let list;
+ if(semanticResults){
+  list=semanticResults.map(h=>items.find(v=>v.id===h.item.id))
+   .filter(Boolean);
+ }else{
+  list=items.slice().sort((a,b)=>b.uploaded_at-a.uploaded_at)}
+ shown=list;renderTotal=shown.length;
+ $('count').textContent=shown.length+' 张';
+ const vis=shown.slice(0,renderLimit);
+ $('grid').innerHTML=assembleGrid(vis.map((i,x)=>({aspect:aspectOf(i),
+   make:(w,h)=>cardHtml(i,x,w,h)})))
+  ||(semanticResults
+   ?'<div class="empty"><div class="empty-ic">'+icon('search')
+    +'</div><h2>没有语义相近的图片</h2><p>换个描述试试，或先到设置里重建语义索引。</p></div>'
+   :'<div class="empty"><div class="empty-ic">'+icon('image')
+    +'</div><h2>还没有图片</h2><p>拖拽图片到上方上传。</p></div>');
+ syncLoadMore(vis.length,shown.length);
+ updateSelCount()}
+async function loadSemanticStatus(renderSettings){
+ try{
+  const r=await api('api/semantic/status');
+  if(!r.ok)return null;
+  semanticStatusCache=await r.json();
+ }catch(e){return null}
+ const el=$('semstatus'),st=semanticStatusCache;
+ if(el&&st){
+  const job=st.rebuild;
+  el.textContent=!st.configured?(st.hint||'尚未配置 Embedding 模型')
+   :('语义索引：已索引 '+st.indexed+' / '+st.total+' 张'
+     +(st.enabled?'':'（开关未打开，搜索不可用）')
+     +(job&&job.status==='running'
+       ?' · 重建中 '+(job.done||0)+'/'+(job.total||0)
+       :job&&job.status==='error'?' · 上次重建失败：'+(job.error||'')
+       :job&&job.status==='done'?' · 上次重建完成':''))}
+ return semanticStatusCache}
+let semRebuildPoll=null;
+async function rebuildSemantic(btn){
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('api/semantic/rebuild',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){toast('重建失败：'+(d.error||r.status));
+   if(btn)btn.disabled=false;return}
+  toast(d.started?'开始重建语义索引…':'语义索引重建已在进行中');
+  clearInterval(semRebuildPoll);
+  semRebuildPoll=setInterval(async()=>{
+   const st=await loadSemanticStatus(true);
+   const job=st&&st.rebuild;
+   if(!job||job.status==='done'||job.status==='error'){
+    clearInterval(semRebuildPoll);
+    if(btn)btn.disabled=false;
+    toast(job&&job.status==='error'
+     ?'语义索引重建失败：'+(job.error||'')
+     :'✓ 语义索引重建完成（'+(st?st.indexed:0)+' 张）');
+    if(searchMode==='semantic')render()}}
+  ,1500);
+ }catch(e){if(e!==0)toast('重建失败，请重试');
+  if(btn)btn.disabled=false}}
+function setAiSwitch(id,on){const el=$(id);if(!el)return;
+ el.classList.toggle('on',!!on);
+ el.setAttribute('aria-checked',String(!!on))}
+function toggleAiSwitch(id){const el=$(id);
+ setAiSwitch(id,!el.classList.contains('on'))}
+function applyAiTaggedItem(item){
+ const it=items.find(v=>v.id===item.id);
+ if(it)Object.assign(it,item);
+ const sh=shown.find(v=>v.id===item.id);
+ if(sh&&sh!==it)Object.assign(sh,item);
+ syncCardMeta(it||item)}
+async function aiTagCurrent(btn){
+ const i=shown[cur];if(!i)return;
+ if(!aiPrivacyOk())return;
+ toastLoading('AI 打标中…','AI 打标中，服务商响应有点慢…');
+ try{
+  const r=await api('api/images/'+i.id+'/ai-tag',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  applyAiTaggedItem(d.item);
+  lbGridDirty=true;refreshLbInfo();syncLbNoteDot();
+  const added=(d.added_tags||[]).length;
+  toast('✓ AI 打标完成'+(added?'，新增标签：'+d.added_tags.join('、')
+    :'，没有新标签')
+   +(d.note_filled?'，备注已填入'
+     :d.note_suggestion?'，有备注建议待确认':''));
+ }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'))}}
+const AI_BATCH_CAP=50;
+async function batchAiTag(btn){
+ if(!selected.size)return;
+ const ids=[...selected];
+ if(ids.length>AI_BATCH_CAP){
+  toast('一次最多 AI 打标 '+AI_BATCH_CAP+' 张（已选 '+ids.length
+   +' 张），请分批选择');return}
+ if(!aiPrivacyOk())return;
+ if(!confirm('给选中的 '+ids.length+' 张图 AI 打标？每张图都会调用一次你配置的 AI 服务商（产生费用），缩略图只发送到该服务商。'))return;
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('api/ai-tag/batch',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({ids})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  toast('AI 批量打标中（'+d.total+' 张）…');
+  const jobId=d.job_id;
+  const poll=setInterval(async()=>{
+   try{
+    const jr=await api('api/ai-tag/batch/'+jobId);
+    const jd=await jr.json().catch(()=>({}));
+    const job=jd.job||{};
+    if(job.status==='done'||job.status==='error'){
+     clearInterval(poll);
+     if(btn)btn.disabled=false;
+     const res=job.result||{};
+     toast(job.status==='done'
+      ?'✓ AI 打标完成：成功 '+(res.ok||0)+' 张'
+       +(res.failed?'，失败 '+res.failed+' 张':'')
+      :'AI 打标失败：'+(job.error||'请重试'));
+     load()}
+    else toast('AI 批量打标中… '+(job.done||0)+'/'+(job.total||d.total));
+   }catch(e){clearInterval(poll);if(btn)btn.disabled=false}}
+  ,1800);
+ }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'));
+  if(btn)btn.disabled=false}}
+function aiInfoHtml(i){
+ const sug=i.ai_note_suggestion;
+ let h='';
+ if(sug)h+='<div class="aisuggest"><div class="t">AI 备注建议</div>'
+  +'<div>'+esc(sug)+'</div>'
+  +'<div class="lbprompt-actions">'
+  +'<button type="button" class="lbcopy" onclick="adoptAiNote()">采用为备注</button>'
+  +'<button type="button" class="lbcopy" onclick="ignoreAiNote()">忽略</button>'
+  +'</div></div>';
+ if(i.ai_tagged_at)h+='<section class="lbsec"><h4>AI 打标</h4>'
+  +'<div class="lbempty">上次 AI 打标：'+fmtDateTime(i.ai_tagged_at,true)
+  +'</div></section>';
+ return h}
+async function patchAiNote(patch,msg){
+ const i=shown[cur];if(!i)return;
+ try{
+  const r=await api('api/images/'+i.id,{method:'PATCH',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(patch)});
+  if(!r.ok)throw 0;
+  Object.assign(i,patch);
+  const it=items.find(v=>v.id===i.id);
+  if(it)Object.assign(it,patch);
+  lbGridDirty=true;refreshLbInfo();syncLbNoteDot();syncCardMeta(i);
+  toast(msg);
+ }catch(e){if(e!==0)toast('保存失败，请重试')}}
+function adoptAiNote(){const i=shown[cur];
+ if(i&&i.ai_note_suggestion)
+  patchAiNote({note:i.ai_note_suggestion,ai_note_suggestion:null},
+   '✓ 已采用 AI 备注')}
+function ignoreAiNote(){
+ patchAiNote({ai_note_suggestion:null},'已忽略 AI 备注建议')}
+syncSearchMode();
+
 /* ---- incremental rendering: `shown` always holds the FULL filtered
    list (lightbox nav, select-all and batch actions use it); only the
    first `renderLimit` entries become DOM cards. The limit resets when
@@ -2411,6 +2448,8 @@ function observeLoadMore(){
  loadMoreObs.observe(el)}
 let healingFilter=false;
 function render(){
+ if(searchMode==='semantic'){renderSemantic();return}
+ const sb=$('sembar');if(sb){sb.className='';sb.innerHTML=''}
  if(window.__guardSearch)__guardSearch();
  /* a fav-group filter pointing at a group that no longer exists
     (deleted on another device / stale state) must not hide favorites */
@@ -2963,6 +3002,7 @@ function renderLbInfo(i){
   `<button type="button" class="lbchip" data-filter-kind="${kind}" data-filter-value="${esc(val)}" title="按此筛选图库">${esc(label)}</button>`;
  const overview=[
   i.category?clickChip('category',i.category,i.category):'',
+  i.parent_id?`<button type="button" class="lbchip" onclick="openJobResult('${i.parent_id}')" title="打开原图">${i.job_type==='variant'?'变体自原图':'复刻自原图'} · 查看原图</button>`:'',
   chip('时间',i.uploaded_at?fmtDateTime(i.uploaded_at,true):(i.date||'未知')),
   (i.width&&i.height)?chip('尺寸',i.width+'×'+i.height):'',
   i.size?chip('大小',(i.size/1048576).toFixed(2)+' MB'):'',
@@ -2988,7 +3028,7 @@ function renderLbInfo(i){
   `<div class="lbname">${esc(i.original_name||i.id)}</div>`+
   `<section class="lbsec"><h4>概览</h4><div class="lbchips">${overview}</div></section>`+
   (genItems?`<section class="lbsec"><h4>生成参数</h4><div class="lbgrid">${genItems}</div></section>`:'')+
-  `<section class="lbsec"><h4>备注</h4><div id="lbnote">${noteHtml(i)}</div></section>`+
+  `<section class="lbsec"><h4>备注</h4><div id="lbnote">${noteHtml(i)}</div></section>`+aiInfoHtml(i)+
   `<section class="lbsec"><h4>提示词</h4>`+
   (i.prompt?`<div class="prompt">${esc(i.prompt)}</div>
    <div class="lbprompt-actions"><button type="button" class="lbcopy" onclick="copyPrompt()">复制提示词</button></div>`
@@ -3772,6 +3812,9 @@ async function syncQuarkSelected(btn){if(selected.size)openQuarkPicker([...selec
 function syncQuarkCurrent(btn){const i=shown[cur];if(i)openQuarkPicker([i.id])}
 async function saveSettings(){const r=await api('api/ai/settings',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({base_url:$('aibase').value,model:$('aimodel').value,api_key:$('aikey').value,
+  ai_auto_tag:$('aiautotag').classList.contains('on'),
+  semantic_enabled:$('aisemantic').classList.contains('on'),
+  embedding_model:$('aiembedmodel').value,
   style:{persona:$('stpersona').value,title_style:$('sttitle').value,
    body_structure:$('stbody').value,fixed_tags:$('sttags').value,
    banned_words:$('stbanned').value}})});
@@ -4020,9 +4063,7 @@ $('file').onchange=e=>{upload(e.target.files);e.target.value=''};
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
-document.onkeydown=e=>{if(e.key==='Escape'&&$('compare').classList.contains('show')){closeCompare();return}
- if(e.key==='Escape'&&$('editsheet').classList.contains('show')){closeEditToolbox();return}
- if(e.key==='Escape'&&$('favgroupsheet').classList.contains('show')){closeGroupPicker();return}
+document.onkeydown=e=>{if(e.key==='Escape'&&$('favgroupsheet').classList.contains('show')){closeGroupPicker();return}
 if(e.key==='Escape'&&$('favgroupmanage').classList.contains('show')){closeGroupManage();return}
 if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();return}if($('compare').classList.contains('show')){
  if(e.key==='Escape')closeCompare();
@@ -4107,10 +4148,165 @@ protectSearchInput($('q'));
 observeLoadMore();
 $('q').value=''; /* drop browser-autofilled username/password-manager text */
 $('app').style.display='block';
-if(innerWidth<700)$('q').placeholder='搜索提示词 / 标签 / 备注 / 模型';
+syncSearchMode();
 addEventListener('scroll',()=>{
  const t=$('totop');if(t)t.classList.toggle('show',
   curPage==="home"&&scrollY>600)},{passive:true});
+
+/* ---- background jobs: job center + replicate/variant ---- */
+let jobsCache=[],jobsTimer=null,jobSeenStatus={},jobsFirstLoad=true;
+const JOB_TYPE_LABEL={replicate:'复刻出图',variant:'变体出图',edit:'AI 编辑',tag:'AI 打标',semantic:'语义索引'};
+const JOB_STATUS_LABEL={queued:'排队中',running:'进行中',done:'已完成',failed:'失败',cancelled:'已取消'};
+function jobsActive(){return jobsCache.some(j=>j.status==='queued'||j.status==='running')}
+function syncJobsBadge(){const b=$('jobsbadge');if(!b)return;
+ const n=jobsCache.filter(j=>j.status==='queued'||j.status==='running').length;
+ b.textContent=n?String(n):'';b.style.display=n?'inline-flex':'none';
+ const btn=$('jobsbtn');if(btn)btn.setAttribute('aria-label','任务中心'+(n?'，'+n+' 个进行中':''))}
+async function fetchJobs(){
+ try{const r=await api('api/jobs');if(!r.ok)return;
+  const d=await r.json();const next=d.jobs||[];
+  for(const j of next){const prev=jobSeenStatus[j.id];
+   if(!jobsFirstLoad&&prev&&(prev==='queued'||prev==='running')){
+    if(j.status==='done'){toast('✓ '+(j.label||JOB_TYPE_LABEL[j.type]||'任务')+'，在图库里能看到新图');load()}
+    else if(j.status==='failed')toast('任务失败：'+(j.error||'未知错误'))}
+   jobSeenStatus[j.id]=j.status}
+  jobsFirstLoad=false;jobsCache=next;syncJobsBadge();
+  if($('jobcenter').classList.contains('show'))renderJobList();
+  if(jobsActive()&&!jobsTimer)
+   jobsTimer=setInterval(fetchJobs,2000);
+  else if(!jobsActive()&&jobsTimer){
+   clearInterval(jobsTimer);jobsTimer=null}
+ }catch(e){/* 401 handled by api(); polling stops via showLogin */}
+}
+function startJobsPolling(){fetchJobs()}
+function jobRowHtml(j){
+ const active=j.status==='queued'||j.status==='running';
+ const results=(j.result_image_ids||[]).map(id=>
+  `<button type="button" class="jobthumb" title="查看结果图" onclick="openJobResult('${id}')"><img src="thumb/${id}" alt="结果图"></button>`).join('');
+ const src=j.source_image_id?`<button type="button" class="jobthumb" title="查看原图" onclick="openJobResult('${j.source_image_id}')"><img src="thumb/${j.source_image_id}" alt="原图"></button>`:'';
+ return `<div class="jobrow" data-job="${j.id}">
+  <div class="jobrow-main">${src}<div class="jobrow-txt">
+   <b>${esc(JOB_TYPE_LABEL[j.type]||j.type)}</b>
+   <span class="jobstatus st-${esc(j.status)}">${JOB_STATUS_LABEL[j.status]||esc(j.status)}</span>
+   <small>${esc(j.label||'')} · ${fmtDateTime(j.created_at)}${j.error?' · '+esc(j.error):''}</small>
+  </div></div>
+  ${active?`<div class="jobbar"><div class="jobfill" style="width:${Math.max(0,Math.min(100,j.progress||0))}%"></div></div>`:''}
+  ${results?`<div class="jobresults">${results}</div>`:''}
+  <div class="jobrow-actions">
+   ${active?`<button onclick="cancelJob('${j.id}',this)">取消</button>`:''}
+   ${(j.status==='failed'||j.status==='cancelled')?`<button class="primary" onclick="retryJob('${j.id}',this)">重试</button>`:''}
+  </div></div>`}
+function renderJobList(){const el=$('joblist');if(!el)return;
+ if(!jobsCache.length){el.innerHTML='<p class="rep-note">还没有任务。在图片详情的「更多」里点复刻出图或变体出图，这里就会有进度。</p>';return}
+ const groups=[['进行中',jobsCache.filter(j=>j.status==='queued'||j.status==='running')],
+  ['已完成',jobsCache.filter(j=>j.status==='done')],
+  ['失败 / 已取消',jobsCache.filter(j=>j.status==='failed'||j.status==='cancelled')]];
+ el.innerHTML=groups.filter(g=>g[1].length).map(g=>
+  `<h4 class="jobgroup">${g[0]}</h4>`+g[1].map(jobRowHtml).join('')).join('')}
+async function openJobCenter(){$('jobcenter').classList.add('show');
+ pushLayer('jobcenter',fp=>closeJobCenter(fp));
+ renderJobList();await fetchJobs();renderJobList()}
+function closeJobCenter(fp){$('jobcenter').classList.remove('show');
+ if(!fp)popLayerEntry('jobcenter')}
+async function cancelJob(id,btn){btn.disabled=true;
+ try{const r=await api('api/jobs/'+id+'/cancel',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){toast('取消失败：'+(d.error||r.status));btn.disabled=false;return}
+  jobSeenStatus[id]='cancelled';toast('任务已取消');await fetchJobs();renderJobList()}
+ catch(e){if(e!==0){toast('取消失败，请重试');btn.disabled=false}}}
+async function retryJob(id,btn){btn.disabled=true;
+ try{const r=await api('api/jobs/'+id+'/retry',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){toast('重试失败：'+(d.error||r.status));btn.disabled=false;return}
+  toast('已重新排队');await fetchJobs();renderJobList()}
+ catch(e){if(e!==0){toast('重试失败，请重试');btn.disabled=false}}}
+async function openJobResult(id){closeJobCenter();
+ let x=shown.findIndex(v=>v.id===id);
+ if(x<0){await load();x=shown.findIndex(v=>v.id===id)}
+ if(x<0){clearAllFilters();x=shown.findIndex(v=>v.id===id)}
+ if(x>=0)openLb(x);else toast('这张图不在当前图库里（可能已删除）')}
+
+/* ---- replicate / variant panel ---- */
+let repMode='replicate',repImageId='',repLoras=[];
+async function openReplicate(mode){const i=shown[cur];if(!i)return;
+ repMode=mode;repImageId=i.id;closeLbMenu();
+ $('reptitle').textContent=mode==='replicate'?'复刻出图':'变体出图';
+ $('repsub').textContent=mode==='replicate'
+  ?'用这张图保存的工作流和 Seed 重新出图，可先微调参数'
+  :'用这张图的工作流换新 Seed 出图，可先微调参数';
+ $('reperr').style.display='none';
+ $('repnote').textContent=mode==='replicate'
+  ?'Seed 不改的话，结果应该和原图几乎一样（相同图会自动去重）。'
+  :'每张自动换一个新 Seed；填了 Seed 则从它开始逐张 +1。';
+ $('repcount').value=mode==='replicate'?'1':'3';
+ const g=genOf(i);
+ $('repprompt').value=i.prompt||'';
+ $('repsteps').value=g.steps??'';$('repcfg').value=g.cfg??'';
+ $('repwidth').value=i.width||'';$('repheight').value=i.height||'';
+ $('repseed').value=mode==='replicate'?(g.seed??''):'';
+ repLoras=((g.lora_details&&g.lora_details.length)?g.lora_details
+  :(g.loras||[]).map(n=>({name:n,strength_model:null,strength_clip:null})));
+ renderRepLoras();
+ $('repsource').innerHTML='<option value="">正在检测 ComfyUI 地址…</option>';
+ $('repsubmit').disabled=false;
+ $('repsheet').classList.add('show');
+ pushLayer('repsheet',fp=>closeReplicate(fp));
+ try{const [infoR,srcR]=await Promise.all([
+   api('api/images/'+i.id+'/replicate-info'),api('api/replicate/sources')]);
+  const info=await infoR.json().catch(()=>({}));
+  const src=await srcR.json().catch(()=>({sources:[]}));
+  if(repImageId!==i.id)return;
+  if(info.prompt)$('repprompt').value=info.prompt;
+  if(info.has_workflow===false){
+   $('reperr').textContent=info.workflow_error||'这张图没有保存工作流，没法复刻。';
+   $('reperr').style.display='block';$('repsubmit').disabled=true}
+  const sources=src.sources||[];
+  if(!sources.length){
+   $('repsource').innerHTML='<option value="">还没有配置 ComfyUI 地址（设置里添加）</option>';
+   $('repsubmit').disabled=true}
+  else $('repsource').innerHTML=sources.map(s=>
+   `<option value="${esc(s.id)}" ${s.enabled?'':'disabled'}>${s.online?'● 在线':'○ 离线'} · ${esc(s.name||s.url)}</option>`).join('');
+ }catch(e){if(e!==0)toast('读取出图信息失败，请重试')}}
+function renderRepLoras(){const box=$('replorabox');
+ if(!repLoras.length){box.innerHTML='';return}
+ box.innerHTML='<span class="rep-label">LoRA 权重</span>'+repLoras.map((l,x)=>
+  `<div class="replora"><span title="${esc(l.name)}">${esc(shortName(l.name))}</span>
+   <input type="number" step="0.05" min="-3" max="3" inputmode="decimal" autocomplete="off" data-lpignore="true" data-1p-ignore aria-label="${esc(shortName(l.name))} 权重" value="${l.strength_model??''}" oninput="repLoras[${x}].strength_model=this.value===''?null:Number(this.value)"></div>`).join('')}
+function closeReplicate(fp){$('repsheet').classList.remove('show');
+ if(!fp)popLayerEntry('repsheet')}
+function repNum(id){const v=$(id).value.trim();return v===''?null:Number(v)}
+async function submitReplicate(btn){
+ const tweaks={prompt:$('repprompt').value};
+ const steps=repNum('repsteps'),cfg=repNum('repcfg'),
+  width=repNum('repwidth'),height=repNum('repheight'),
+  seed=repNum('repseed'),count=repNum('repcount');
+ if(steps!==null)tweaks.steps=Math.round(steps);
+ if(cfg!==null)tweaks.cfg=cfg;
+ if(width!==null)tweaks.width=Math.round(width);
+ if(height!==null)tweaks.height=Math.round(height);
+ if(seed!==null)tweaks.seed=Math.round(seed);
+ const loras=repLoras.filter(l=>l.strength_model!==null&&l.strength_model!==undefined)
+  .map(l=>({name:l.name,strength_model:l.strength_model,
+            ...(l.strength_clip!=null?{strength_clip:l.strength_clip}:{})}));
+ if(loras.length)tweaks.loras=loras;
+ const body={count:count===null?1:Math.round(count),
+  source_id:$('repsource').value||'',tweaks};
+ btn.disabled=true;btn.textContent='提交中…';
+ try{const r=await api('api/images/'+repImageId+'/'+repMode,
+   {method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){$('reperr').textContent=d.error||('提交失败（'+r.status+'）');
+   $('reperr').style.display='block';return}
+  closeReplicate();
+  toast('已排队出图，进度在右上角「任务」里看');
+  await fetchJobs()}
+ catch(e){if(e!==0)toast('提交失败：网络错误，请重试')}
+ finally{btn.disabled=false;btn.textContent='开始出图'}}
+
+startJobsPolling();
 load().then(()=>{applyRoute();resumeRefresh();startLiveRefresh()}).catch(e=>{startLiveRefresh();
  if(e!==0){$('grid').removeAttribute('aria-busy');$('grid').innerHTML='<div class="empty"><h2>加载失败</h2><p>网络或服务器暂时不可用，刷新页面重试。</p></div>'}});
 </script></body></html>

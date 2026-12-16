@@ -115,6 +115,12 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | POST | `/quark/mkdir` | 读写 | 在夸克远程新建一个文件夹 |
 | POST | `/quark/sync` | 读写 | 把选定图片同步到夸克（明文、已去元数据） |
 | GET | `/quark/sync/status` | 只读 | 夸克同步进度/最近结果 |
+| POST | `/images/{id}/ai-tag` | 读写 | AI 打标一张图（合并标签、备注建议） |
+| POST | `/ai-tag/batch` | 读写 | 批量 AI 打标 `{ids}`（≤50 张，异步 job） |
+| GET | `/ai-tag/batch/{job_id}` | 只读 | 批量打标进度/结果 |
+| POST | `/semantic/search` | 只读 | 语义搜索 `{query, limit?}` 或相似图 `{image_id, limit?}` |
+| GET | `/semantic/status` | 只读 | 语义搜索状态（开关/已索引数/重建进度，无密钥） |
+| POST | `/semantic/rebuild` | 读写 | 重建语义索引（异步 job，进度看 `/semantic/status`） |
 
 ## 图片对象
 
@@ -134,6 +140,8 @@ Key 泄露或不用了，在设置页吊销即刻失效。
   "group_ids": [],
   "rating": 0,
   "note": "",
+  "ai_tagged_at": null,
+  "ai_note_suggestion": null,
   "date": "2026-12-14",
   "created_at": 1765720000,
   "urls": {
@@ -150,6 +158,10 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 `loras` 是去重后的 LoRA 名字列表（筛选/统计用）；`lora_details` 是每次出现的
 明细 `[{name, strength_model, strength_clip}]`，权重未知（连线引用/旧图无本地
 原图）时为 `null`。rgthree Power Lora Loader 中 `on=false` 的条目不计入。
+`ai_tagged_at` 是上次 AI 打标的 Unix 秒（没打过为 `null`）；
+`ai_note_suggestion` 是 AI 生成但尚未被采用的备注建议（无则 `null`），
+用 `PATCH /images/{id}` 传 `{"note": "<建议>", "ai_note_suggestion": null}`
+采用、传 `{"ai_note_suggestion": null}` 忽略。
 `urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
 `original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
 `original_clean` 为去掉元数据的原图（见下）；
@@ -654,43 +666,51 @@ API 每次传 `target_dir` 即可）。
 `POST /quark/sync` 后轮询它直到 `syncing: false`（间隔 ≥ 2 秒）。
 同样的字段也内嵌在 `GET /quark/status` 里，二选一即可。
 
-### AI 修图工具箱 /edit 与任务 /jobs
+### 后台任务 /jobs（复刻 / 变体出图）
 
-把图库里的一张图发给已配置的 ComfyUI 地址（设置 → ComfyUI 地址）跑
-`templates/edit/*.json` 工作流模板，结果入库为**新图**（原图不动），
-新图带 `parent_id` / `edit_of`（原图 id）与 `edit_tool`，并自动打
-`AI修图` + 工具名标签。模板可替换，见 `templates/edit/README.md`。
+把一张图保存的 ComfyUI 工作流（PNG 元数据）发回配置好的 ComfyUI
+重新出图。`replicate` 同 Seed 复刻，`variant` 每张换新 Seed。
+新图自动入库，`parent_id` / `variant_of` 指向原图（图片详情里
+也能看到）。任务是异步的：提交返回 202 + job，轮询
+`GET /jobs/{id}` 看 `status`（queued/running/done/failed/
+cancelled）、`progress`（0-100）、`label`、`error`（中文原因）、
+`result_image_ids`。ComfyUI 离线、缺节点/缺模型、工作流不可
+转换都会让任务 failed 并写明原因，不产生半成品图；修好后
+`POST /jobs/{id}/retry` 重跑，`POST /jobs/{id}/cancel` 取消
+（排队中删队列、运行中 interrupt）。
+
+### POST /jobs（读写）
 
 ```bash
-# 工具与可用 ComfyUI 地址（只读）
-curl -H "$AUTH" $BASE/edit/tools
-# 预检：节点/模型齐不齐（只读；bgremove 可带 bg_mode=transparent|color|image）
-curl -H "$AUTH" "$BASE/edit/preflight?tool=upscale"
-# {"ok": true, "missing": {"nodes": [], "models": []}, ...}
-# 缺东西时 ok=false，missing 逐条列出缺的节点类与模型名
-
-# 提交修图（读写）→ 202 {"job": {...}}
-curl -X POST -H "$AUTH" -H 'Content-Type: application/json' $BASE/edit -d '{
-  "tool": "upscale",                 # upscale|outpaint|bgremove|inpaint
+curl -X POST $BASE/jobs -H "$H" -H 'Content-Type: application/json' -d '{
+  "type": "variant",                 # replicate | variant
   "source_image_id": "<图片id>",
-  "source_id": "<可选，ComfyUI 地址 id，缺省用第一个启用的>",
-  "params": {"scale": 2, "denoise": 0.35}}'
-# outpaint: {"direction": "all|left|right|top|bottom", "amount": 256, "denoise": 0.85, "prompt": "..."}
-# bgremove: {"bg_mode": "transparent|color|image", "bg_color": "#ffffff", "bg_image_id": "<背景图id>"}
-# inpaint:  {"denoise": 0.8, "prompt": "..."}   # 去水印，免蒙版
-# 参数越界/未知字段 -> 400；预检缺节点/模型 -> 422 {"error": {...}, "missing": {...}} 且不创建任务；
-# ComfyUI 连不上 -> 502（错误信息写明是哪个地址连不上）
-
-# 任务（共享契约）
-curl -H "$AUTH" $BASE/jobs           # {"jobs": [job, ...]}，新到旧
-curl -H "$AUTH" $BASE/jobs/<id>      # {"job": job}
-curl -X POST -H "$AUTH" $BASE/jobs/<id>/cancel   # 读写；排队/生成中可取消
-curl -X POST -H "$AUTH" $BASE/jobs/<id>/retry    # 读写；失败/取消可重试（预检重跑）
-# job = {"id", "type": "edit", "status": "queued|running|done|failed|cancelled",
-#        "source_image_id", "result_image_ids": [...], "progress": 0-100,
-#        "label", "error", "created_at", "updated_at",
-#        "params": {"tool", ...提交参数, "seed", "source_id"}}
+  "count": 3,                        # 1-8
+  "source_id": "<ComfyUI来源id，可省=第一个启用的>",
+  "tweaks": {                        # 全部可选，保守改节点
+    "prompt": "new positive prompt",
+    "loras": [{"name": "x.safetensors", "strength_model": 0.6}],
+    "steps": 30, "cfg": 6.5, "width": 1024, "height": 1024,
+    "seed": 12345}}'
+# 202 {"job": {"id": "...", "type": "variant", "status": "queued", ...}}
 ```
+
+参数范围：count 1-8、steps 1-150、cfg 0-30、宽高 64-4096、
+LoRA 权重 -3..3，越界 400；原图没有工作流 422；只读 Key 403。
+等价的按图端点：`POST /images/{id}/replicate`、
+`POST /images/{id}/variant`（body 省略 type/source_image_id）。
+
+### GET /jobs / GET /jobs/{id}（只读）
+
+任务列表（新→旧，可 `?type=replicate&status=failed` 过滤）与
+单个任务。job 字段：`id/type/status/source_image_id/
+result_image_ids/progress/label/error/created_at/updated_at/
+params`（外加批处理用的 `total/done/result`）。
+
+### POST /jobs/{id}/cancel · /retry（读写）
+
+cancel：排队/运行中任务取消，已出完的图保留。retry：仅
+failed/cancelled 可重试（否则 409），生成一个新 job 返回 202。
 
 ## Python 示例
 
@@ -727,6 +747,45 @@ while True:
         print("新增", st["added"], "张"); break
     time.sleep(3)
 ```
+
+### POST /images/{id}/ai-tag（读写）
+
+用网页「设置 → AI 文案」里配置的视觉模型给一张图打标：缩略图只发送到
+你配置的服务商。返回 `{ok, item, added_tags, note_filled,
+note_suggestion, category_suggestion}`。AI 标签与现有标签合并去重，
+**永不删除用户标签**；备注为空时直接填入 AI 备注，否则 AI 备注存为
+`ai_note_suggestion` 待采用/忽略；分类只给建议、不自动改（改分类会移动
+原图文件）。未配置服务商或服务商报错返回 422（错误信息不含 Key）。
+
+### POST /ai-tag/batch（读写）/ GET /ai-tag/batch/{job_id}
+
+`{"ids": [...]}` 一次最多 50 张（费用护栏），服务端并发 2 调用服务商，
+返回 202 `{ok, job_id, total}`；轮询 `GET /ai-tag/batch/{job_id}` 看
+`job.status`（queued/running/done/error）、`done/total/progress` 与
+`result {ok, failed, errors}`。
+
+### POST /semantic/search（只读）
+
+语义搜索：`{"query": "海边日落的少女", "limit": 60}` 按描述找图，或
+`{"image_id": "<id>", "limit": 60}` 找与某张图语义相近的图（不含自身）。
+`query`/`image_id` 需且只能填一个，`limit` 1–200。返回
+`{ok, results: [{item, score}]}`，按余弦相似度降序，`score` 为 -1~1。
+前提：网页设置里已打开语义搜索开关、填了 Embedding 模型名并重建过索引；
+未开启/未配置返回 422 并说明原因。索引文本为提示词+标签+备注+分类+模型名，
+通过你配置的服务商 `/embeddings` 接口生成向量（只发送文本）。
+
+### GET /semantic/status
+
+`{ok, enabled, configured, embedding_model, indexed, total, rebuild, hint}`：
+开关、是否已配置、已索引/总图数、最近一次重建 job 的进度。不含任何密钥。
+
+### POST /semantic/rebuild（读写）
+
+为全部图片重建语义索引（异步，同一时间只跑一个），返回 202
+`{ok, started, job_id}`；进度轮询 `GET /semantic/status` 的 `rebuild`。
+未配置 Embedding 模型返回 422。新图入库时若语义搜索已开启会自动增量索引；
+图片彻底删除时其向量会被清理。
+
 
 ## 说明
 

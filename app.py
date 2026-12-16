@@ -2,25 +2,30 @@
 """ComfyUI image gallery. Stdlib + optional Pillow for thumbnails.
 Listens on GALLERY_HOST:GALLERY_PORT (default 127.0.0.1:8090),
 typically behind a reverse proxy. Run setup.py once before first start."""
-import base64, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
+import base64, copy, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http import cookies
-
-import edit_tools
 
 try:
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
 except Exception:
     Image = ImageDraw = ImageFilter = ImageFont = None
 
+import ai_tagging
+import semantic as semantic_mod
+
 BASE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys
+if BASE not in _sys.path: _sys.path.insert(0, BASE)
+import jobs as jobs_mod
+import replicate as replicate_mod
 # Build stamp, kept in sync with <meta name="gallery-build"> in
 # static/index.html. The settings page compares the two: static files
 # are served from disk, so after an update that forgot to restart the
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-17.1"
+BUILD = "2026-12-17.2"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -49,6 +54,8 @@ QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
 PREFERENCES_FILE = os.path.join(BASE, "preferences.json")
 FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
+EMBEDDINGS_FILE = os.path.join(BASE, "embeddings.json")
+JOBS_FILE = os.path.join(BASE, "jobs.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
 os.makedirs(DATA, exist_ok=True)
@@ -2400,6 +2407,8 @@ def restore_item(item):
     return True
 
 def purge_item(item):
+    try: EMBED_STORE.remove([item["id"]])  # stale-vector cleanup
+    except Exception: pass
     ledger_add(item)  # LFS quota is not freed by deletion; track reclaim
     for fp in (item_path(item), thumb_path(item["id"]),
                os.path.join(LFS_CACHE, item["id"] + os.path.splitext(item["relpath"])[1]),
@@ -2442,7 +2451,11 @@ def ai_settings():
             if isinstance(cfg["style"].get(k), str): style[k] = cfg["style"][k]
     return {"base_url": cfg.get("base_url") or "",
             "model": cfg.get("model") or "",
-            "api_key": cfg.get("api_key") or "", "style": style}
+            "api_key": cfg.get("api_key") or "", "style": style,
+            "ai_auto_tag": cfg.get("ai_auto_tag") is True,
+            "semantic_enabled": cfg.get("semantic_enabled") is True,
+            "embedding_model": cfg.get("embedding_model")
+            if isinstance(cfg.get("embedding_model"), str) else ""}
 
 # ---- ComfyUI sources (notebook addresses; they change, there can be many) ----
 # The puller may run on another host; it fetches this list each cycle with the upload token and reports per-source status back.
@@ -2508,9 +2521,19 @@ def ensure_hashes(items):
             i["sha256"] = ""; changed = True
     return changed
 
-def save_ai_settings(base_url, model, api_key, style=None):
+def save_ai_settings(base_url, model, api_key, style=None, extra=None):
+    cur = ai_settings()
     cfg = {"base_url": base_url.rstrip("/"), "model": model, "api_key": api_key,
-           "style": style if isinstance(style, dict) else ai_settings()["style"]}
+           "style": style if isinstance(style, dict) else cur["style"],
+           "ai_auto_tag": cur["ai_auto_tag"],
+           "semantic_enabled": cur["semantic_enabled"],
+           "embedding_model": cur["embedding_model"]}
+    if isinstance(extra, dict):
+        for k in ("ai_auto_tag", "semantic_enabled"):
+            if isinstance(extra.get(k), bool):
+                cfg[k] = extra[k]
+        if isinstance(extra.get("embedding_model"), str):
+            cfg["embedding_model"] = extra["embedding_model"].strip()[:100]
     tmp = AI_CONFIG + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(cfg, f, ensure_ascii=False)
@@ -2667,6 +2690,288 @@ def ai_copy(items):
         return {"title": title, "body": body, "hashtags": tags[:10]}
     except Exception:
         raise RuntimeError("AI 返回内容解析失败")
+
+
+# ---- AI tagging + semantic search (ai_tagging.py / semantic.py) ----
+# Provider config is shared with AI copywriting (ai_config.json);
+# the api_key is only ever used server-side and scrubbed from errors.
+# Batch tag / semantic rebuild jobs live in the unified JOB_STORE
+# (jobs.py, defined with the replicate section below) and register
+# runners there, so they appear in the job center with cancel/retry.
+EMBED_STORE = semantic_mod.EmbeddingStore(EMBEDDINGS_FILE)
+_ai_batch_lock = threading.Lock()
+_semantic_rebuild_lock = threading.Lock()
+
+def _job_create(type_, source_image_id=None, params=None, label=""):
+    try:
+        job = JOB_STORE.create(type_, source_image_id, params or {},
+                               label)
+        return job if isinstance(job, dict) else {"id": str(job)}
+    except Exception:
+        return {"id": None}
+
+def _job_update(job_id, **fields):
+    if not job_id:
+        return
+    try:
+        JOB_STORE.update(job_id, **fields)
+    except Exception:
+        pass
+
+def _job_get(job_id):
+    try:
+        job = JOB_STORE.get(job_id)
+        return job if isinstance(job, dict) else None
+    except Exception:
+        return None
+
+def ai_tag_thumb_bytes(item):
+    """Downscaled JPEG for the vision call (thumb, else preview,
+    else a fresh thumb from the original). Never the full original
+    when a smaller copy exists: cheaper and less data leaves."""
+    iid = item["id"]
+    for fp in (thumb_path(iid), preview_file(iid)):
+        if fp and os.path.isfile(fp):
+            with open(fp, "rb") as f:
+                return f.read(), ("image/webp" if fp.endswith(".webp")
+                                  else "image/jpeg")
+    fp = item_path(item)
+    if make_thumb(fp, iid) and os.path.isfile(thumb_path(iid)):
+        with open(thumb_path(iid), "rb") as f:
+            return f.read(), "image/jpeg"
+    if os.path.isfile(fp):
+        ext = os.path.splitext(fp)[1].lower()
+        mime = {".png": "image/png", ".webp": "image/webp",
+                ".gif": "image/gif"}.get(ext, "image/jpeg")
+        with open(fp, "rb") as f:
+            return f.read(), mime
+    raise ai_tagging.AiTagError("图片文件不存在，无法打标")
+
+def ai_tag_one(iid):
+    """Tag one image synchronously. Returns (item, summary).
+    Raises ai_tagging.AiTagError with a user-facing message."""
+    cfg = ai_settings()
+    if not ai_tagging.configured(cfg):
+        raise ai_tagging.AiTagError(
+            "尚未配置 AI 服务商，请先到设置 → AI 文案里填写 "
+            "Base URL、模型名和 API Key")
+    item = next((i for i in load_json(INDEX, [])
+                 if i["id"] == iid and not i.get("deleted_at")), None)
+    if not item:
+        raise ai_tagging.AiTagError("图片不存在")
+    data, mime = ai_tag_thumb_bytes(item)
+    result = ai_tagging.tag_image(cfg, data, mime)  # network, off-lock
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        item = next((i for i in items if i["id"] == iid
+                     and not i.get("deleted_at")), None)
+        if not item:
+            raise ai_tagging.AiTagError("图片不存在")
+        summary = ai_tagging.apply_tag_result(item, result)
+        save_index(items)
+    return item, summary
+
+def _ai_tag_batch_worker(job_id, ids):
+    done = ok = 0
+    errors = []
+    _job_update(job_id, status="running", total=len(ids), done=0,
+                progress=0)
+    def one(iid):
+        try:
+            ai_tag_one(iid)
+            return iid, None
+        except Exception as e:
+            return iid, str(e)[:200]
+    with concurrent.futures.ThreadPoolExecutor(
+            max_workers=ai_tagging.BATCH_CONCURRENCY) as ex:
+        for iid, err in ex.map(one, ids):
+            cur = _job_get(job_id)
+            if cur and cur.get("status") == "cancelled":
+                return  # job center cancelled us; keep that status
+            done += 1
+            if err:
+                errors.append({"id": iid, "error": err})
+            else:
+                ok += 1
+            _job_update(job_id, done=done,
+                        progress=int(done * 100 / max(1, len(ids))))
+    cur = _job_get(job_id)
+    if cur and cur.get("status") == "cancelled":
+        return
+    _job_update(job_id, status="done" if ok else "error", done=done,
+                progress=100,
+                result={"ok": ok, "failed": len(errors),
+                        "errors": errors[:20]},
+                error="" if ok else "全部打标失败")
+
+def ai_tag_batch_start(ids):
+    """Start a batch job (cap enforced by caller). Returns job dict."""
+    job = _job_create("tag", None, {"ids": ids, "batch": True},
+                      label="AI 打标 ×%d" % len(ids))
+    start_job(job)  # unified runner registry (job center cancel/retry)
+    return job
+
+
+def _run_tag_job(job_id):
+    job = _job_get(job_id) or {}
+    ids = (job.get("params") or {}).get("ids") or []
+    _ai_tag_batch_worker(job_id, ids)
+
+def semantic_provider(cfg=None):
+    return semantic_mod.OpenAIEmbeddingProvider(cfg or ai_settings())
+
+def semantic_status():
+    cfg = ai_settings()
+    provider = semantic_provider(cfg)
+    items = [i for i in load_json(INDEX, []) if not i.get("deleted_at")]
+    indexed = EMBED_STORE.count(provider.model or None)
+    job = None
+    try:
+        recent = JOB_STORE.list(type="semantic", limit=1)
+        if recent:
+            j = recent[0]
+            job = {"id": j.get("id"), "status": j.get("status"),
+                   "done": j.get("done"), "total": j.get("total"),
+                   "progress": j.get("progress"),
+                   "error": j.get("error") or ""}
+    except Exception:
+        pass
+    return {"enabled": cfg["semantic_enabled"],
+            "configured": provider.configured(),
+            "embedding_model": provider.model,
+            "indexed": indexed, "total": len(items),
+            "rebuild": job,
+            "hint": ("" if provider.configured() else
+                     "尚未配置 Embedding 模型：到设置 → AI 文案里"
+                     "填写 API Key 和 Embedding 模型名")}
+
+def semantic_index_items(items, job_id=None):
+    """Embed + store vectors for items (chunked). Returns count."""
+    provider = semantic_provider()
+    if not provider.configured():
+        raise semantic_mod.SemanticError(semantic_status()["hint"])
+    done = 0
+    for i in range(0, len(items), semantic_mod.EMBED_BATCH):
+        if job_id:
+            cur = _job_get(job_id)
+            if cur and cur.get("status") == "cancelled":
+                raise _JobCancelled()
+        chunk = items[i:i + semantic_mod.EMBED_BATCH]
+        vecs = provider.embed([semantic_mod.image_text(x)
+                               for x in chunk])
+        EMBED_STORE.put_many({x["id"]: (v, provider.model)
+                              for x, v in zip(chunk, vecs)})
+        done += len(chunk)
+        if job_id:
+            _job_update(job_id, done=done,
+                        progress=int(done * 100 / max(1, len(items))))
+    return done
+
+class _JobCancelled(Exception):
+    pass
+
+
+def _semantic_rebuild_worker(job_id):
+    try:
+        with INDEX_LOCK:
+            items = [i for i in load_json(INDEX, [])
+                     if not i.get("deleted_at")]
+            EMBED_STORE.prune([i["id"] for i in items])
+        _job_update(job_id, status="running", total=len(items),
+                    done=0, progress=0)
+        n = semantic_index_items(items, job_id)
+        cur = _job_get(job_id)
+        if not (cur and cur.get("status") == "cancelled"):
+            _job_update(job_id, status="done", done=n, progress=100,
+                        result={"indexed": n})
+    except _JobCancelled:
+        pass  # keep the cancelled status from the job center
+    except Exception as e:
+        _job_update(job_id, status="error", error=str(e)[:300])
+    finally:
+        _semantic_rebuild_lock.release()
+
+def semantic_rebuild_start():
+    """Returns (job, started). One rebuild at a time."""
+    if not _semantic_rebuild_lock.acquire(blocking=False):
+        return None, False
+    job = _job_create("semantic", None, {"rebuild": True},
+                      label="语义索引重建")
+    threading.Thread(target=_semantic_rebuild_worker,
+                     args=(job.get("id"),), daemon=True).start()
+    return job, True
+
+def _run_semantic_job(job_id):
+    """Retry entry: same one-at-a-time lock as semantic_rebuild_start
+    (which starts its worker directly because it already holds it)."""
+    if not _semantic_rebuild_lock.acquire(blocking=False):
+        _job_update(job_id, status="error",
+                    error="已有语义索引重建在进行，稍后再重试")
+        return
+    _semantic_rebuild_worker(job_id)  # releases the lock
+
+
+def semantic_search(query=None, image_id=None, limit=60):
+    """Ranked [{item, score}] for a text query or a similar image.
+    Raises semantic_mod.SemanticError when disabled/unconfigured."""
+    cfg = ai_settings()
+    if not cfg["semantic_enabled"]:
+        raise semantic_mod.SemanticError(
+            "语义搜索未开启：到设置 → AI 文案里打开开关并重建索引")
+    provider = semantic_provider(cfg)
+    if not provider.configured():
+        raise semantic_mod.SemanticError(semantic_status()["hint"])
+    if image_id:
+        rec = EMBED_STORE.get(image_id)
+        if not rec or rec.get("model") != provider.model:
+            item = next((i for i in load_json(INDEX, [])
+                         if i["id"] == image_id
+                         and not i.get("deleted_at")), None)
+            if not item:
+                raise semantic_mod.SemanticError("图片不存在")
+            semantic_index_items([item])
+            rec = EMBED_STORE.get(image_id)
+        vector = rec["vector"]
+    else:
+        vector = provider.embed([query])[0]
+    ranked = EMBED_STORE.search(vector, limit=limit,
+                                model=provider.model,
+                                exclude_id=image_id)
+    by_id = {i["id"]: i for i in load_json(INDEX, [])
+             if not i.get("deleted_at")}
+    return [{"item": by_id[iid], "score": round(score, 4)}
+            for iid, score in ranked if iid in by_id]
+
+def _ingest_ai_hooks(iid):
+    """Auto-tag / incremental semantic index after ingest. Both are
+    opt-in settings (default off); failures never block the upload."""
+    cfg = ai_settings()
+    if cfg["ai_auto_tag"] and ai_tagging.configured(cfg):
+        def tag():
+            try:
+                ai_tag_one(iid)
+            except Exception:
+                pass
+            _ingest_semantic(iid)
+        threading.Thread(target=tag, daemon=True).start()
+    else:
+        _ingest_semantic(iid)
+
+def _ingest_semantic(iid):
+    cfg = ai_settings()
+    if not (cfg["semantic_enabled"]
+            and semantic_provider(cfg).configured()):
+        return
+    def index():
+        try:
+            item = next((i for i in load_json(INDEX, [])
+                         if i["id"] == iid
+                         and not i.get("deleted_at")), None)
+            if item:
+                semantic_index_items([item])
+        except Exception:
+            pass
+    threading.Thread(target=index, daemon=True).start()
 
 def parse_ai_candidates(text, style):
     """Parse 3 structured candidates from an AI reply. Tolerates code
@@ -3383,6 +3688,13 @@ def validate_image_patch(patch):
         if len(note) > 2000:
             return None, "note must be at most 2000 chars"
         clean["note"] = note
+    if "ai_note_suggestion" in patch:
+        sug = patch["ai_note_suggestion"]
+        if sug is not None and not isinstance(sug, str):
+            return None, "ai_note_suggestion must be a string or null"
+        if isinstance(sug, str) and len(sug) > 500:
+            return None, "ai_note_suggestion must be at most 500 chars"
+        clean["ai_note_suggestion"] = sug
     if "category" in patch:
         cat = patch["category"]
         if not isinstance(cat, str) or not cat.strip():
@@ -3420,6 +3732,8 @@ def apply_image_patch(item, clean):
         item["rating"] = clean["rating"]
     if "note" in clean:
         item["note"] = clean["note"]
+    if "ai_note_suggestion" in clean:
+        item["ai_note_suggestion"] = clean["ai_note_suggestion"]
     newcat = clean.get("category")
     if newcat and newcat != item["category"] and not item.get("deleted_at"):
         ext = os.path.splitext(item["relpath"])[1]
@@ -3498,49 +3812,433 @@ def ingest_image(orig, data, fields):
             return dup, True, False
         items.append(item); save_index(items)
     if gh_configured(): enqueue_lfs([iid])
+    _ingest_ai_hooks(iid)
     return item, False, False
 
-# ---- AI 修图工具箱 (edit_tools.py; templates/edit/*.json) ----
-def _edit_item_bytes(item):
-    fp = ensure_original_path(item)
+# ---- background jobs + ComfyUI replicate / variant ----
+# Shared job contract lives in jobs.py (JobStore). Runners register
+# by job type; replicate/variant are registered below, other types
+# (edit/tag/semantic) register theirs at integration time. A job
+# whose type has no runner stays queued (visible in the job center)
+# instead of failing silently.
+JOB_STORE = jobs_mod.JobStore(JOBS_FILE)
+JOB_RUNNERS = {}
+_JOB_ACTIVE = {}          # job_id -> (source_url, comfy prompt_id)
+_JOB_ACTIVE_LOCK = threading.Lock()
+
+
+def register_job_runner(job_type, fn):
+    JOB_RUNNERS[job_type] = fn
+
+
+def start_job(job):
+    """Run a queued job on a daemon thread if a runner exists."""
+    runner = JOB_RUNNERS.get(job.get("type"))
+    if runner is None:
+        return False
+    threading.Thread(target=_run_job_guarded, args=(runner, job["id"]),
+                     daemon=True).start()
+    return True
+
+
+def _run_job_guarded(runner, job_id):
+    try:
+        runner(job_id)
+    except Exception as e:  # runner bugs must not strand the job
+        job = JOB_STORE.get(job_id)
+        if job and job.get("status") in jobs_mod.ACTIVE_STATUSES:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error="任务执行出错：%s" % str(e)[:300])
+
+
+def job_public(job):
+    return {k: job.get(k) for k in (
+        "id", "type", "status", "source_image_id", "result_image_ids",
+        "progress", "label", "error", "created_at", "updated_at",
+        "params", "total", "done", "result")}
+
+
+def _job_poll_seconds():
+    try:
+        return max(0.05, float(os.environ.get(
+            "GALLERY_JOB_POLL_MS", "1000")) / 1000.0)
+    except ValueError:
+        return 1.0
+
+
+def _job_timeout_seconds():
+    try:
+        return max(5, int(os.environ.get("GALLERY_JOB_TIMEOUT", "1800")))
+    except ValueError:
+        return 1800
+
+
+REPLICATE_BOUNDS = {
+    "count": (1, 8), "steps": (1, 150), "cfg": (0, 30),
+    "width": (64, 4096), "height": (64, 4096),
+    "seed": (0, 999999999999999),
+}
+
+
+def validate_replicate_params(body, job_type):
+    """Validate a replicate/variant submit body. Returns
+    (params, error_message). params is what gets stored on the job
+    (and replayed verbatim on retry)."""
+    if not isinstance(body, dict):
+        return None, "请求体必须是 JSON 对象"
+    unknown = set(body) - {"type", "source_image_id", "image_id",
+                           "count", "source_id", "tweaks", "label"}
+    if unknown:
+        return None, "unknown field(s): %s" % ", ".join(sorted(unknown))
+    tweaks_in = body.get("tweaks") or {}
+    if not isinstance(tweaks_in, dict):
+        return None, "tweaks 必须是对象"
+    unknown = set(tweaks_in) - {"prompt", "loras", "steps", "cfg",
+                                "width", "height", "seed"}
+    if unknown:
+        return None, "tweaks unknown field(s): %s" % ", ".join(
+            sorted(unknown))
+    params = {"count": 1, "source_id": body.get("source_id") or "",
+              "tweaks": {}}
+    count = body.get("count", 1)
+    if isinstance(count, bool) or not isinstance(count, int) or \
+            not REPLICATE_BOUNDS["count"][0] <= count <= \
+            REPLICATE_BOUNDS["count"][1]:
+        return None, "count 必须是 1-8 的整数"
+    params["count"] = count
+    if params["source_id"] and not isinstance(params["source_id"], str):
+        return None, "source_id 必须是字符串"
+    tweaks = {}
+    if tweaks_in.get("prompt") is not None:
+        if not isinstance(tweaks_in["prompt"], str) or \
+                len(tweaks_in["prompt"]) > 8000:
+            return None, "prompt 必须是 8000 字以内的字符串"
+        tweaks["prompt"] = tweaks_in["prompt"]
+    for field in ("steps", "width", "height", "seed"):
+        v = tweaks_in.get(field)
+        if v is None:
+            continue
+        lo, hi = REPLICATE_BOUNDS[field]
+        if isinstance(v, bool) or not isinstance(v, int) or \
+                not lo <= v <= hi:
+            return None, "%s 必须是 %d-%d 的整数" % (field, lo, hi)
+        tweaks[field] = v
+    if tweaks_in.get("cfg") is not None:
+        v = tweaks_in["cfg"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or \
+                not REPLICATE_BOUNDS["cfg"][0] <= v <= \
+                REPLICATE_BOUNDS["cfg"][1]:
+            return None, "cfg 必须是 0-30 的数字"
+        tweaks["cfg"] = float(v)
+    if tweaks_in.get("loras") is not None:
+        loras = tweaks_in["loras"]
+        if not isinstance(loras, list) or len(loras) > 20:
+            return None, "loras 必须是最多 20 项的列表"
+        clean = []
+        for entry in loras:
+            if not isinstance(entry, dict) or \
+                    not isinstance(entry.get("name"), str) or \
+                    not entry["name"]:
+                return None, "loras 每项要有 name"
+            item = {"name": entry["name"]}
+            for wfield in ("strength_model", "strength_clip"):
+                w = entry.get(wfield)
+                if w is None:
+                    continue
+                if isinstance(w, bool) or \
+                        not isinstance(w, (int, float)) or \
+                        not -3 <= w <= 3:
+                    return None, "LoRA 权重必须是 -3 到 3 的数字"
+                item[wfield] = float(w)
+            clean.append(item)
+        tweaks["loras"] = clean
+    params["tweaks"] = tweaks
+    return params, None
+
+
+def pick_comfy_source(source_id=""):
+    """Configured ComfyUI source by id, else first enabled one.
+    Returns (source_dict, error_message)."""
+    sources = [s for s in load_sources() if isinstance(s, dict)]
+    if source_id:
+        src = next((s for s in sources if s.get("id") == source_id),
+                   None)
+        if not src:
+            return None, "选的 ComfyUI 地址不存在了，刷新后重新选一个。"
+        return src, None
+    src = next((s for s in sources if s.get("enabled", True)), None)
+    if not src:
+        return None, ("还没有配置 ComfyUI 地址。先到设置 → ComfyUI "
+                      "地址里添加一个，再回来出图。")
+    return src, None
+
+
+def replicate_info(item):
+    """What the tweak panel needs: workflow availability + defaults."""
+    gen = item.get("gen") or {}
+    info = {"image_id": item["id"], "prompt": item.get("prompt", ""),
+            "width": item.get("width"), "height": item.get("height"),
+            "gen": gen, "has_workflow": False, "workflow_kind": "",
+            "workflow_error": ""}
+    try:
+        fp = ensure_original_path(item)
+    except Exception:
+        fp = None
     if not fp or not os.path.isfile(fp):
-        raise edit_tools.EditError("原图文件不在本地（可能在云端备份里），先恢复原图再修图", 409)
-    with open(fp, "rb") as f:
-        return f.read()
+        info["workflow_error"] = "原图不在本地（可能已清理），没法读取工作流。"
+        return info
+    chunks = png_text_from_file(fp)
+    try:
+        kind, _data = replicate_mod.extract_workflow(chunks)
+        info["has_workflow"] = True
+        info["workflow_kind"] = kind
+    except replicate_mod.WorkflowError as e:
+        info["workflow_error"] = str(e)
+    return info
 
-def _edit_ingest_result(orig_name, data, parent, tool, job_id):
-    """Ingest a ComfyUI edit output as a NEW image linked to its parent.
-    The parent file/index entry is never modified."""
-    label = edit_tools.TOOLS[tool]["label"]
-    fields = {"category": parent.get("category", ""),
-              "tags": "AI修图,%s" % label,
-              "prompt": parent.get("prompt", "")}
-    item, _dup, _restored = ingest_image(orig_name, data, fields)
-    with INDEX_LOCK:
-        items = load_json(INDEX, [])
-        for i in items:
-            if i["id"] == item["id"]:
-                i["parent_id"] = parent["id"]
-                i["edit_of"] = parent["id"]
-                i["edit_tool"] = tool
-                i["edit_job_id"] = job_id
-                tags = i.get("tags") or []
-                for t in ("AI修图", label):
-                    if t not in tags:
-                        tags.append(t)
-                i["tags"] = tags
-                item = i
-                break
-        save_index(items)
-    return item
 
-edit_tools.init({
-    "sources": lambda: load_sources(),
-    "find_item": lambda iid: next(
-        (i for i in load_json(INDEX, []) if i["id"] == iid), None),
-    "item_bytes": _edit_item_bytes,
-    "ingest_result": _edit_ingest_result,
-})
+def create_replicate_job(job_type, source_image_id, body):
+    """Validate + create + start. Returns (job, error, http_status)."""
+    item = next((i for i in load_json(INDEX, [])
+                 if i["id"] == source_image_id
+                 and not i.get("deleted_at")), None)
+    if not item:
+        return None, "原图不存在（可能已删除）", 404
+    params, err = validate_replicate_params(body, job_type)
+    if err:
+        return None, err, 400
+    src, err = pick_comfy_source(params.get("source_id") or "")
+    if err:
+        return None, err, 400
+    params["source_id"] = src.get("id", "")
+    info = replicate_info(item)
+    if not info["has_workflow"]:
+        return None, info["workflow_error"], 422
+    label = "复刻出图" if job_type == "replicate" else "变体出图"
+    if params["count"] > 1:
+        label += " ×%d" % params["count"]
+    job = JOB_STORE.create(job_type, source_image_id, params,
+                           label=label)
+    start_job(job)
+    return job, None, 202
+
+
+def cancel_job(job_id):
+    """Cancel via the store + tell ComfyUI (delete queued prompt /
+    interrupt running one). Returns the job or None."""
+    job = JOB_STORE.get(job_id)
+    if not job:
+        return None
+    was_active = job.get("status") in jobs_mod.ACTIVE_STATUSES
+    job = JOB_STORE.cancel(job_id)
+    if was_active:
+        with _JOB_ACTIVE_LOCK:
+            active = _JOB_ACTIVE.get(job_id)
+        if active:
+            url, prompt_id = active
+            client = replicate_mod.ComfyClient(url)
+            state = ""
+            try:
+                state = replicate_mod.queue_state(client.queue(),
+                                                  prompt_id)
+            except replicate_mod.ComfyError:
+                pass
+            if state == "queued":
+                client.delete_queued([prompt_id])
+            elif state == "running":
+                client.interrupt()
+            else:
+                # unknown: try both, they are harmless no-ops
+                client.delete_queued([prompt_id])
+                client.interrupt()
+    return job
+
+
+def retry_job(job_id):
+    """Retry a failed/cancelled job. Returns (job, error, status)."""
+    old = JOB_STORE.get(job_id)
+    if not old:
+        return None, "任务不存在", 404
+    if old.get("status") not in ("failed", "cancelled"):
+        return None, "只有失败或已取消的任务可以重试", 409
+    job = JOB_STORE.retry(job_id)
+    start_job(job)
+    return job, None, 202
+
+
+def _ingest_job_result(data, filename, source_item, job):
+    """Ingest one generated image, link it to its parent, return id.
+    Dedupe: identical bytes return the existing image id (replicate
+    with the same seed can legitimately reproduce the source)."""
+    item, dup, _restored = ingest_image(
+        filename, data, {"category": source_item.get("category", "")})
+    if item["id"] != source_item["id"]:
+        with INDEX_LOCK:
+            items = load_json(INDEX, [])
+            for it in items:
+                if it["id"] == item["id"] and not it.get("parent_id"):
+                    it["parent_id"] = source_item["id"]
+                    it["variant_of"] = source_item["id"]
+                    it["job_id"] = job["id"]
+                    it["job_type"] = job["type"]
+                    save_index(items)
+                    break
+    return item["id"]
+
+
+def _run_replicate_job(job_id):
+    job = JOB_STORE.get(job_id)
+    if not job or job.get("status") == "cancelled":
+        return
+    params = job.get("params") or {}
+    tweaks = dict(params.get("tweaks") or {})
+    count = params.get("count") or 1
+    JOB_STORE.update(job_id, status="running", progress=2,
+                     label="准备工作流…", total=count, done=0)
+    item = next((i for i in load_json(INDEX, [])
+                 if i["id"] == job.get("source_image_id")
+                 and not i.get("deleted_at")), None)
+    if not item:
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error="原图不存在（可能已删除），没法出图。")
+        return
+    src, err = pick_comfy_source(params.get("source_id") or "")
+    if err:
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error=err)
+        return
+    client = replicate_mod.ComfyClient(src.get("url") or "")
+    try:
+        fp = ensure_original_path(item)
+    except Exception:
+        fp = None
+    if not fp or not os.path.isfile(fp):
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error="原图不在本地（可能已清理），没法读取工作流。")
+        return
+    try:
+        kind, workflow = replicate_mod.extract_workflow(
+            png_text_from_file(fp))
+        # object_info doubles as the online check and drives both
+        # UI->API conversion and the missing node/model preflight
+        object_info = client.object_info()
+        base_prompt = replicate_mod.to_api_prompt(kind, workflow,
+                                                  object_info)
+        problems = replicate_mod.preflight(base_prompt, object_info)
+        if problems:
+            raise replicate_mod.ComfyError(
+                "这个 ComfyUI 缺东西，跑不了：" + "；".join(problems[:6])
+                + ("；等共 %d 处" % len(problems)
+                   if len(problems) > 6 else "")
+                + "。补齐后点重试，或换一个地址。")
+    except (replicate_mod.WorkflowError,
+            replicate_mod.ComfyError) as e:
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error=str(e))
+        return
+    result_ids = []
+    poll = _job_poll_seconds()
+    timeout = _job_timeout_seconds()
+    for index in range(count):
+        current = JOB_STORE.get(job_id)
+        if not current or current.get("status") == "cancelled":
+            return
+        run_tweaks = dict(tweaks)
+        if job["type"] == "variant":
+            base_seed = run_tweaks.get("seed")
+            run_tweaks["seed"] = (base_seed + index) \
+                if base_seed is not None else \
+                secrets.randbelow(999999999999999)
+        prompt = copy.deepcopy(base_prompt)
+        try:
+            replicate_mod.apply_tweaks(prompt, run_tweaks)
+            JOB_STORE.update(
+                job_id, progress=int(index * 100 / count) + 3,
+                label="提交到 ComfyUI（%d/%d）…" % (index + 1, count))
+            prompt_id = client.submit(prompt, "gallery-" + job_id)
+        except (replicate_mod.WorkflowError,
+                replicate_mod.ComfyError) as e:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error=str(e),
+                             result_image_ids=result_ids)
+            return
+        with _JOB_ACTIVE_LOCK:
+            _JOB_ACTIVE[job_id] = (src.get("url") or "", prompt_id)
+        entry = None
+        deadline = time.time() + timeout
+        try:
+            while True:
+                current = JOB_STORE.get(job_id)
+                if not current or current.get("status") == "cancelled":
+                    return
+                entry = client.history(prompt_id)
+                if entry is not None:
+                    break
+                state = ""
+                try:
+                    state = replicate_mod.queue_state(client.queue(),
+                                                      prompt_id)
+                except replicate_mod.ComfyError:
+                    pass
+                frac = 0.6 if state == "running" else 0.25
+                JOB_STORE.update(
+                    job_id,
+                    progress=int((index + frac) * 100 / count),
+                    label=("ComfyUI 生成中（%d/%d）…"
+                           if state == "running" else
+                           "ComfyUI 排队中（%d/%d）…")
+                    % (index + 1, count))
+                if time.time() > deadline:
+                    client.interrupt()
+                    raise replicate_mod.ComfyError(
+                        "ComfyUI 超过 %d 秒还没出图，已中断。"
+                        "可能是它卡住了，确认状态后点重试。" % timeout)
+                time.sleep(poll)
+        except replicate_mod.ComfyError as e:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error=str(e),
+                             result_image_ids=result_ids)
+            return
+        finally:
+            with _JOB_ACTIVE_LOCK:
+                _JOB_ACTIVE.pop(job_id, None)
+        current = JOB_STORE.get(job_id)
+        if not current or current.get("status") == "cancelled":
+            return
+        error = replicate_mod.history_error(entry)
+        outputs = replicate_mod.history_outputs(entry)
+        if error or not outputs:
+            JOB_STORE.update(
+                job_id, status="failed", label="失败",
+                error=error or "ComfyUI 跑完了但没有输出图片"
+                               "（工作流可能没有 SaveImage 节点）。",
+                result_image_ids=result_ids)
+            return
+        try:
+            for filename, subfolder, type_ in outputs:
+                data = client.view(filename, subfolder, type_)
+                rid = _ingest_job_result(data, filename, item, job)
+                if rid not in result_ids:
+                    result_ids.append(rid)
+        except replicate_mod.ComfyError as e:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error=str(e),
+                             result_image_ids=result_ids)
+            return
+        JOB_STORE.update(
+            job_id, done=index + 1, result_image_ids=result_ids,
+            progress=int((index + 1) * 100 / count),
+            label="已出 %d/%d 张" % (index + 1, count))
+    JOB_STORE.update(job_id, status="done", progress=100,
+                     label="完成，新增 %d 张" % len(result_ids),
+                     result_image_ids=result_ids, done=count)
+
+
+register_job_runner("replicate", _run_replicate_job)
+register_job_runner("variant", _run_replicate_job)
+register_job_runner("tag", _run_tag_job)
+register_job_runner("semantic", _run_semantic_job)
+
 
 def openapi_spec():
     def op(summary, scope="read"):
@@ -3746,33 +4444,53 @@ def openapi_spec():
             "date_subfolder?}; plaintext metadata-stripped copies, "
             "explicit call only, remote files never deleted; "
             "202 when started, poll /quark/sync/status", "write")},
+        "/jobs": {
+            "get": op("Background jobs (replicate/variant/edit/tag/"
+                      "semantic), newest first; ?type=&status="),
+            "post": op("Submit replicate/variant job {type, "
+                       "source_image_id, count 1-8, source_id?, "
+                       "tweaks?{prompt,loras,steps,cfg,width,height,"
+                       "seed}}; 202 + job, poll /jobs/{id}", "write")},
+        "/jobs/{id}": {"get": op("One job: status/progress/label/"
+                                 "error/result_image_ids")},
+        "/jobs/{id}/cancel": {"post": op(
+            "Cancel queued/running job (ComfyUI queue delete / "
+            "interrupt)", "write")},
+        "/jobs/{id}/retry": {"post": op(
+            "Retry a failed/cancelled job as a new job (409 "
+            "otherwise)", "write")},
+        "/images/{id}/replicate": {"post": op(
+            "Replicate this image's workflow (same seed unless "
+            "tweaks.seed); body like POST /jobs minus type/"
+            "source_image_id", "write")},
+        "/images/{id}/variant": {"post": op(
+            "Variant of this image (new seed per image, count "
+            "1-8)", "write")},
+        "/images/{id}/ai-tag": {"post": op(
+            "AI-tag one image with the configured vision model: "
+            "tags merged (user tags kept), note filled only if "
+            "empty else returned as ai_note_suggestion; image "
+            "thumbnail is sent to the configured provider only; "
+            "422 when no provider is configured", "write")},
+        "/ai-tag/batch": {"post": op(
+            "Batch AI-tag {ids} (max 50 per call, concurrency 2); "
+            "202 + job_id, poll /ai-tag/batch/{job_id}", "write")},
+        "/ai-tag/batch/{job_id}": {"get": op(
+            "AI-tag batch job progress/result")},
+        "/semantic/search": {"post": op(
+            "Semantic search {query, limit?} or similar images "
+            "{image_id, limit?}; read scope is enough; results "
+            "ranked with similarity score; 422 when disabled or "
+            "no embedding model configured")},
+        "/semantic/status": {"get": op(
+            "Semantic search status: enabled/configured/indexed/"
+            "total + rebuild job progress (no secrets)")},
+        "/semantic/rebuild": {"post": op(
+            "Rebuild the embedding index for all images; 202 + "
+            "job_id, poll /semantic/status", "write")},
         "/quark/sync/status": {"get": op(
             "Quark sync progress: syncing/last_run_at/last_result/"
             "last_error (also included in /quark/status)")},
-        "/edit": {"post": op(
-            "Submit an AI edit job {tool: upscale|outpaint|bgremove|"
-            "inpaint, source_image_id, source_id?, params} against a "
-            "configured ComfyUI source; preflight (object_info nodes/"
-            "models) runs first: missing -> 422 with missing list and "
-            "no job created, ComfyUI offline -> 502; 202 {job}",
-            "write")},
-        "/edit/tools": {"get": op(
-            "AI edit tools + configured ComfyUI sources (id/name/"
-            "enabled/status, no urls)")},
-        "/edit/preflight": {"get": op(
-            "Preflight one tool against a ComfyUI source "
-            "(?tool=&source_id=&bg_mode=): {ok, missing:{nodes,"
-            "models}, required_*}")},
-        "/jobs": {"get": op(
-            "Jobs (shared contract): {jobs:[{id,type,status,"
-            "source_image_id,result_image_ids,progress,label,error,"
-            "created_at,updated_at,params}]}")},
-        "/jobs/{id}": {"get": op("One job by id")},
-        "/jobs/{id}/cancel": {"post": op(
-            "Cancel a queued/running job", "write")},
-        "/jobs/{id}/retry": {"post": op(
-            "Retry a failed/cancelled edit job (preflight re-runs; "
-            "missing -> 422, job stays failed)", "write")},
     }
     return {"openapi": "3.0.3",
             "info": {"title": "sorrel Gallery API", "version": "1.0.0",
@@ -3900,6 +4618,19 @@ class H(BaseHTTPRequestHandler):
     def token_ok(self, supplied=""):
         tok = self.headers.get("X-Upload-Token", "") or supplied
         return bool(tok) and hmac.compare_digest(hash_secret(CFG.get("salt", ""), tok), CFG.get("token_hash", ""))
+    def api_key_record(self):
+        auth = self.headers.get("Authorization", "")
+        plain = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        plain = plain or self.headers.get("X-API-Key", "").strip()
+        return find_api_key(plain) if plain else None
+    def read_auth_ok(self):
+        """Web session or any API key (read scope is enough)."""
+        return self.authed() or self.api_key_record() is not None
+    def write_auth_ok(self):
+        """Web session (CSRF checked by caller) or write API key."""
+        if self.authed(): return True
+        key = self.api_key_record()
+        return bool(key and key.get("scope") == "write")
     def read_body(self):
         n = int(self.headers.get("Content-Length", 0))
         return self.rfile.read(n) if n else b""
@@ -4144,12 +4875,13 @@ class H(BaseHTTPRequestHandler):
             "favorite": bool(item.get("favorite")),
             "group_ids": group_ids_of(item),
             "rating": rating_of(item),
-            "parent_id": item.get("parent_id"),
-            "edit_of": item.get("edit_of"),
-            "edit_tool": item.get("edit_tool"),
             "note": item.get("note", "") if isinstance(
                 item.get("note", ""), str) else "",
+            "ai_tagged_at": item.get("ai_tagged_at"),
+            "ai_note_suggestion": item.get("ai_note_suggestion"),
             "date": item.get("date", ""),
+            "parent_id": item.get("parent_id"),
+            "variant_of": item.get("variant_of"),
             "created_at": item.get("uploaded_at"),
             "urls": {
                 "thumb": "%s/api/v1/images/%s/file?variant=thumb"
@@ -4260,7 +4992,8 @@ class H(BaseHTTPRequestHandler):
         # POST /quark/list is a read-only browse (path in the body,
         # zero remote writes), so a read key may use it; every other
         # non-GET still needs write scope.
-        read_only_post = (method == "POST" and sub == "/quark/list")
+        read_only_post = (method == "POST" and sub in
+                          ("/quark/list", "/semantic/search"))
         if method != "GET" and not read_only_post \
                 and key.get("scope") != "write":
             self.api_error("forbidden",
@@ -5352,54 +6085,157 @@ class H(BaseHTTPRequestHandler):
                  "date_subfolder": date_sub, "syncing": st["syncing"]
                  or started},
                 202 if started else 200)
-        # ---- AI 修图工具箱 + shared job contract ----
-        if sub == "/edit/tools" and method == "GET":
-            return self.send_json(edit_tools.tools_payload())
-        if sub == "/edit/preflight" and method == "GET":
-            tool = q1("tool")
-            if tool not in edit_tools.TOOLS:
-                return self.api_error("bad_request", "tool 不对", 400)
-            params = {"tool": tool, "bg_mode": q1("bg_mode", "color")}
-            if params["bg_mode"] not in edit_tools.BG_TEMPLATES:
-                return self.api_error("bad_request", "bg_mode 不对", 400)
+        if sub == "/jobs" and method == "GET":
+            jobs = JOB_STORE.list(type=q1("type") or None,
+                                  status=q1("status") or None,
+                                  limit=100)
+            return self.send_json(
+                {"jobs": [job_public(j) for j in jobs]})
+        if sub == "/jobs" and method == "POST":
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            job_type = body.get("type")
+            source_image_id = body.get("source_image_id") or \
+                body.get("image_id")
+            if job_type not in ("replicate", "variant"):
+                return self.api_error(
+                    "bad_request",
+                    "type must be replicate or variant", 400)
+            if not isinstance(source_image_id, str) or \
+                    not source_image_id:
+                return self.api_error(
+                    "bad_request", "source_image_id required", 400)
+            job, err, status = create_replicate_job(
+                job_type, source_image_id, body)
+            if err:
+                return self.api_error("bad_request", err, status)
+            return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/jobs/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            job = JOB_STORE.get(m.group(1))
+            if not job:
+                return self.api_error("not_found", "job not found", 404)
+            return self.send_json({"job": job_public(job)})
+        m = re.match(r"^/jobs/([0-9a-f]+)/(cancel|retry)$", sub)
+        if m and method == "POST":
+            self.read_body()
+            if m.group(2) == "cancel":
+                job = cancel_job(m.group(1))
+                if not job:
+                    return self.api_error("not_found",
+                                          "job not found", 404)
+                return self.send_json({"job": job_public(job)})
+            job, err, status = retry_job(m.group(1))
+            if err:
+                return self.api_error(
+                    "conflict" if status == 409 else "not_found",
+                    err, status)
+            return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/images/([0-9a-f]+)/(replicate|variant)$", sub)
+        if m and method == "POST":
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            job, err, status = create_replicate_job(
+                m.group(2), m.group(1), body)
+            if err:
+                return self.api_error("bad_request", err, status)
+            return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/images/([0-9a-f]+)/ai-tag$", sub)
+        if m and method == "POST":
+            self.read_body()
             try:
-                source = edit_tools.pick_source(q1("source_id"))
-                return self.send_json(
-                    edit_tools.preflight(source, tool, params))
-            except edit_tools.EditError as e:
-                return self.api_error("edit_error", str(e), e.status)
-        if sub == "/edit" and method == "POST":
+                item, summary = ai_tag_one(m.group(1))
+            except ai_tagging.AiTagError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.api_error("ai_tag_failed", str(e), code)
+            return self.send_json({"ok": True,
+                                   "item": self.api_image(item),
+                                   **summary})
+        if sub == "/ai-tag/batch" and method == "POST":
             try:
                 d = json.loads(self.read_body() or b"{}")
             except Exception:
                 d = None
-            try:
-                job = edit_tools.submit(d)
-            except edit_tools.EditError as e:
-                body = {"error": {"code": "edit_error",
-                                  "message": str(e)}}
-                if e.missing: body["missing"] = e.missing
-                return self.send_json(body, e.status)
-            return self.send_json({"job": job}, 202)
-        if sub == "/jobs" and method == "GET":
-            return self.send_json({"jobs": edit_tools.list_jobs()})
-        m = re.match(r"^/jobs/([0-9a-f]+)(?:/(cancel|retry))?$", sub)
-        if m and method == "GET" and not m.group(2):
-            job = edit_tools.get_job(m.group(1))
-            if not job:
+            if not isinstance(d, dict):
+                return self.api_error("bad_request",
+                                      "JSON object required", 400)
+            ids, err = validate_batch_ids(d, ())
+            if err:
+                return self.api_error("bad_request", err, 400)
+            if len(ids) > ai_tagging.BATCH_CAP:
+                return self.api_error(
+                    "bad_request",
+                    "at most %d images per AI-tag batch; split the call"
+                    % ai_tagging.BATCH_CAP, 400)
+            if not ai_tagging.configured(ai_settings()):
+                return self.api_error(
+                    "ai_not_configured",
+                    "AI provider not configured (Settings -> AI)", 422)
+            job = ai_tag_batch_start(ids)
+            return self.send_json({"ok": True, "job_id": job.get("id"),
+                                   "total": len(ids)}, 202)
+        m = re.match(r"^/ai-tag/batch/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            job = _job_get(m.group(1))
+            if not job or job.get("type") not in ("tag", "ai_tag"):
                 return self.api_error("not_found", "job not found", 404)
-            return self.send_json({"job": job})
-        if m and method == "POST" and m.group(2):
-            self.read_body()
+            return self.send_json({"ok": True, "job": {
+                k: job.get(k) for k in
+                ("id", "type", "status", "done", "total", "progress",
+                 "result", "error")}})
+        if sub == "/semantic/status" and method == "GET":
+            return self.send_json({"ok": True, **semantic_status()})
+        if sub == "/semantic/search" and method == "POST":
             try:
-                fn = edit_tools.cancel if m.group(2) == "cancel" \
-                    else edit_tools.retry
-                return self.send_json({"job": fn(m.group(1))})
-            except edit_tools.EditError as e:
-                body = {"error": {"code": "edit_error",
-                                  "message": str(e)}}
-                if e.missing: body["missing"] = e.missing
-                return self.send_json(body, e.status)
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request",
+                                      "JSON object required", 400)
+            unknown = set(d) - {"query", "image_id", "limit"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            query = d.get("query")
+            image_id = d.get("image_id")
+            if bool(isinstance(query, str) and query.strip()) == \
+                    bool(isinstance(image_id, str) and image_id.strip()):
+                return self.api_error(
+                    "bad_request",
+                    "exactly one of query / image_id required", 400)
+            limit = d.get("limit", 60)
+            if isinstance(limit, bool) or not isinstance(limit, int) \
+                    or not 1 <= limit <= 200:
+                return self.api_error(
+                    "bad_request", "limit must be an integer 1-200", 400)
+            try:
+                hits = semantic_search(
+                    query=query.strip() if isinstance(query, str) else None,
+                    image_id=image_id, limit=limit)
+            except semantic_mod.SemanticError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.api_error("semantic_unavailable",
+                                      str(e), code)
+            return self.send_json({"ok": True, "results": [
+                {"item": self.api_image(h["item"]),
+                 "score": h["score"]} for h in hits]})
+        if sub == "/semantic/rebuild" and method == "POST":
+            self.read_body()
+            if not semantic_provider().configured():
+                return self.api_error(
+                    "semantic_unavailable",
+                    semantic_status()["hint"], 422)
+            job, started = semantic_rebuild_start()
+            return self.send_json(
+                {"ok": True, "started": started,
+                 "job_id": job.get("id") if job else None},
+                202 if started else 200)
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
@@ -5468,6 +6304,46 @@ class H(BaseHTTPRequestHandler):
                 "total": len(items),
                 "latest": items[0]["uploaded_at"] if items else 0,
                 "items": new})
+        if path == "/api/jobs":
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            q = urllib.parse.parse_qs(u.query)
+            jobs = JOB_STORE.list(type=(q.get("type") or [None])[0],
+                                  status=(q.get("status") or [None])[0],
+                                  limit=100)
+            return self.send_json({"jobs": [job_public(j) for j in jobs]})
+        m = re.match(r"^/api/jobs/([0-9a-f]+)$", path)
+        if m:
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            job = JOB_STORE.get(m.group(1))
+            if not job: return self.send_json({"error": "not found"}, 404)
+            return self.send_json({"job": job_public(job)})
+        if path == "/api/replicate/sources":
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            sources = [src for src in load_sources()
+                       if isinstance(src, dict)]
+            def probe(src):
+                online = replicate_mod.ComfyClient(
+                    src.get("url") or "").online(timeout=2.5)
+                return {"id": src.get("id", ""),
+                        "name": src.get("name", ""),
+                        "url": src.get("url", ""),
+                        "enabled": bool(src.get("enabled", True)),
+                        "online": online}
+            with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=max(1, min(8, len(sources)))) as ex:
+                out = list(ex.map(probe, sources)) if sources else []
+            return self.send_json({"sources": out})
+        m = re.match(r"^/api/images/([0-9a-f]+)/replicate-info$", path)
+        if m:
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            item = self.find_item(m.group(1))
+            if not item or item.get("deleted_at"):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_json(replicate_info(item))
         if path == "/api/prompt-favs":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json({"favorites": load_prompt_favs()})
@@ -5511,8 +6387,24 @@ class H(BaseHTTPRequestHandler):
             cfg = ai_settings(); key = cfg["api_key"]
             return self.send_json({"base_url": cfg["base_url"], "model": cfg["model"],
                                    "style": cfg["style"],
+                                   "ai_auto_tag": cfg["ai_auto_tag"],
+                                   "semantic_enabled": cfg["semantic_enabled"],
+                                   "embedding_model": cfg["embedding_model"],
                                    "configured": bool(key),
                                    "masked": ("••••" + key[-4:]) if len(key) >= 4 else ("••••" if key else "")})
+        if path == "/api/semantic/status":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json({"ok": True, **semantic_status()})
+        m = re.match(r"^/api/ai-tag/batch/([0-9a-f]+)$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            job = _job_get(m.group(1))
+            if not job or job.get("type") not in ("tag", "ai_tag"):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_json({"ok": True, "job": {
+                k: job.get(k) for k in
+                ("id", "type", "status", "done", "total", "progress",
+                 "result", "error")}})
         if path == "/api/sources":
             # puller authenticates with the upload token; UI with session
             if not (self.authed() or self.token_ok()):
@@ -5562,35 +6454,6 @@ class H(BaseHTTPRequestHandler):
                      r"(?:/(\d+))?)?$", path)
         if m:
             return self.serve_share(m.group(1), m.group(2), m.group(3))
-        if path == "/api/edit/tools":
-            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            return self.send_json(edit_tools.tools_payload())
-        if path == "/api/edit/preflight":
-            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            q = urllib.parse.parse_qs(u.query)
-            tool = (q.get("tool") or [""])[0]
-            if tool not in edit_tools.TOOLS:
-                return self.send_json({"error": "tool 不对"}, 400)
-            params = {"tool": tool,
-                      "bg_mode": (q.get("bg_mode") or ["color"])[0]}
-            if params["bg_mode"] not in edit_tools.BG_TEMPLATES:
-                return self.send_json({"error": "bg_mode 不对"}, 400)
-            try:
-                source = edit_tools.pick_source(
-                    (q.get("source_id") or [""])[0])
-                return self.send_json(
-                    edit_tools.preflight(source, tool, params))
-            except edit_tools.EditError as e:
-                return self.send_json({"error": str(e)}, e.status)
-        if path == "/api/jobs":
-            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            return self.send_json({"jobs": edit_tools.list_jobs()})
-        m = re.match(r"^/api/jobs/([0-9a-f]+)$", path)
-        if m:
-            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            job = edit_tools.get_job(m.group(1))
-            if not job: return self.send_json({"error": "任务不存在"}, 404)
-            return self.send_json({"job": job})
         if path == "/api/shares":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             now = time.time()
@@ -5668,7 +6531,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"error": "gone"}, 410)
             st = package_build_state(pkg, items, start=True)
             return self.send_json(package_build_public(st))
-        if not self.csrf_ok():
+        job_write_path = bool(re.match(
+            r"^/api/(jobs(/[^/]+/(cancel|retry))?|images/[^/]+/"
+            r"(replicate|variant))$", path))
+        if not self.csrf_ok() and not (
+                job_write_path and self.write_auth_ok()
+                and not self.authed()):
             return self.send_json({"error": "forbidden"}, 403)
         if path == "/api/login":
             ip = self.client_ip()
@@ -6285,7 +7153,20 @@ class H(BaseHTTPRequestHandler):
                 for k in DEFAULT_STYLE:
                     if isinstance(d["style"].get(k), str):
                         style[k] = d["style"][k][:1000]
-            save_ai_settings(base, model, key, style)
+            extra = {}
+            for k in ("ai_auto_tag", "semantic_enabled"):
+                if k in d:
+                    if not isinstance(d[k], bool):
+                        return self.send_json(
+                            {"error": k + " 必须是布尔值"}, 400)
+                    extra[k] = d[k]
+            if "embedding_model" in d:
+                if not isinstance(d["embedding_model"], str) or \
+                        len(d["embedding_model"]) > 100:
+                    return self.send_json(
+                        {"error": "embedding_model 格式不对"}, 400)
+                extra["embedding_model"] = d["embedding_model"]
+            save_ai_settings(base, model, key, style, extra)
             return self.send_json({"ok": True, "configured": bool(key)})
         m = re.match(r"^/api/packages/([0-9a-f]+)/candidates$", path)
         if m:
@@ -6354,27 +7235,120 @@ class H(BaseHTTPRequestHandler):
                 save_packages(pkgs)
             return self.send_json({"ok": True, "package": pkg,
                                    "note": "模板文案（未用 AI）" if source == "template" else "AI 文案已生成"})
-        if path == "/api/edit":
-            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            try: d = json.loads(self.read_body() or b"{}")
-            except Exception: d = None
-            try:
-                return self.send_json({"job": edit_tools.submit(d)}, 202)
-            except edit_tools.EditError as e:
-                body = {"error": str(e)}
-                if e.missing: body["missing"] = e.missing
-                return self.send_json(body, e.status)
-        m = re.match(r"^/api/jobs/([0-9a-f]+)/(cancel|retry)$", path)
+        if path == "/api/jobs" or re.match(
+                r"^/api/images/[0-9a-f]+/(replicate|variant)$", path) or \
+                re.match(r"^/api/jobs/[0-9a-f]+/(cancel|retry)$", path):
+            if not self.write_auth_ok():
+                # a read key gets 403, no credentials at all 401
+                if self.api_key_record() is not None:
+                    return self.send_json(
+                        {"error": "只读 Key 不能提交任务"}, 403)
+                return self.send_json({"error": "unauthorized"}, 401)
+            m = re.match(r"^/api/jobs/([0-9a-f]+)/(cancel|retry)$", path)
+            if m:
+                self.read_body()
+                if m.group(2) == "cancel":
+                    job = cancel_job(m.group(1))
+                    if not job:
+                        return self.send_json({"error": "not found"}, 404)
+                    return self.send_json({"job": job_public(job)})
+                job, err, status = retry_job(m.group(1))
+                if err: return self.send_json({"error": err}, status)
+                return self.send_json({"job": job_public(job)}, status)
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.send_json({"error": "invalid JSON"}, 400)
+            m = re.match(r"^/api/images/([0-9a-f]+)/(replicate|variant)$",
+                         path)
+            if m:
+                job_type, source_image_id = m.group(2), m.group(1)
+            else:
+                job_type = body.get("type")
+                source_image_id = body.get("source_image_id") or \
+                    body.get("image_id")
+                if job_type not in ("replicate", "variant"):
+                    return self.send_json(
+                        {"error": "type 必须是 replicate 或 variant"}, 400)
+                if not isinstance(source_image_id, str) or \
+                        not source_image_id:
+                    return self.send_json(
+                        {"error": "source_image_id 必填"}, 400)
+            job, err, status = create_replicate_job(
+                job_type, source_image_id, body)
+            if err: return self.send_json({"error": err}, status)
+            return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/api/images/([0-9a-f]+)/ai-tag$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             self.read_body()
             try:
-                fn = edit_tools.cancel if m.group(2) == "cancel" else edit_tools.retry
-                return self.send_json({"job": fn(m.group(1))})
-            except edit_tools.EditError as e:
-                body = {"error": str(e)}
-                if e.missing: body["missing"] = e.missing
-                return self.send_json(body, e.status)
+                item, summary = ai_tag_one(m.group(1))
+            except ai_tagging.AiTagError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.send_json({"error": str(e)}, code)
+            return self.send_json({"ok": True, "item": item, **summary})
+        if path == "/api/ai-tag/batch":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            ids, err = validate_batch_ids(d, ())
+            if err:
+                return self.send_json({"error": err}, 400)
+            if len(ids) > ai_tagging.BATCH_CAP:
+                return self.send_json(
+                    {"error": "一次最多 AI 打标 %d 张，请分批选择"
+                     % ai_tagging.BATCH_CAP}, 400)
+            if not ai_tagging.configured(ai_settings()):
+                return self.send_json(
+                    {"error": "尚未配置 AI 服务商，请先到设置 → "
+                     "AI 文案里填写 Base URL、模型名和 API Key"}, 422)
+            job = ai_tag_batch_start(ids)
+            return self.send_json({"ok": True, "job_id": job.get("id"),
+                                   "total": len(ids)}, 202)
+        if path == "/api/semantic/search":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            query, image_id = d.get("query"), d.get("image_id")
+            if bool(isinstance(query, str) and query.strip()) == \
+                    bool(isinstance(image_id, str) and image_id.strip()):
+                return self.send_json(
+                    {"error": "query 和 image_id 需且只能填一个"}, 400)
+            limit = d.get("limit", 60)
+            if isinstance(limit, bool) or not isinstance(limit, int) \
+                    or not 1 <= limit <= 200:
+                return self.send_json(
+                    {"error": "limit 必须是 1-200 的整数"}, 400)
+            try:
+                hits = semantic_search(
+                    query=query.strip() if isinstance(query, str) else None,
+                    image_id=image_id, limit=limit)
+            except semantic_mod.SemanticError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.send_json({"error": str(e)}, code)
+            return self.send_json({"ok": True, "results": [
+                {"item": h["item"], "score": h["score"]}
+                for h in hits]})
+        if path == "/api/semantic/rebuild":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            if not semantic_provider().configured():
+                return self.send_json(
+                    {"error": semantic_status()["hint"]}, 422)
+            job, started = semantic_rebuild_start()
+            return self.send_json(
+                {"ok": True, "started": started,
+                 "job_id": job.get("id") if job else None},
+                202 if started else 200)
         if path == "/api/upload":
             body = self.read_body()
             fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
@@ -6606,6 +7580,12 @@ class H(BaseHTTPRequestHandler):
             if _nerr:
                 return self.send_json({"error": _nerr}, 400)
             clean["note"] = _nc["note"]
+        if "ai_note_suggestion" in patch:
+            _nc, _nerr = validate_image_patch(
+                {"ai_note_suggestion": patch["ai_note_suggestion"]})
+            if _nerr:
+                return self.send_json({"error": _nerr}, 400)
+            clean["ai_note_suggestion"] = _nc["ai_note_suggestion"]
         if "group_ids" in patch:
             gids, gerr = validate_group_ids(patch["group_ids"])
             if gerr:
@@ -6677,6 +7657,10 @@ def _startup_backfill():
 if __name__ == "__main__":
     with _sessions_lock:
         _load_sessions(); _save_sessions(force=True)
+    try:
+        JOB_STORE.fail_stale("服务重启，任务中断。点重试可重新执行。")
+    except Exception:
+        pass
     threading.Thread(target=_startup_backfill, daemon=True).start()
     if gh_configured():
         try: encryption_key(create=True)
