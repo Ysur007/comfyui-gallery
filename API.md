@@ -654,6 +654,44 @@ API 每次传 `target_dir` 即可）。
 `POST /quark/sync` 后轮询它直到 `syncing: false`（间隔 ≥ 2 秒）。
 同样的字段也内嵌在 `GET /quark/status` 里，二选一即可。
 
+### AI 修图工具箱 /edit 与任务 /jobs
+
+把图库里的一张图发给已配置的 ComfyUI 地址（设置 → ComfyUI 地址）跑
+`templates/edit/*.json` 工作流模板，结果入库为**新图**（原图不动），
+新图带 `parent_id` / `edit_of`（原图 id）与 `edit_tool`，并自动打
+`AI修图` + 工具名标签。模板可替换，见 `templates/edit/README.md`。
+
+```bash
+# 工具与可用 ComfyUI 地址（只读）
+curl -H "$AUTH" $BASE/edit/tools
+# 预检：节点/模型齐不齐（只读；bgremove 可带 bg_mode=transparent|color|image）
+curl -H "$AUTH" "$BASE/edit/preflight?tool=upscale"
+# {"ok": true, "missing": {"nodes": [], "models": []}, ...}
+# 缺东西时 ok=false，missing 逐条列出缺的节点类与模型名
+
+# 提交修图（读写）→ 202 {"job": {...}}
+curl -X POST -H "$AUTH" -H 'Content-Type: application/json' $BASE/edit -d '{
+  "tool": "upscale",                 # upscale|outpaint|bgremove|inpaint
+  "source_image_id": "<图片id>",
+  "source_id": "<可选，ComfyUI 地址 id，缺省用第一个启用的>",
+  "params": {"scale": 2, "denoise": 0.35}}'
+# outpaint: {"direction": "all|left|right|top|bottom", "amount": 256, "denoise": 0.85, "prompt": "..."}
+# bgremove: {"bg_mode": "transparent|color|image", "bg_color": "#ffffff", "bg_image_id": "<背景图id>"}
+# inpaint:  {"denoise": 0.8, "prompt": "..."}   # 去水印，免蒙版
+# 参数越界/未知字段 -> 400；预检缺节点/模型 -> 422 {"error": {...}, "missing": {...}} 且不创建任务；
+# ComfyUI 连不上 -> 502（错误信息写明是哪个地址连不上）
+
+# 任务（共享契约）
+curl -H "$AUTH" $BASE/jobs           # {"jobs": [job, ...]}，新到旧
+curl -H "$AUTH" $BASE/jobs/<id>      # {"job": job}
+curl -X POST -H "$AUTH" $BASE/jobs/<id>/cancel   # 读写；排队/生成中可取消
+curl -X POST -H "$AUTH" $BASE/jobs/<id>/retry    # 读写；失败/取消可重试（预检重跑）
+# job = {"id", "type": "edit", "status": "queued|running|done|failed|cancelled",
+#        "source_image_id", "result_image_ids": [...], "progress": 0-100,
+#        "label", "error", "created_at", "updated_at",
+#        "params": {"tool", ...提交参数, "seed", "source_id"}}
+```
+
 ## Python 示例
 
 ```python

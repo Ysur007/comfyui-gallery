@@ -6,6 +6,8 @@ import base64, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http import cookies
 
+import edit_tools
+
 try:
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
 except Exception:
@@ -18,7 +20,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-16.8"
+BUILD = "2026-12-17.1"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3498,6 +3500,48 @@ def ingest_image(orig, data, fields):
     if gh_configured(): enqueue_lfs([iid])
     return item, False, False
 
+# ---- AI 修图工具箱 (edit_tools.py; templates/edit/*.json) ----
+def _edit_item_bytes(item):
+    fp = ensure_original_path(item)
+    if not fp or not os.path.isfile(fp):
+        raise edit_tools.EditError("原图文件不在本地（可能在云端备份里），先恢复原图再修图", 409)
+    with open(fp, "rb") as f:
+        return f.read()
+
+def _edit_ingest_result(orig_name, data, parent, tool, job_id):
+    """Ingest a ComfyUI edit output as a NEW image linked to its parent.
+    The parent file/index entry is never modified."""
+    label = edit_tools.TOOLS[tool]["label"]
+    fields = {"category": parent.get("category", ""),
+              "tags": "AI修图,%s" % label,
+              "prompt": parent.get("prompt", "")}
+    item, _dup, _restored = ingest_image(orig_name, data, fields)
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        for i in items:
+            if i["id"] == item["id"]:
+                i["parent_id"] = parent["id"]
+                i["edit_of"] = parent["id"]
+                i["edit_tool"] = tool
+                i["edit_job_id"] = job_id
+                tags = i.get("tags") or []
+                for t in ("AI修图", label):
+                    if t not in tags:
+                        tags.append(t)
+                i["tags"] = tags
+                item = i
+                break
+        save_index(items)
+    return item
+
+edit_tools.init({
+    "sources": lambda: load_sources(),
+    "find_item": lambda iid: next(
+        (i for i in load_json(INDEX, []) if i["id"] == iid), None),
+    "item_bytes": _edit_item_bytes,
+    "ingest_result": _edit_ingest_result,
+})
+
 def openapi_spec():
     def op(summary, scope="read"):
         return {"summary": summary,
@@ -3705,6 +3749,30 @@ def openapi_spec():
         "/quark/sync/status": {"get": op(
             "Quark sync progress: syncing/last_run_at/last_result/"
             "last_error (also included in /quark/status)")},
+        "/edit": {"post": op(
+            "Submit an AI edit job {tool: upscale|outpaint|bgremove|"
+            "inpaint, source_image_id, source_id?, params} against a "
+            "configured ComfyUI source; preflight (object_info nodes/"
+            "models) runs first: missing -> 422 with missing list and "
+            "no job created, ComfyUI offline -> 502; 202 {job}",
+            "write")},
+        "/edit/tools": {"get": op(
+            "AI edit tools + configured ComfyUI sources (id/name/"
+            "enabled/status, no urls)")},
+        "/edit/preflight": {"get": op(
+            "Preflight one tool against a ComfyUI source "
+            "(?tool=&source_id=&bg_mode=): {ok, missing:{nodes,"
+            "models}, required_*}")},
+        "/jobs": {"get": op(
+            "Jobs (shared contract): {jobs:[{id,type,status,"
+            "source_image_id,result_image_ids,progress,label,error,"
+            "created_at,updated_at,params}]}")},
+        "/jobs/{id}": {"get": op("One job by id")},
+        "/jobs/{id}/cancel": {"post": op(
+            "Cancel a queued/running job", "write")},
+        "/jobs/{id}/retry": {"post": op(
+            "Retry a failed/cancelled edit job (preflight re-runs; "
+            "missing -> 422, job stays failed)", "write")},
     }
     return {"openapi": "3.0.3",
             "info": {"title": "sorrel Gallery API", "version": "1.0.0",
@@ -4076,6 +4144,9 @@ class H(BaseHTTPRequestHandler):
             "favorite": bool(item.get("favorite")),
             "group_ids": group_ids_of(item),
             "rating": rating_of(item),
+            "parent_id": item.get("parent_id"),
+            "edit_of": item.get("edit_of"),
+            "edit_tool": item.get("edit_tool"),
             "note": item.get("note", "") if isinstance(
                 item.get("note", ""), str) else "",
             "date": item.get("date", ""),
@@ -5281,6 +5352,54 @@ class H(BaseHTTPRequestHandler):
                  "date_subfolder": date_sub, "syncing": st["syncing"]
                  or started},
                 202 if started else 200)
+        # ---- AI 修图工具箱 + shared job contract ----
+        if sub == "/edit/tools" and method == "GET":
+            return self.send_json(edit_tools.tools_payload())
+        if sub == "/edit/preflight" and method == "GET":
+            tool = q1("tool")
+            if tool not in edit_tools.TOOLS:
+                return self.api_error("bad_request", "tool 不对", 400)
+            params = {"tool": tool, "bg_mode": q1("bg_mode", "color")}
+            if params["bg_mode"] not in edit_tools.BG_TEMPLATES:
+                return self.api_error("bad_request", "bg_mode 不对", 400)
+            try:
+                source = edit_tools.pick_source(q1("source_id"))
+                return self.send_json(
+                    edit_tools.preflight(source, tool, params))
+            except edit_tools.EditError as e:
+                return self.api_error("edit_error", str(e), e.status)
+        if sub == "/edit" and method == "POST":
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            try:
+                job = edit_tools.submit(d)
+            except edit_tools.EditError as e:
+                body = {"error": {"code": "edit_error",
+                                  "message": str(e)}}
+                if e.missing: body["missing"] = e.missing
+                return self.send_json(body, e.status)
+            return self.send_json({"job": job}, 202)
+        if sub == "/jobs" and method == "GET":
+            return self.send_json({"jobs": edit_tools.list_jobs()})
+        m = re.match(r"^/jobs/([0-9a-f]+)(?:/(cancel|retry))?$", sub)
+        if m and method == "GET" and not m.group(2):
+            job = edit_tools.get_job(m.group(1))
+            if not job:
+                return self.api_error("not_found", "job not found", 404)
+            return self.send_json({"job": job})
+        if m and method == "POST" and m.group(2):
+            self.read_body()
+            try:
+                fn = edit_tools.cancel if m.group(2) == "cancel" \
+                    else edit_tools.retry
+                return self.send_json({"job": fn(m.group(1))})
+            except edit_tools.EditError as e:
+                body = {"error": {"code": "edit_error",
+                                  "message": str(e)}}
+                if e.missing: body["missing"] = e.missing
+                return self.send_json(body, e.status)
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
@@ -5443,6 +5562,35 @@ class H(BaseHTTPRequestHandler):
                      r"(?:/(\d+))?)?$", path)
         if m:
             return self.serve_share(m.group(1), m.group(2), m.group(3))
+        if path == "/api/edit/tools":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json(edit_tools.tools_payload())
+        if path == "/api/edit/preflight":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            q = urllib.parse.parse_qs(u.query)
+            tool = (q.get("tool") or [""])[0]
+            if tool not in edit_tools.TOOLS:
+                return self.send_json({"error": "tool 不对"}, 400)
+            params = {"tool": tool,
+                      "bg_mode": (q.get("bg_mode") or ["color"])[0]}
+            if params["bg_mode"] not in edit_tools.BG_TEMPLATES:
+                return self.send_json({"error": "bg_mode 不对"}, 400)
+            try:
+                source = edit_tools.pick_source(
+                    (q.get("source_id") or [""])[0])
+                return self.send_json(
+                    edit_tools.preflight(source, tool, params))
+            except edit_tools.EditError as e:
+                return self.send_json({"error": str(e)}, e.status)
+        if path == "/api/jobs":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json({"jobs": edit_tools.list_jobs()})
+        m = re.match(r"^/api/jobs/([0-9a-f]+)$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            job = edit_tools.get_job(m.group(1))
+            if not job: return self.send_json({"error": "任务不存在"}, 404)
+            return self.send_json({"job": job})
         if path == "/api/shares":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             now = time.time()
@@ -6206,6 +6354,27 @@ class H(BaseHTTPRequestHandler):
                 save_packages(pkgs)
             return self.send_json({"ok": True, "package": pkg,
                                    "note": "模板文案（未用 AI）" if source == "template" else "AI 文案已生成"})
+        if path == "/api/edit":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            try:
+                return self.send_json({"job": edit_tools.submit(d)}, 202)
+            except edit_tools.EditError as e:
+                body = {"error": str(e)}
+                if e.missing: body["missing"] = e.missing
+                return self.send_json(body, e.status)
+        m = re.match(r"^/api/jobs/([0-9a-f]+)/(cancel|retry)$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            try:
+                fn = edit_tools.cancel if m.group(2) == "cancel" else edit_tools.retry
+                return self.send_json({"job": fn(m.group(1))})
+            except edit_tools.EditError as e:
+                body = {"error": str(e)}
+                if e.missing: body["missing"] = e.missing
+                return self.send_json(body, e.status)
         if path == "/api/upload":
             body = self.read_body()
             fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
