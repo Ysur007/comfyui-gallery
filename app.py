@@ -18,7 +18,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-16.5"
+BUILD = "2026-12-16.6"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3368,6 +3368,16 @@ def validate_image_patch(patch):
         if valid_rating(patch["rating"]) is None:
             return None, "rating must be an integer 0-5"
         clean["rating"] = patch["rating"]
+    if "note" in patch:
+        note = patch["note"]
+        if not isinstance(note, str):
+            return None, "note must be a string"
+        # keep newlines/tabs, drop other control chars
+        note = "".join(c for c in note
+                       if c in "\n\t" or ord(c) >= 32)
+        if len(note) > 2000:
+            return None, "note must be at most 2000 chars"
+        clean["note"] = note
     if "category" in patch:
         cat = patch["category"]
         if not isinstance(cat, str) or not cat.strip():
@@ -3403,6 +3413,8 @@ def apply_image_patch(item, clean):
             item["group_ids"] = []
     if "rating" in clean:
         item["rating"] = clean["rating"]
+    if "note" in clean:
+        item["note"] = clean["note"]
     newcat = clean.get("category")
     if newcat and newcat != item["category"] and not item.get("deleted_at"):
         ext = os.path.splitext(item["relpath"])[1]
@@ -3466,7 +3478,7 @@ def ingest_image(orig, data, fields):
     item = {"id": iid, "original_name": orig, "relpath": rel,
             "category": category, "tags": tags, "prompt": prompt,
             "date": date, "size": len(data), "width": w, "height": h,
-            "uploaded_at": int(time.time()), "favorite": False, "rating": 0,
+            "uploaded_at": int(time.time()), "favorite": False, "rating": 0, "note": "",
             "group_ids": [],
             "sha256": digest, "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
@@ -3539,7 +3551,7 @@ def openapi_spec():
                         "rating_desc"], "default": "newest"})]]),
                     "post": op("Upload image (multipart)", "write")},
         "/images/{id}": {"get": op("Image detail"),
-                         "patch": op("Update tags/category/favorite/rating (0-5)/"
+                         "patch": op("Update tags/category/favorite/rating (0-5)/note (<=2000 chars)/"
                          "group_ids (joining a group auto-"
                          "favorites; favorite=false clears "
                          "group_ids)", "write"),
@@ -3569,7 +3581,7 @@ def openapi_spec():
             "trashed ids are reported in 'missing', not an error",
             "write")},
         "/images/batch-patch": {"post": op(
-            "Batch update {ids, tags?/category?/favorite?/rating?/"
+            "Batch update {ids, tags?/category?/favorite?/rating?/note?/"
             "group_ids?}; "
             "validated like PATCH /images/{id}; missing ids "
             "reported in 'missing'", "write")},
@@ -4061,6 +4073,8 @@ class H(BaseHTTPRequestHandler):
             "favorite": bool(item.get("favorite")),
             "group_ids": group_ids_of(item),
             "rating": rating_of(item),
+            "note": item.get("note", "") if isinstance(
+                item.get("note", ""), str) else "",
             "date": item.get("date", ""),
             "created_at": item.get("uploaded_at"),
             "urls": {
@@ -4390,7 +4404,7 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error("bad_request", "invalid JSON", 400)
             extra = {"delete": (),
                      "patch": ("tags", "category", "favorite",
-                               "rating", "group_ids"),
+                               "rating", "group_ids", "note"),
                      "zip": ("metadata",)}[
                          sub.rsplit("-", 1)[1]]
             ids, err = validate_batch_ids(body, extra)
@@ -4418,7 +4432,7 @@ class H(BaseHTTPRequestHandler):
                     return self.api_error(
                         "bad_request",
                         "at least one of tags/category/favorite/"
-                        "rating/group_ids required", 400)
+                        "rating/group_ids/note required", 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.api_error("bad_request", err, 400)
@@ -5760,11 +5774,11 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/batch/patch":
                 # web batch favorite/rating (whitelist; same validation
                 # and apply rules as single PATCH / API batch-patch)
-                patch = {k: _bd[k] for k in ("favorite", "rating")
+                patch = {k: _bd[k] for k in ("favorite", "rating", "note")
                          if k in _bd}
                 if not patch:
                     return self.send_json(
-                        {"error": "favorite or rating required"}, 400)
+                        {"error": "favorite, rating or note required"}, 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.send_json({"error": err}, 400)
@@ -6415,6 +6429,11 @@ class H(BaseHTTPRequestHandler):
         if "tags" in patch: clean["tags"] = patch["tags"]
         if "favorite" in patch: clean["favorite"] = bool(patch["favorite"])
         if "rating" in patch: clean["rating"] = patch["rating"]
+        if "note" in patch:
+            _nc, _nerr = validate_image_patch({"note": patch["note"]})
+            if _nerr:
+                return self.send_json({"error": _nerr}, 400)
+            clean["note"] = _nc["note"]
         if "group_ids" in patch:
             gids, gerr = validate_group_ids(patch["group_ids"])
             if gerr:

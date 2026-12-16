@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-16.5">
+<meta name="gallery-build" content="2026-12-16.6">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -928,6 +928,35 @@ html[data-theme="dark"] #refreshbtn:hover{background:rgba(41,151,255,.14)}
  #login{margin:12vh 16px 0;padding:38px 26px 30px}
 }
 
+/* ---- note + detail toolbar/zoom (2026-12-16.6) ---- */
+.cardnote{position:absolute;top:8px;right:48px;z-index:2;width:26px;height:26px;
+ display:flex;align-items:center;justify-content:center;border-radius:50%;
+ background:rgba(0,0,0,.45);color:#fff;font-size:13px;pointer-events:none}
+.lbnote-text{white-space:pre-wrap;word-break:break-word;color:#f5f5f7;
+ background:rgba(255,255,255,.07);border-radius:12px;padding:12px;margin:0 0 8px}
+#lbnote-input{width:100%;box-sizing:border-box;resize:vertical;min-height:96px;
+ background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);
+ border-radius:12px;padding:11px 12px;font:inherit;font-size:14px;line-height:1.55}
+#lbnote-input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.lbnote-bar{display:flex;align-items:center;gap:8px;margin-top:8px}
+.lbnote-bar .spacer{flex:1}
+#lbnote-count{color:rgba(255,255,255,.55);font-size:12px}
+#lbinfo button.lbcopy.primary{background:var(--accent);color:#fff}
+#lbzoom{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:3;
+ display:none;background:rgba(39,39,41,.72);color:#f5f5f7;border:1px solid rgba(255,255,255,.14);
+ border-radius:999px;padding:7px 14px;font-size:13px;min-height:36px;cursor:pointer;
+ -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#lbzoom.show{display:block}
+#lbbar{cursor:grab}
+#lbbar.dragging{cursor:grabbing}
+#lbbar.fade-r{-webkit-mask-image:linear-gradient(90deg,#000 94%,transparent);
+ mask-image:linear-gradient(90deg,#000 94%,transparent)}
+#lbbar.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%);
+ mask-image:linear-gradient(90deg,transparent,#000 6%)}
+#lbbar.fade-l.fade-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+ mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+#lbbar:not(.fade-l):not(.fade-r){-webkit-mask-image:none;mask-image:none}
+#lbimg{transition:opacity .25s var(--ease)}
 /* ---- redesign batch 2: detail room, sheets, settings/stats ---- */
 #lbbar{padding:6px;gap:2px;border:1px solid rgba(255,255,255,.14);
  box-shadow:rgba(0,0,0,.45) 0 16px 40px;
@@ -1006,7 +1035,7 @@ body.selecting #totop,body.lb-open #totop{display:none}
 <button role="menuitem"  onclick="closeMore();openLogout()"><span class="mi-icon" style="background:#636366"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 17l5-5-5-5M21 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mi-txt"><b>退出登录</b><small>仅退出当前设备</small></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
 </div></div></div></div>
 <div class="toolbar">
-<input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
+<input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
 <div class="filters">
 <span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')" title="横向瀑布流" aria-label="横向瀑布流">横向</button><button id="layout-masonry" onclick="setLayout('masonry')" title="纵向瀑布流" aria-label="纵向瀑布流">纵向</button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
@@ -1020,6 +1049,7 @@ body.selecting #totop,body.lb-open #totop{display:none}
 <select id="resmin" aria-label="分辨率" onchange="render()"><option value="">全部尺寸</option><option value="1024">长边 ≥1024</option><option value="2048">长边 ≥2048</option><option value="3840">长边 ≥3840</option></select>
 <select id="daterange" aria-label="时间范围" onchange="render()"><option value="">全部时间</option><option value="today">今天</option><option value="week">本周</option><option value="month">本月</option><option value="30d">近 30 天</option></select>
 <select id="minrating" aria-label="评分筛选" onchange="render()"><option value="">全部评分</option><option value="1">★ ≥1</option><option value="3">★ ≥3</option><option value="4">★ ≥4</option><option value="5">★ 5 星</option><option value="unrated">未评分</option></select>
+<select id="notefilter" aria-label="备注筛选" onchange="render()"><option value="">全部备注</option><option value="has">有备注</option><option value="none">无备注</option></select>
 <button id="favonly" class="chip" onclick="toggleFavOnly()">★ 收藏</button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()">分组视图</button>
 </div></div>
@@ -1049,7 +1079,7 @@ body.selecting #totop,body.lb-open #totop{display:none}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.5</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.6</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1207,6 +1237,7 @@ body.selecting #totop,body.lb-open #totop{display:none}
 <div id="lb" role="dialog" aria-modal="true" aria-label="图片详情">
 <div id="lbstage"><img id="lbimg" draggable="false"></div>
 <div id="lbcount"></div>
+<button id="lbzoom" title="重置缩放" onclick="fitTransform()"></button>
 <div id="lbload"><span class="spin"></span><span id="lbloadtext">加载中…</span></div>
 <div id="lbinfo" role="complementary" aria-label="图片信息"></div>
 <div id="lbbar">
@@ -1476,7 +1507,7 @@ window.addEventListener('popstate',()=>{
    #/ gallery home, #/prompts #/trash #/shares #/packages #/stats,
    #/settings[/tab]. Home DOM stays mounted so scroll position and
    filter state survive a round trip. */
-let curPage='home',homeScrollY=0,curSetTab='devices';
+let curPage='home',homeScrollY=0,curSetTab='devices',lbClosedAt=0,lbReturn=null;
 const PAGE_IDS=['prompts','trash','shares','settings','packages','stats'];
 function parseRoute(){
  const h=location.hash.replace(/^#\/?/,'');
@@ -1501,6 +1532,10 @@ function applyRoute(){
  $('pkgbtn').classList.toggle('on',name==='packages');
  if(name==='home'){
   if(route.img){openDetailRoute(route.arg);return}
+  /* hashchange trailing a detail close (back/close-btn): closeLb
+     already restored the exact grid scroll; don't stomp it with
+     the stale homeScrollY (that was the jump-to-top bug) */
+  if(Date.now()-lbClosedAt<800)return;
   if(layoutMode==='rows')render();
   window.scrollTo(0,homeScrollY);return}
  window.scrollTo(0,0);
@@ -1631,16 +1666,19 @@ function itemTime(i){if(i.uploaded_at)return i.uploaded_at;
  const t=Date.parse(i.date||'');return Number.isFinite(t)?t/1000:0}
 /* pure predicate for the advanced selects; f={orient,resmin,daterange,
    minrating} raw select values. Unknown dims fail orient/res filters. */
+function noteOf(i){return typeof i.note==='string'?i.note:''}
 function matchesAdvanced(i,f){
  if(f.orient&&orientationOf(i)!==f.orient)return false;
  if(f.resmin&&Math.max(i.width||0,i.height||0)<+f.resmin)return false;
  if(f.daterange&&itemTime(i)<dateRangeStart(f.daterange))return false;
  if(f.minrating==='unrated'){if(ratingOf(i)!==0)return false}
  else if(f.minrating&&ratingOf(i)<+f.minrating)return false;
+ if(f.note==='has'&&!noteOf(i).trim())return false;
+ if(f.note==='none'&&noteOf(i).trim())return false;
  return true}
 function advancedFilterValues(){return{orient:$('orient').value,
  resmin:$('resmin').value,daterange:$('daterange').value,
- minrating:$('minrating').value}}
+ minrating:$('minrating').value,note:$('notefilter')?$('notefilter').value:''}}
 function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  const q=$('q').value.trim();if(q)out.push('搜索：'+q);
  if(cat)out.push('分类：'+cat);
@@ -1659,14 +1697,15 @@ function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  if(f.resmin)out.push('长边 ≥'+f.resmin);
  if(f.daterange)out.push({today:'今天',week:'本周',month:'本月','30d':'近 30 天'}[f.daterange]);
  if(f.minrating)out.push(f.minrating==='unrated'?'未评分':'评分 ★≥'+f.minrating);
+ if(f.note)out.push(f.note==='has'?'有备注':'无备注');
  return out}
 function clearAdvancedFilters(){promptFilter='';tagFilter='';
- ['orient','resmin','daterange','minrating'].forEach(id=>$(id).value='');
+ ['orient','resmin','daterange','minrating','notefilter'].forEach(id=>$(id).value='');
  render()}
 function clearAllFilters(){promptFilter='';tagFilter='';cat='';
  favOnly=false;favGroupFilter='all';groupView=false;activeGroup=null;
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','model','lora']
+ ['orient','resmin','daterange','minrating','notefilter','model','lora']
   .forEach(id=>$(id).value='');
  const fb=$('favonly');if(fb)fb.classList.remove('on');
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -1743,7 +1782,7 @@ function matchesFilter(i){
   &&(!model||genOf(i).model===model)
   &&(!lora||(genOf(i).loras||[]).includes(lora))
   &&matchesAdvanced(i,advancedFilterValues())
-  &&(!q||(i.prompt+' '+i.original_name+' '+(i.tags||[]).join(' ')+' '+genOf(i).model
+  &&(!q||(i.prompt+' '+i.original_name+' '+noteOf(i)+' '+(i.tags||[]).join(' ')+' '+genOf(i).model
     +' '+(genOf(i).loras||[]).join(' ')+' '+(genOf(i).seed??'')).toLowerCase().includes(q))}
 
 
@@ -1892,7 +1931,7 @@ function cardHtml(i,x,w,h){return `<div class="card ${selected.has(i.id)?'sel':'
  <img loading="lazy" src="thumb/${i.id}" alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?'✓':''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${i.favorite?'★':'☆'}</button>
- <div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${'★'.repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${noteOf(i).trim()?`<span class="cardnote" title="有备注">✎</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${'★'.repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -1938,7 +1977,7 @@ let renderLimit=RENDER_PAGE,lastFilterSig=null;
 function filterSig(){const f=advancedFilterValues();
  return [$('q').value.trim(),$('date').value,$('sort').value,
  $('model').value,$('lora').value,cat,favOnly,favGroupFilter,promptFilter,tagFilter,groupView,
- activeGroup,f.orient,f.resmin,f.daterange,f.minrating].join('\u0001')}
+ activeGroup,f.orient,f.resmin,f.daterange,f.minrating,f.note].join('\u0001')}
 function syncLoadMore(rendered,total){
  const el=$('loadmore');if(!el)return;
  const more=rendered<total;
@@ -2398,7 +2437,7 @@ function filterByPrompt(idx){const e=promptStatsCache[idx];if(!e)return;
  promptFilter=e.text;tagFilter='';cat='';activeGroup=null;homeScrollY=0;
  favOnly=false;favGroupFilter='all';groupView=false;
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','model','lora']
+ ['orient','resmin','daterange','minrating','notefilter','model','lora']
   .forEach(id=>$(id).value='');
  const fb=$('favonly');if(fb)fb.classList.remove('on');
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -2419,14 +2458,23 @@ async function togglePromptFav(idx){const e=promptStatsCache[idx];if(!e)return;
 let lbW=0,lbH=0,lbLevel='',lbSeq=0,lbOrigBusy=false;
 function lbDims(){const img=$('lbimg');
  return [lbW||img.naturalWidth||1,lbH||img.naturalHeight||1]}
+function lbAvailH(){const st=$('lbstage'),bar=$('lbbar');
+ return Math.max(st.clientHeight-(bar?bar.offsetHeight+30:120),100)}
 function fitScale(){const st=$('lbstage');const [iw,ih]=lbDims();
- const availH=Math.max(st.clientHeight-120,100);
- return Math.min(st.clientWidth/iw,availH/ih)}
+ return Math.min(st.clientWidth/iw,lbAvailH()/ih,2)}
 function fitTransform(){const st=$('lbstage');const [iw,ih]=lbDims();
- const availH=Math.max(st.clientHeight-120,100);
  scale=fitScale();
- tx=(st.clientWidth-iw*scale)/2;ty=(availH-ih*scale)/2;applyTransform()}
-function applyTransform(){$('lbimg').style.transform=`translate(${tx}px,${ty}px) scale(${scale})`}
+ tx=(st.clientWidth-iw*scale)/2;ty=(lbAvailH()-ih*scale)/2;applyTransform()}
+function applyTransform(){const st=$('lbstage'),[ow,oh]=lbDims();
+ const iw=ow*scale,ih=oh*scale,m=90; /* pan clamp: never lose the image */
+ tx=Math.min(Math.max(tx,-(iw-m)),st.clientWidth-m);
+ ty=Math.min(Math.max(ty,-(ih-m)),lbAvailH()-m+40);
+ $('lbimg').style.transform=`translate(${tx}px,${ty}px) scale(${scale})`;
+ const z=$('lbzoom'),fit=fitScale();
+ if(z&&lbIsOpen()&&scale>fit*1.05){
+  z.textContent=Math.round(scale/fit*100)+'% · 点击重置';
+  z.classList.add('show')}
+ else if(z)z.classList.remove('show')}
 function lbLoading(text){$('lbloadtext').textContent=text;$('lbload').classList.add('show')}
 function lbLoaded(){$('lbload').classList.remove('show')}
 function syncOrigBtn(){const b=$('lborig');if(!b)return;
@@ -2434,7 +2482,9 @@ function syncOrigBtn(){const b=$('lborig');if(!b)return;
  b.textContent=lbLevel==='orig'?'已是原图':(lbOrigBusy?'原图加载中…':'查看原图')}
 function swapSrc(url,level,seq,done){const pre=new Image();
  pre.onload=()=>{if(seq!==lbSeq)return;const img=$('lbimg');
-  img.src=url;lbLevel=level;syncOrigBtn();if(done)done(true)};
+  img.style.opacity='.55';img.src=url;lbLevel=level;syncOrigBtn();
+  requestAnimationFrame(()=>img.style.opacity='1');
+  if(done)done(true)};
  pre.onerror=()=>{if(seq===lbSeq&&done)done(false)};
  pre.src=url}
 function loadOrig(){if(lbLevel==='orig'||lbOrigBusy||cur<0)return;
@@ -2466,6 +2516,32 @@ function loraRowsHtml(g){
   else if(sm!=null)badge=`<span class="lbw" title="权重">${fmtW(sm)}</span>`;
   else if(sc!=null)badge=`<span class="lbw" title="CLIP 权重">CLIP ${fmtW(sc)}</span>`;
   return `<span class="lborarow"><button type="button" class="lbval" data-filter-kind="lora" data-filter-value="${esc(d.name)}" title="按此筛选图库">${esc(shortName(d.name))}</button>${badge}</span>`}).join('')}
+function noteHtml(i){const n=noteOf(i);
+ return (n.trim()?`<div class="lbnote-text">${esc(n)}</div>`
+  :'<div class="lbempty">还没有备注</div>')
+ +`<div class="lbprompt-actions"><button type="button" class="lbcopy" id="lbnote-edit" onclick="editNote()">${n.trim()?'编辑备注':'添加备注'}</button></div>`}
+function editNote(){const i=shown[cur];if(!i)return;
+ $('lbnote').innerHTML=
+  `<textarea id="lbnote-input" maxlength="2000" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="图片备注" placeholder="写点备注…（仅自己可见，不会出现在分享页）">${esc(noteOf(i))}</textarea>
+   <div class="lbnote-bar"><span id="lbnote-count"></span><span class="spacer"></span>
+   <button type="button" class="lbcopy" onclick="cancelNote()">取消</button>
+   <button type="button" class="lbcopy primary" id="lbnote-save" onclick="saveNote()">保存备注</button></div>`;
+ const ta=$('lbnote-input'),cnt=$('lbnote-count');
+ const upd=()=>cnt.textContent=ta.value.length+' / 2000';
+ ta.addEventListener('input',upd);upd();ta.focus()}
+function cancelNote(){const i=shown[cur];if(i)$('lbnote').innerHTML=noteHtml(i)}
+async function saveNote(){const i=shown[cur],ta=$('lbnote-input');
+ if(!i||!ta)return;const prev=noteOf(i),next=ta.value;
+ const btn=$('lbnote-save');btn.disabled=true;btn.textContent='保存中…';
+ try{const r=await api('api/images/'+i.id,{method:'PATCH',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({note:next})});
+  if(!r.ok)throw 0;
+  i.note=next;const it=items.find(v=>v.id===i.id);if(it)it.note=next;
+  $('lbnote').innerHTML=noteHtml(i);
+  toast(next.trim()?'✓ 备注已保存':'已清空备注')}
+ catch(e){btn.disabled=false;btn.textContent='保存备注';
+  toast('备注保存失败，请重试')}}
 function renderLbInfo(i){
  if(!i)return;
  const g=genOf(i),r=ratingOf(i);
@@ -2499,6 +2575,7 @@ function renderLbInfo(i){
   `<div class="lbname">${esc(i.original_name||i.id)}</div>`+
   `<section class="lbsec"><h4>概览</h4><div class="lbchips">${overview}</div></section>`+
   (genItems?`<section class="lbsec"><h4>生成参数</h4><div class="lbgrid">${genItems}</div></section>`:'')+
+  `<section class="lbsec"><h4>备注</h4><div id="lbnote">${noteHtml(i)}</div></section>`+
   `<section class="lbsec"><h4>提示词</h4>`+
   (i.prompt?`<div class="prompt">${esc(i.prompt)}</div>
    <div class="lbprompt-actions"><button type="button" class="lbcopy" onclick="copyPrompt()">复制提示词</button></div>`
@@ -2513,7 +2590,7 @@ function refreshLbInfo(){const i=shown[cur];if(!i)return;
 function filterFromDetail(kind,value){
  promptFilter='';tagFilter='';cat='';favOnly=false;favGroupFilter='all';
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','model','lora'].forEach(id=>$(id).value='');
+ ['orient','resmin','daterange','minrating','notefilter','model','lora'].forEach(id=>$(id).value='');
  const favBtn=$('favonly');if(favBtn)favBtn.classList.remove('on');
  groupView=false;activeGroup=null;
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -2545,7 +2622,13 @@ function openDetailRoute(id){
   history.replaceState(null,'','#/');
   openLb(x)}}
 function openLb(x,noPush){cur=x;const i=shown[x];const img=$('lbimg');
- if(!lbIsOpen()&&!noPush)pushLayer('lb',fp=>closeLb(fp),'#/img/'+encodeURIComponent(i.id));
+ if(!lbIsOpen()&&!noPush){
+  /* remember exact grid position so every return path (system
+     back, close button, Esc, swipe-down) lands back on this card */
+  lbReturn={y:window.scrollY,limit:renderLimit,anchorId:i.id};
+  homeScrollY=window.scrollY;
+  pushLayer('lb',fp=>closeLb(fp),'#/img/'+encodeURIComponent(i.id));}
+ else if(!lbIsOpen()&&noPush)lbReturn=null; /* deep link: back -> list top */
  else if(lbIsOpen()&&layerOpen('lb'))
   history.replaceState({galleryLayer:'lb'},'','#/img/'+encodeURIComponent(i.id));
  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
@@ -2563,16 +2646,27 @@ function openLb(x,noPush){cur=x;const i=shown[x];const img=$('lbimg');
  /* warm neighbours' previews for instant nav */
  [1,-1].forEach(s=>{const n=shown[(x+s+shown.length)%shown.length];
   if(n&&n.id!==i.id){const p=new Image();p.src='preview/'+n.id}});
- $('lbcount').textContent=(x+1)+' / '+shown.length;
+ $('lbcount').textContent=(x+1)+' / '+shown.length;updateLbBarFade();
  img.alt=i.original_name||'图片详情';
  syncLbFav();syncLbGroupBtn();syncLbRating();renderLbInfo(i);
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(i)$('lbfav').textContent=i.favorite?'★ 已收藏':'☆ 收藏'}
 function closeLb(fromPop){if(!lbIsOpen()&&!layerOpen('lb'))return;
  stopPlay();lbSeq++;lbLoaded();$('lb').style.display='none';
+ $('lbzoom').classList.remove('show');
  if(!fromPop)popLayerEntry('lb');document.body.classList.remove('lb-open');if(document.fullscreenElement)document.exitFullscreen();
- favChangedInLb=false;
- {const y=window.scrollY;render();window.scrollTo(0,y)}
+ favChangedInLb=false;lbClosedAt=Date.now();
+ {const saved=lbReturn;lbReturn=null;
+  if(saved){renderLimit=Math.max(renderLimit,saved.limit);
+   const ai=shown.findIndex(v=>v.id===saved.anchorId);
+   if(ai>=0)renderLimit=Math.max(renderLimit,ai+1);
+   render();window.scrollTo(0,saved.y);homeScrollY=saved.y;
+   const card=document.querySelector('#grid .card[data-id="'+saved.anchorId+'"]');
+   if(card){const r=card.getBoundingClientRect();
+    if(r.bottom<0||r.top>window.innerHeight)
+     card.scrollIntoView({block:'center'});
+    card.tabIndex=-1;card.focus({preventScroll:true})}}
+  else{const y=window.scrollY;render();window.scrollTo(0,y)}}
  if(pendingLbNew){const n=pendingLbNew;pendingLbNew=0;
   if(curPage==='home'&&window.scrollY<240&&!selecting){
    const y=window.scrollY;render();window.scrollTo(0,y);
@@ -2676,6 +2770,38 @@ async function revokeShare(id){
  if(r.ok)toast('分享链接已撤销');else toast('撤销失败');
  loadShares()}
 function toggleShares(){goPage('shares')}
+/* detail toolbar: every button reachable on desktop too.
+   Wheel scrolls it horizontally, drag scrolls, end fades show
+   overflow, Tab focus scrolls the button into view. */
+function updateLbBarFade(){const bar=$('lbbar');if(!bar)return;
+ const max=bar.scrollWidth-bar.clientWidth;
+ bar.classList.toggle('fade-l',bar.scrollLeft>4);
+ bar.classList.toggle('fade-r',max>4&&bar.scrollLeft<max-4)}
+(function(){const bar=$('lbbar');if(!bar)return;
+ bar.addEventListener('scroll',updateLbBarFade,{passive:true});
+ bar.addEventListener('wheel',e=>{
+  if(bar.scrollWidth<=bar.clientWidth)return;
+  const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;
+  if(d){e.preventDefault();bar.scrollLeft+=d}},{passive:false});
+ let drag=null,suppressClick=false;
+ bar.addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='mouse')return;
+  drag={x:e.clientX,left:bar.scrollLeft,moved:false}});
+ bar.addEventListener('pointermove',e=>{
+  if(!drag)return;const dx=e.clientX-drag.x;
+  if(Math.abs(dx)>6){drag.moved=true;bar.classList.add('dragging');
+   bar.scrollLeft=drag.left-dx}});
+ const endDrag=()=>{if(drag&&drag.moved)suppressClick=true;
+  drag=null;bar.classList.remove('dragging');
+  setTimeout(()=>suppressClick=false,50)};
+ bar.addEventListener('pointerup',endDrag);
+ bar.addEventListener('pointercancel',endDrag);
+ bar.addEventListener('click',e=>{
+  if(suppressClick){e.preventDefault();e.stopPropagation()}},true);
+ bar.addEventListener('focusin',e=>{
+  if(e.target.scrollIntoView)
+   e.target.scrollIntoView({inline:'nearest',block:'nearest'})});
+ window.addEventListener('resize',updateLbBarFade)})();
 /* gestures: wheel zoom, drag pan, pinch, swipe, double-tap/click */
 (function(){const st=$('lbstage');const pointers=new Map();let lastDist=0,lastTap=0,moved=0,startX=0,startY=0,lastX=0,lastY=0;
  st.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.15:1/1.15)},{passive:false});
@@ -2696,6 +2822,7 @@ function toggleShares(){goPage('shares')}
   const fit=fitScale();
   const totalDx=e.clientX-startX,totalDy=e.clientY-startY;
   if(scale<=fit*1.05&&Math.abs(totalDx)>60&&Math.abs(totalDx)>Math.abs(totalDy)*1.5){nav(totalDx<0?1:-1);return}
+  if(scale<=fit*1.05&&totalDy>90&&totalDy>Math.abs(totalDx)*1.5){closeLb();return}
   if(moved<8){const now=Date.now();
    if(now-lastTap<320){if(scale>fit*1.05)fitTransform();else zoomAt(e.clientX,e.clientY,2.5);lastTap=0;return}
    lastTap=now;
@@ -3446,6 +3573,8 @@ if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();
 if($('sharewrap').classList.contains('show')){
  if(e.key==='Escape')closeShare();return}
 if($('lb').style.display==='block'){
+ if(e.key==='Escape'&&e.target&&e.target.id==='lbnote-input'){
+  e.preventDefault();cancelNote();return}
  if(e.key==='Escape'){closeLb();return}
  const lt=e.target;
  if(lt&&(lt.tagName==='INPUT'||lt.tagName==='TEXTAREA'||lt.tagName==='SELECT'
@@ -3519,7 +3648,7 @@ protectSearchInput($('q'));
 observeLoadMore();
 $('q').value=''; /* drop browser-autofilled username/password-manager text */
 $('app').style.display='block';
-if(innerWidth<700)$('q').placeholder='搜索提示词 / 标签 / 模型 / 种子';
+if(innerWidth<700)$('q').placeholder='搜索提示词 / 标签 / 备注 / 模型';
 addEventListener('scroll',()=>{
  const t=$('totop');if(t)t.classList.toggle('show',
   curPage==="home"&&scrollY>600)},{passive:true});

@@ -133,6 +133,7 @@ Key 泄露或不用了，在设置页吊销即刻失效。
   "favorite": false,
   "group_ids": [],
   "rating": 0,
+  "note": "",
   "date": "2026-12-14",
   "created_at": 1765720000,
   "urls": {
@@ -247,7 +248,7 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）。类型或取值不对返回 400。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`note`（图片备注，字符串，至多 2000 字，可含换行；私有字段，不出现在公开分享页）。类型或取值不对返回 400。
 
 **收藏分组规则（服务端强制）**：`group_ids` 非空时图片自动收藏（同一请求里即使带 `favorite: false` 也以分组为准）；`favorite: false` 会把图片移出**全部**分组（`group_ids` 清空）。
 
@@ -275,7 +276,7 @@ JSON 体 `{"ids": ["id1", "id2"]}`，批量移入回收站。单次至多 1000 �
 
 ### POST /images/batch-patch（读写）
 
-JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4, "group_ids": [...]}`，
+JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4, "group_ids": [...], "note": "备注"}`，
 把同一组字段批量应用到多张图。字段校验与 `PATCH /images/{id}` 完全一致；
 至少要带一个可改字段，否则 400。`category` 变更会像单图 PATCH 一样移动
 原图文件。不存在/已在回收站的 id 列入 `missing`，其余照常处理：
