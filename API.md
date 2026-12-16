@@ -115,6 +115,12 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | POST | `/quark/mkdir` | 读写 | 在夸克远程新建一个文件夹 |
 | POST | `/quark/sync` | 读写 | 把选定图片同步到夸克（明文、已去元数据） |
 | GET | `/quark/sync/status` | 只读 | 夸克同步进度/最近结果 |
+| POST | `/images/{id}/ai-tag` | 读写 | AI 打标一张图（合并标签、备注建议） |
+| POST | `/ai-tag/batch` | 读写 | 批量 AI 打标 `{ids}`（≤50 张，异步 job） |
+| GET | `/ai-tag/batch/{job_id}` | 只读 | 批量打标进度/结果 |
+| POST | `/semantic/search` | 只读 | 语义搜索 `{query, limit?}` 或相似图 `{image_id, limit?}` |
+| GET | `/semantic/status` | 只读 | 语义搜索状态（开关/已索引数/重建进度，无密钥） |
+| POST | `/semantic/rebuild` | 读写 | 重建语义索引（异步 job，进度看 `/semantic/status`） |
 
 ## 图片对象
 
@@ -134,6 +140,8 @@ Key 泄露或不用了，在设置页吊销即刻失效。
   "group_ids": [],
   "rating": 0,
   "note": "",
+  "ai_tagged_at": null,
+  "ai_note_suggestion": null,
   "date": "2026-12-14",
   "created_at": 1765720000,
   "urls": {
@@ -150,6 +158,10 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 `loras` 是去重后的 LoRA 名字列表（筛选/统计用）；`lora_details` 是每次出现的
 明细 `[{name, strength_model, strength_clip}]`，权重未知（连线引用/旧图无本地
 原图）时为 `null`。rgthree Power Lora Loader 中 `on=false` 的条目不计入。
+`ai_tagged_at` 是上次 AI 打标的 Unix 秒（没打过为 `null`）；
+`ai_note_suggestion` 是 AI 生成但尚未被采用的备注建议（无则 `null`），
+用 `PATCH /images/{id}` 传 `{"note": "<建议>", "ai_note_suggestion": null}`
+采用、传 `{"ai_note_suggestion": null}` 忽略。
 `urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
 `original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
 `original_clean` 为去掉元数据的原图（见下）；
@@ -689,6 +701,45 @@ while True:
         print("新增", st["added"], "张"); break
     time.sleep(3)
 ```
+
+### POST /images/{id}/ai-tag（读写）
+
+用网页「设置 → AI 文案」里配置的视觉模型给一张图打标：缩略图只发送到
+你配置的服务商。返回 `{ok, item, added_tags, note_filled,
+note_suggestion, category_suggestion}`。AI 标签与现有标签合并去重，
+**永不删除用户标签**；备注为空时直接填入 AI 备注，否则 AI 备注存为
+`ai_note_suggestion` 待采用/忽略；分类只给建议、不自动改（改分类会移动
+原图文件）。未配置服务商或服务商报错返回 422（错误信息不含 Key）。
+
+### POST /ai-tag/batch（读写）/ GET /ai-tag/batch/{job_id}
+
+`{"ids": [...]}` 一次最多 50 张（费用护栏），服务端并发 2 调用服务商，
+返回 202 `{ok, job_id, total}`；轮询 `GET /ai-tag/batch/{job_id}` 看
+`job.status`（queued/running/done/error）、`done/total/progress` 与
+`result {ok, failed, errors}`。
+
+### POST /semantic/search（只读）
+
+语义搜索：`{"query": "海边日落的少女", "limit": 60}` 按描述找图，或
+`{"image_id": "<id>", "limit": 60}` 找与某张图语义相近的图（不含自身）。
+`query`/`image_id` 需且只能填一个，`limit` 1–200。返回
+`{ok, results: [{item, score}]}`，按余弦相似度降序，`score` 为 -1~1。
+前提：网页设置里已打开语义搜索开关、填了 Embedding 模型名并重建过索引；
+未开启/未配置返回 422 并说明原因。索引文本为提示词+标签+备注+分类+模型名，
+通过你配置的服务商 `/embeddings` 接口生成向量（只发送文本）。
+
+### GET /semantic/status
+
+`{ok, enabled, configured, embedding_model, indexed, total, rebuild, hint}`：
+开关、是否已配置、已索引/总图数、最近一次重建 job 的进度。不含任何密钥。
+
+### POST /semantic/rebuild（读写）
+
+为全部图片重建语义索引（异步，同一时间只跑一个），返回 202
+`{ok, started, job_id}`；进度轮询 `GET /semantic/status` 的 `rebuild`。
+未配置 Embedding 模型返回 422。新图入库时若语义搜索已开启会自动增量索引；
+图片彻底删除时其向量会被清理。
+
 
 ## 说明
 
