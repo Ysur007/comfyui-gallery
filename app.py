@@ -18,7 +18,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-16.7"
+BUILD = "2026-12-16.8"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3162,18 +3162,21 @@ def icon_png_bytes(size):
     takes precedence (see PWA serving)."""
     if size in _ICON_CACHE: return _ICON_CACHE[size]
     if Image is None: return None
-    img = Image.new("RGB", (size, size), (245, 245, 247))
+    # Redesign mark: Action-Blue rounded square + white image glyph,
+    # glyph kept inside the maskable safe zone (central 80%).
+    ss = size * 4  # supersample for crisp edges at 16px..512px
+    img = Image.new("RGB", (ss, ss), (0, 113, 227))
     d = ImageDraw.Draw(img)
-    m = size * 0.16
-    d.rounded_rectangle([m, m, size - m, size - m], radius=size * 0.10,
-                        fill=(255, 255, 255), outline=(210, 210, 218),
-                        width=max(2, size // 64))
-    # sun + mountains, clipped to the card by drawing inside margins
-    cx, cy, r = size * 0.66, size * 0.38, size * 0.085
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(245, 176, 65))
-    d.polygon([(size * 0.24, size * 0.72), (size * 0.44, size * 0.42),
-               (size * 0.58, size * 0.60), (size * 0.68, size * 0.48),
-               (size * 0.78, size * 0.72)], fill=(94, 129, 172))
+    m, w = ss * 0.20, max(4, int(ss * 0.055))
+    d.rounded_rectangle([m, m * 1.08, ss - m, ss - m * 1.08],
+                        radius=ss * 0.07, outline=(255, 255, 255), width=w)
+    cx, cy, r = ss * 0.375, ss * 0.40, ss * 0.045
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255))
+    d.line([(ss * 0.24, ss * 0.72), (ss * 0.43, ss * 0.53),
+            (ss * 0.56, ss * 0.65), (ss * 0.66, ss * 0.56),
+            (ss * 0.76, ss * 0.72)], fill=(255, 255, 255), width=w,
+           joint="curve")
+    img = img.resize((size, size), Image.LANCZOS)
     buf = io.BytesIO(); img.save(buf, "PNG")
     _ICON_CACHE[size] = buf.getvalue()
     return _ICON_CACHE[size]
