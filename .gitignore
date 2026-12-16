@@ -53,3 +53,5 @@ encryption_key.json
 refresh_state.json
 *.log
 puller_config.json
+
+jobs.json

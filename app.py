@@ -2,7 +2,7 @@
 """ComfyUI image gallery. Stdlib + optional Pillow for thumbnails.
 Listens on GALLERY_HOST:GALLERY_PORT (default 127.0.0.1:8090),
 typically behind a reverse proxy. Run setup.py once before first start."""
-import base64, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
+import base64, copy, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http import cookies
 
@@ -12,13 +12,17 @@ except Exception:
     Image = ImageDraw = ImageFilter = ImageFont = None
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys
+if BASE not in _sys.path: _sys.path.insert(0, BASE)
+import jobs as jobs_mod
+import replicate as replicate_mod
 # Build stamp, kept in sync with <meta name="gallery-build"> in
 # static/index.html. The settings page compares the two: static files
 # are served from disk, so after an update that forgot to restart the
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-16.8"
+BUILD = "2026-12-17.1"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -47,6 +51,7 @@ QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
 PREFERENCES_FILE = os.path.join(BASE, "preferences.json")
 FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
+JOBS_FILE = os.path.join(BASE, "jobs.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
 os.makedirs(DATA, exist_ok=True)
@@ -3498,6 +3503,429 @@ def ingest_image(orig, data, fields):
     if gh_configured(): enqueue_lfs([iid])
     return item, False, False
 
+# ---- background jobs + ComfyUI replicate / variant ----
+# Shared job contract lives in jobs.py (JobStore). Runners register
+# by job type; replicate/variant are registered below, other types
+# (edit/tag/semantic) register theirs at integration time. A job
+# whose type has no runner stays queued (visible in the job center)
+# instead of failing silently.
+JOB_STORE = jobs_mod.JobStore(JOBS_FILE)
+JOB_RUNNERS = {}
+_JOB_ACTIVE = {}          # job_id -> (source_url, comfy prompt_id)
+_JOB_ACTIVE_LOCK = threading.Lock()
+
+
+def register_job_runner(job_type, fn):
+    JOB_RUNNERS[job_type] = fn
+
+
+def start_job(job):
+    """Run a queued job on a daemon thread if a runner exists."""
+    runner = JOB_RUNNERS.get(job.get("type"))
+    if runner is None:
+        return False
+    threading.Thread(target=_run_job_guarded, args=(runner, job["id"]),
+                     daemon=True).start()
+    return True
+
+
+def _run_job_guarded(runner, job_id):
+    try:
+        runner(job_id)
+    except Exception as e:  # runner bugs must not strand the job
+        job = JOB_STORE.get(job_id)
+        if job and job.get("status") in jobs_mod.ACTIVE_STATUSES:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error="任务执行出错：%s" % str(e)[:300])
+
+
+def job_public(job):
+    return {k: job.get(k) for k in (
+        "id", "type", "status", "source_image_id", "result_image_ids",
+        "progress", "label", "error", "created_at", "updated_at",
+        "params", "total", "done", "result")}
+
+
+def _job_poll_seconds():
+    try:
+        return max(0.05, float(os.environ.get(
+            "GALLERY_JOB_POLL_MS", "1000")) / 1000.0)
+    except ValueError:
+        return 1.0
+
+
+def _job_timeout_seconds():
+    try:
+        return max(5, int(os.environ.get("GALLERY_JOB_TIMEOUT", "1800")))
+    except ValueError:
+        return 1800
+
+
+REPLICATE_BOUNDS = {
+    "count": (1, 8), "steps": (1, 150), "cfg": (0, 30),
+    "width": (64, 4096), "height": (64, 4096),
+    "seed": (0, 999999999999999),
+}
+
+
+def validate_replicate_params(body, job_type):
+    """Validate a replicate/variant submit body. Returns
+    (params, error_message). params is what gets stored on the job
+    (and replayed verbatim on retry)."""
+    if not isinstance(body, dict):
+        return None, "请求体必须是 JSON 对象"
+    unknown = set(body) - {"type", "source_image_id", "image_id",
+                           "count", "source_id", "tweaks", "label"}
+    if unknown:
+        return None, "unknown field(s): %s" % ", ".join(sorted(unknown))
+    tweaks_in = body.get("tweaks") or {}
+    if not isinstance(tweaks_in, dict):
+        return None, "tweaks 必须是对象"
+    unknown = set(tweaks_in) - {"prompt", "loras", "steps", "cfg",
+                                "width", "height", "seed"}
+    if unknown:
+        return None, "tweaks unknown field(s): %s" % ", ".join(
+            sorted(unknown))
+    params = {"count": 1, "source_id": body.get("source_id") or "",
+              "tweaks": {}}
+    count = body.get("count", 1)
+    if isinstance(count, bool) or not isinstance(count, int) or \
+            not REPLICATE_BOUNDS["count"][0] <= count <= \
+            REPLICATE_BOUNDS["count"][1]:
+        return None, "count 必须是 1-8 的整数"
+    params["count"] = count
+    if params["source_id"] and not isinstance(params["source_id"], str):
+        return None, "source_id 必须是字符串"
+    tweaks = {}
+    if tweaks_in.get("prompt") is not None:
+        if not isinstance(tweaks_in["prompt"], str) or \
+                len(tweaks_in["prompt"]) > 8000:
+            return None, "prompt 必须是 8000 字以内的字符串"
+        tweaks["prompt"] = tweaks_in["prompt"]
+    for field in ("steps", "width", "height", "seed"):
+        v = tweaks_in.get(field)
+        if v is None:
+            continue
+        lo, hi = REPLICATE_BOUNDS[field]
+        if isinstance(v, bool) or not isinstance(v, int) or \
+                not lo <= v <= hi:
+            return None, "%s 必须是 %d-%d 的整数" % (field, lo, hi)
+        tweaks[field] = v
+    if tweaks_in.get("cfg") is not None:
+        v = tweaks_in["cfg"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or \
+                not REPLICATE_BOUNDS["cfg"][0] <= v <= \
+                REPLICATE_BOUNDS["cfg"][1]:
+            return None, "cfg 必须是 0-30 的数字"
+        tweaks["cfg"] = float(v)
+    if tweaks_in.get("loras") is not None:
+        loras = tweaks_in["loras"]
+        if not isinstance(loras, list) or len(loras) > 20:
+            return None, "loras 必须是最多 20 项的列表"
+        clean = []
+        for entry in loras:
+            if not isinstance(entry, dict) or \
+                    not isinstance(entry.get("name"), str) or \
+                    not entry["name"]:
+                return None, "loras 每项要有 name"
+            item = {"name": entry["name"]}
+            for wfield in ("strength_model", "strength_clip"):
+                w = entry.get(wfield)
+                if w is None:
+                    continue
+                if isinstance(w, bool) or \
+                        not isinstance(w, (int, float)) or \
+                        not -3 <= w <= 3:
+                    return None, "LoRA 权重必须是 -3 到 3 的数字"
+                item[wfield] = float(w)
+            clean.append(item)
+        tweaks["loras"] = clean
+    params["tweaks"] = tweaks
+    return params, None
+
+
+def pick_comfy_source(source_id=""):
+    """Configured ComfyUI source by id, else first enabled one.
+    Returns (source_dict, error_message)."""
+    sources = [s for s in load_sources() if isinstance(s, dict)]
+    if source_id:
+        src = next((s for s in sources if s.get("id") == source_id),
+                   None)
+        if not src:
+            return None, "选的 ComfyUI 地址不存在了，刷新后重新选一个。"
+        return src, None
+    src = next((s for s in sources if s.get("enabled", True)), None)
+    if not src:
+        return None, ("还没有配置 ComfyUI 地址。先到设置 → ComfyUI "
+                      "地址里添加一个，再回来出图。")
+    return src, None
+
+
+def replicate_info(item):
+    """What the tweak panel needs: workflow availability + defaults."""
+    gen = item.get("gen") or {}
+    info = {"image_id": item["id"], "prompt": item.get("prompt", ""),
+            "width": item.get("width"), "height": item.get("height"),
+            "gen": gen, "has_workflow": False, "workflow_kind": "",
+            "workflow_error": ""}
+    try:
+        fp = ensure_original_path(item)
+    except Exception:
+        fp = None
+    if not fp or not os.path.isfile(fp):
+        info["workflow_error"] = "原图不在本地（可能已清理），没法读取工作流。"
+        return info
+    chunks = png_text_from_file(fp)
+    try:
+        kind, _data = replicate_mod.extract_workflow(chunks)
+        info["has_workflow"] = True
+        info["workflow_kind"] = kind
+    except replicate_mod.WorkflowError as e:
+        info["workflow_error"] = str(e)
+    return info
+
+
+def create_replicate_job(job_type, source_image_id, body):
+    """Validate + create + start. Returns (job, error, http_status)."""
+    item = next((i for i in load_json(INDEX, [])
+                 if i["id"] == source_image_id
+                 and not i.get("deleted_at")), None)
+    if not item:
+        return None, "原图不存在（可能已删除）", 404
+    params, err = validate_replicate_params(body, job_type)
+    if err:
+        return None, err, 400
+    src, err = pick_comfy_source(params.get("source_id") or "")
+    if err:
+        return None, err, 400
+    params["source_id"] = src.get("id", "")
+    info = replicate_info(item)
+    if not info["has_workflow"]:
+        return None, info["workflow_error"], 422
+    label = "复刻出图" if job_type == "replicate" else "变体出图"
+    if params["count"] > 1:
+        label += " ×%d" % params["count"]
+    job = JOB_STORE.create(job_type, source_image_id, params,
+                           label=label)
+    start_job(job)
+    return job, None, 202
+
+
+def cancel_job(job_id):
+    """Cancel via the store + tell ComfyUI (delete queued prompt /
+    interrupt running one). Returns the job or None."""
+    job = JOB_STORE.get(job_id)
+    if not job:
+        return None
+    was_active = job.get("status") in jobs_mod.ACTIVE_STATUSES
+    job = JOB_STORE.cancel(job_id)
+    if was_active:
+        with _JOB_ACTIVE_LOCK:
+            active = _JOB_ACTIVE.get(job_id)
+        if active:
+            url, prompt_id = active
+            client = replicate_mod.ComfyClient(url)
+            state = ""
+            try:
+                state = replicate_mod.queue_state(client.queue(),
+                                                  prompt_id)
+            except replicate_mod.ComfyError:
+                pass
+            if state == "queued":
+                client.delete_queued([prompt_id])
+            elif state == "running":
+                client.interrupt()
+            else:
+                # unknown: try both, they are harmless no-ops
+                client.delete_queued([prompt_id])
+                client.interrupt()
+    return job
+
+
+def retry_job(job_id):
+    """Retry a failed/cancelled job. Returns (job, error, status)."""
+    old = JOB_STORE.get(job_id)
+    if not old:
+        return None, "任务不存在", 404
+    if old.get("status") not in ("failed", "cancelled"):
+        return None, "只有失败或已取消的任务可以重试", 409
+    job = JOB_STORE.retry(job_id)
+    start_job(job)
+    return job, None, 202
+
+
+def _ingest_job_result(data, filename, source_item, job):
+    """Ingest one generated image, link it to its parent, return id.
+    Dedupe: identical bytes return the existing image id (replicate
+    with the same seed can legitimately reproduce the source)."""
+    item, dup, _restored = ingest_image(
+        filename, data, {"category": source_item.get("category", "")})
+    if item["id"] != source_item["id"]:
+        with INDEX_LOCK:
+            items = load_json(INDEX, [])
+            for it in items:
+                if it["id"] == item["id"] and not it.get("parent_id"):
+                    it["parent_id"] = source_item["id"]
+                    it["variant_of"] = source_item["id"]
+                    it["job_id"] = job["id"]
+                    it["job_type"] = job["type"]
+                    save_index(items)
+                    break
+    return item["id"]
+
+
+def _run_replicate_job(job_id):
+    job = JOB_STORE.get(job_id)
+    if not job or job.get("status") == "cancelled":
+        return
+    params = job.get("params") or {}
+    tweaks = dict(params.get("tweaks") or {})
+    count = params.get("count") or 1
+    JOB_STORE.update(job_id, status="running", progress=2,
+                     label="准备工作流…", total=count, done=0)
+    item = next((i for i in load_json(INDEX, [])
+                 if i["id"] == job.get("source_image_id")
+                 and not i.get("deleted_at")), None)
+    if not item:
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error="原图不存在（可能已删除），没法出图。")
+        return
+    src, err = pick_comfy_source(params.get("source_id") or "")
+    if err:
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error=err)
+        return
+    client = replicate_mod.ComfyClient(src.get("url") or "")
+    try:
+        fp = ensure_original_path(item)
+    except Exception:
+        fp = None
+    if not fp or not os.path.isfile(fp):
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error="原图不在本地（可能已清理），没法读取工作流。")
+        return
+    try:
+        kind, workflow = replicate_mod.extract_workflow(
+            png_text_from_file(fp))
+        # object_info doubles as the online check and drives both
+        # UI->API conversion and the missing node/model preflight
+        object_info = client.object_info()
+        base_prompt = replicate_mod.to_api_prompt(kind, workflow,
+                                                  object_info)
+        problems = replicate_mod.preflight(base_prompt, object_info)
+        if problems:
+            raise replicate_mod.ComfyError(
+                "这个 ComfyUI 缺东西，跑不了：" + "；".join(problems[:6])
+                + ("；等共 %d 处" % len(problems)
+                   if len(problems) > 6 else "")
+                + "。补齐后点重试，或换一个地址。")
+    except (replicate_mod.WorkflowError,
+            replicate_mod.ComfyError) as e:
+        JOB_STORE.update(job_id, status="failed", label="失败",
+                         error=str(e))
+        return
+    result_ids = []
+    poll = _job_poll_seconds()
+    timeout = _job_timeout_seconds()
+    for index in range(count):
+        current = JOB_STORE.get(job_id)
+        if not current or current.get("status") == "cancelled":
+            return
+        run_tweaks = dict(tweaks)
+        if job["type"] == "variant":
+            base_seed = run_tweaks.get("seed")
+            run_tweaks["seed"] = (base_seed + index) \
+                if base_seed is not None else \
+                secrets.randbelow(999999999999999)
+        prompt = copy.deepcopy(base_prompt)
+        try:
+            replicate_mod.apply_tweaks(prompt, run_tweaks)
+            JOB_STORE.update(
+                job_id, progress=int(index * 100 / count) + 3,
+                label="提交到 ComfyUI（%d/%d）…" % (index + 1, count))
+            prompt_id = client.submit(prompt, "gallery-" + job_id)
+        except (replicate_mod.WorkflowError,
+                replicate_mod.ComfyError) as e:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error=str(e),
+                             result_image_ids=result_ids)
+            return
+        with _JOB_ACTIVE_LOCK:
+            _JOB_ACTIVE[job_id] = (src.get("url") or "", prompt_id)
+        entry = None
+        deadline = time.time() + timeout
+        try:
+            while True:
+                current = JOB_STORE.get(job_id)
+                if not current or current.get("status") == "cancelled":
+                    return
+                entry = client.history(prompt_id)
+                if entry is not None:
+                    break
+                state = ""
+                try:
+                    state = replicate_mod.queue_state(client.queue(),
+                                                      prompt_id)
+                except replicate_mod.ComfyError:
+                    pass
+                frac = 0.6 if state == "running" else 0.25
+                JOB_STORE.update(
+                    job_id,
+                    progress=int((index + frac) * 100 / count),
+                    label=("ComfyUI 生成中（%d/%d）…"
+                           if state == "running" else
+                           "ComfyUI 排队中（%d/%d）…")
+                    % (index + 1, count))
+                if time.time() > deadline:
+                    client.interrupt()
+                    raise replicate_mod.ComfyError(
+                        "ComfyUI 超过 %d 秒还没出图，已中断。"
+                        "可能是它卡住了，确认状态后点重试。" % timeout)
+                time.sleep(poll)
+        except replicate_mod.ComfyError as e:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error=str(e),
+                             result_image_ids=result_ids)
+            return
+        finally:
+            with _JOB_ACTIVE_LOCK:
+                _JOB_ACTIVE.pop(job_id, None)
+        current = JOB_STORE.get(job_id)
+        if not current or current.get("status") == "cancelled":
+            return
+        error = replicate_mod.history_error(entry)
+        outputs = replicate_mod.history_outputs(entry)
+        if error or not outputs:
+            JOB_STORE.update(
+                job_id, status="failed", label="失败",
+                error=error or "ComfyUI 跑完了但没有输出图片"
+                               "（工作流可能没有 SaveImage 节点）。",
+                result_image_ids=result_ids)
+            return
+        try:
+            for filename, subfolder, type_ in outputs:
+                data = client.view(filename, subfolder, type_)
+                rid = _ingest_job_result(data, filename, item, job)
+                if rid not in result_ids:
+                    result_ids.append(rid)
+        except replicate_mod.ComfyError as e:
+            JOB_STORE.update(job_id, status="failed", label="失败",
+                             error=str(e),
+                             result_image_ids=result_ids)
+            return
+        JOB_STORE.update(
+            job_id, done=index + 1, result_image_ids=result_ids,
+            progress=int((index + 1) * 100 / count),
+            label="已出 %d/%d 张" % (index + 1, count))
+    JOB_STORE.update(job_id, status="done", progress=100,
+                     label="完成，新增 %d 张" % len(result_ids),
+                     result_image_ids=result_ids, done=count)
+
+
+register_job_runner("replicate", _run_replicate_job)
+register_job_runner("variant", _run_replicate_job)
+
+
 def openapi_spec():
     def op(summary, scope="read"):
         return {"summary": summary,
@@ -3702,6 +4130,28 @@ def openapi_spec():
             "date_subfolder?}; plaintext metadata-stripped copies, "
             "explicit call only, remote files never deleted; "
             "202 when started, poll /quark/sync/status", "write")},
+        "/jobs": {
+            "get": op("Background jobs (replicate/variant/edit/tag/"
+                      "semantic), newest first; ?type=&status="),
+            "post": op("Submit replicate/variant job {type, "
+                       "source_image_id, count 1-8, source_id?, "
+                       "tweaks?{prompt,loras,steps,cfg,width,height,"
+                       "seed}}; 202 + job, poll /jobs/{id}", "write")},
+        "/jobs/{id}": {"get": op("One job: status/progress/label/"
+                                 "error/result_image_ids")},
+        "/jobs/{id}/cancel": {"post": op(
+            "Cancel queued/running job (ComfyUI queue delete / "
+            "interrupt)", "write")},
+        "/jobs/{id}/retry": {"post": op(
+            "Retry a failed/cancelled job as a new job (409 "
+            "otherwise)", "write")},
+        "/images/{id}/replicate": {"post": op(
+            "Replicate this image's workflow (same seed unless "
+            "tweaks.seed); body like POST /jobs minus type/"
+            "source_image_id", "write")},
+        "/images/{id}/variant": {"post": op(
+            "Variant of this image (new seed per image, count "
+            "1-8)", "write")},
         "/quark/sync/status": {"get": op(
             "Quark sync progress: syncing/last_run_at/last_result/"
             "last_error (also included in /quark/status)")},
@@ -3832,6 +4282,19 @@ class H(BaseHTTPRequestHandler):
     def token_ok(self, supplied=""):
         tok = self.headers.get("X-Upload-Token", "") or supplied
         return bool(tok) and hmac.compare_digest(hash_secret(CFG.get("salt", ""), tok), CFG.get("token_hash", ""))
+    def api_key_record(self):
+        auth = self.headers.get("Authorization", "")
+        plain = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        plain = plain or self.headers.get("X-API-Key", "").strip()
+        return find_api_key(plain) if plain else None
+    def read_auth_ok(self):
+        """Web session or any API key (read scope is enough)."""
+        return self.authed() or self.api_key_record() is not None
+    def write_auth_ok(self):
+        """Web session (CSRF checked by caller) or write API key."""
+        if self.authed(): return True
+        key = self.api_key_record()
+        return bool(key and key.get("scope") == "write")
     def read_body(self):
         n = int(self.headers.get("Content-Length", 0))
         return self.rfile.read(n) if n else b""
@@ -4079,6 +4542,8 @@ class H(BaseHTTPRequestHandler):
             "note": item.get("note", "") if isinstance(
                 item.get("note", ""), str) else "",
             "date": item.get("date", ""),
+            "parent_id": item.get("parent_id"),
+            "variant_of": item.get("variant_of"),
             "created_at": item.get("uploaded_at"),
             "urls": {
                 "thumb": "%s/api/v1/images/%s/file?variant=thumb"
@@ -5281,6 +5746,65 @@ class H(BaseHTTPRequestHandler):
                  "date_subfolder": date_sub, "syncing": st["syncing"]
                  or started},
                 202 if started else 200)
+        if sub == "/jobs" and method == "GET":
+            jobs = JOB_STORE.list(type=q1("type") or None,
+                                  status=q1("status") or None,
+                                  limit=100)
+            return self.send_json(
+                {"jobs": [job_public(j) for j in jobs]})
+        if sub == "/jobs" and method == "POST":
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            job_type = body.get("type")
+            source_image_id = body.get("source_image_id") or \
+                body.get("image_id")
+            if job_type not in ("replicate", "variant"):
+                return self.api_error(
+                    "bad_request",
+                    "type must be replicate or variant", 400)
+            if not isinstance(source_image_id, str) or \
+                    not source_image_id:
+                return self.api_error(
+                    "bad_request", "source_image_id required", 400)
+            job, err, status = create_replicate_job(
+                job_type, source_image_id, body)
+            if err:
+                return self.api_error("bad_request", err, status)
+            return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/jobs/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            job = JOB_STORE.get(m.group(1))
+            if not job:
+                return self.api_error("not_found", "job not found", 404)
+            return self.send_json({"job": job_public(job)})
+        m = re.match(r"^/jobs/([0-9a-f]+)/(cancel|retry)$", sub)
+        if m and method == "POST":
+            self.read_body()
+            if m.group(2) == "cancel":
+                job = cancel_job(m.group(1))
+                if not job:
+                    return self.api_error("not_found",
+                                          "job not found", 404)
+                return self.send_json({"job": job_public(job)})
+            job, err, status = retry_job(m.group(1))
+            if err:
+                return self.api_error(
+                    "conflict" if status == 409 else "not_found",
+                    err, status)
+            return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/images/([0-9a-f]+)/(replicate|variant)$", sub)
+        if m and method == "POST":
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            job, err, status = create_replicate_job(
+                m.group(2), m.group(1), body)
+            if err:
+                return self.api_error("bad_request", err, status)
+            return self.send_json({"job": job_public(job)}, status)
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
@@ -5349,6 +5873,46 @@ class H(BaseHTTPRequestHandler):
                 "total": len(items),
                 "latest": items[0]["uploaded_at"] if items else 0,
                 "items": new})
+        if path == "/api/jobs":
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            q = urllib.parse.parse_qs(u.query)
+            jobs = JOB_STORE.list(type=(q.get("type") or [None])[0],
+                                  status=(q.get("status") or [None])[0],
+                                  limit=100)
+            return self.send_json({"jobs": [job_public(j) for j in jobs]})
+        m = re.match(r"^/api/jobs/([0-9a-f]+)$", path)
+        if m:
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            job = JOB_STORE.get(m.group(1))
+            if not job: return self.send_json({"error": "not found"}, 404)
+            return self.send_json({"job": job_public(job)})
+        if path == "/api/replicate/sources":
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            sources = [src for src in load_sources()
+                       if isinstance(src, dict)]
+            def probe(src):
+                online = replicate_mod.ComfyClient(
+                    src.get("url") or "").online(timeout=2.5)
+                return {"id": src.get("id", ""),
+                        "name": src.get("name", ""),
+                        "url": src.get("url", ""),
+                        "enabled": bool(src.get("enabled", True)),
+                        "online": online}
+            with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=max(1, min(8, len(sources)))) as ex:
+                out = list(ex.map(probe, sources)) if sources else []
+            return self.send_json({"sources": out})
+        m = re.match(r"^/api/images/([0-9a-f]+)/replicate-info$", path)
+        if m:
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            item = self.find_item(m.group(1))
+            if not item or item.get("deleted_at"):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_json(replicate_info(item))
         if path == "/api/prompt-favs":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json({"favorites": load_prompt_favs()})
@@ -5520,7 +6084,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send_json({"error": "gone"}, 410)
             st = package_build_state(pkg, items, start=True)
             return self.send_json(package_build_public(st))
-        if not self.csrf_ok():
+        job_write_path = bool(re.match(
+            r"^/api/(jobs(/[^/]+/(cancel|retry))?|images/[^/]+/"
+            r"(replicate|variant))$", path))
+        if not self.csrf_ok() and not (
+                job_write_path and self.write_auth_ok()
+                and not self.authed()):
             return self.send_json({"error": "forbidden"}, 403)
         if path == "/api/login":
             ip = self.client_ip()
@@ -6206,6 +6775,49 @@ class H(BaseHTTPRequestHandler):
                 save_packages(pkgs)
             return self.send_json({"ok": True, "package": pkg,
                                    "note": "模板文案（未用 AI）" if source == "template" else "AI 文案已生成"})
+        if path == "/api/jobs" or re.match(
+                r"^/api/images/[0-9a-f]+/(replicate|variant)$", path) or \
+                re.match(r"^/api/jobs/[0-9a-f]+/(cancel|retry)$", path):
+            if not self.write_auth_ok():
+                # a read key gets 403, no credentials at all 401
+                if self.api_key_record() is not None:
+                    return self.send_json(
+                        {"error": "只读 Key 不能提交任务"}, 403)
+                return self.send_json({"error": "unauthorized"}, 401)
+            m = re.match(r"^/api/jobs/([0-9a-f]+)/(cancel|retry)$", path)
+            if m:
+                self.read_body()
+                if m.group(2) == "cancel":
+                    job = cancel_job(m.group(1))
+                    if not job:
+                        return self.send_json({"error": "not found"}, 404)
+                    return self.send_json({"job": job_public(job)})
+                job, err, status = retry_job(m.group(1))
+                if err: return self.send_json({"error": err}, status)
+                return self.send_json({"job": job_public(job)}, status)
+            try: body = json.loads(self.read_body() or b"{}")
+            except Exception: body = None
+            if not isinstance(body, dict):
+                return self.send_json({"error": "invalid JSON"}, 400)
+            m = re.match(r"^/api/images/([0-9a-f]+)/(replicate|variant)$",
+                         path)
+            if m:
+                job_type, source_image_id = m.group(2), m.group(1)
+            else:
+                job_type = body.get("type")
+                source_image_id = body.get("source_image_id") or \
+                    body.get("image_id")
+                if job_type not in ("replicate", "variant"):
+                    return self.send_json(
+                        {"error": "type 必须是 replicate 或 variant"}, 400)
+                if not isinstance(source_image_id, str) or \
+                        not source_image_id:
+                    return self.send_json(
+                        {"error": "source_image_id 必填"}, 400)
+            job, err, status = create_replicate_job(
+                job_type, source_image_id, body)
+            if err: return self.send_json({"error": err}, status)
+            return self.send_json({"job": job_public(job)}, status)
         if path == "/api/upload":
             body = self.read_body()
             fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
@@ -6508,6 +7120,10 @@ def _startup_backfill():
 if __name__ == "__main__":
     with _sessions_lock:
         _load_sessions(); _save_sessions(force=True)
+    try:
+        JOB_STORE.fail_stale("服务重启，任务中断。点重试可重新执行。")
+    except Exception:
+        pass
     threading.Thread(target=_startup_backfill, daemon=True).start()
     if gh_configured():
         try: encryption_key(create=True)

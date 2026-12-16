@@ -654,6 +654,52 @@ API 每次传 `target_dir` 即可）。
 `POST /quark/sync` 后轮询它直到 `syncing: false`（间隔 ≥ 2 秒）。
 同样的字段也内嵌在 `GET /quark/status` 里，二选一即可。
 
+### 后台任务 /jobs（复刻 / 变体出图）
+
+把一张图保存的 ComfyUI 工作流（PNG 元数据）发回配置好的 ComfyUI
+重新出图。`replicate` 同 Seed 复刻，`variant` 每张换新 Seed。
+新图自动入库，`parent_id` / `variant_of` 指向原图（图片详情里
+也能看到）。任务是异步的：提交返回 202 + job，轮询
+`GET /jobs/{id}` 看 `status`（queued/running/done/failed/
+cancelled）、`progress`（0-100）、`label`、`error`（中文原因）、
+`result_image_ids`。ComfyUI 离线、缺节点/缺模型、工作流不可
+转换都会让任务 failed 并写明原因，不产生半成品图；修好后
+`POST /jobs/{id}/retry` 重跑，`POST /jobs/{id}/cancel` 取消
+（排队中删队列、运行中 interrupt）。
+
+### POST /jobs（读写）
+
+```bash
+curl -X POST $BASE/jobs -H "$H" -H 'Content-Type: application/json' -d '{
+  "type": "variant",                 # replicate | variant
+  "source_image_id": "<图片id>",
+  "count": 3,                        # 1-8
+  "source_id": "<ComfyUI来源id，可省=第一个启用的>",
+  "tweaks": {                        # 全部可选，保守改节点
+    "prompt": "new positive prompt",
+    "loras": [{"name": "x.safetensors", "strength_model": 0.6}],
+    "steps": 30, "cfg": 6.5, "width": 1024, "height": 1024,
+    "seed": 12345}}'
+# 202 {"job": {"id": "...", "type": "variant", "status": "queued", ...}}
+```
+
+参数范围：count 1-8、steps 1-150、cfg 0-30、宽高 64-4096、
+LoRA 权重 -3..3，越界 400；原图没有工作流 422；只读 Key 403。
+等价的按图端点：`POST /images/{id}/replicate`、
+`POST /images/{id}/variant`（body 省略 type/source_image_id）。
+
+### GET /jobs / GET /jobs/{id}（只读）
+
+任务列表（新→旧，可 `?type=replicate&status=failed` 过滤）与
+单个任务。job 字段：`id/type/status/source_image_id/
+result_image_ids/progress/label/error/created_at/updated_at/
+params`（外加批处理用的 `total/done/result`）。
+
+### POST /jobs/{id}/cancel · /retry（读写）
+
+cancel：排队/运行中任务取消，已出完的图保留。retry：仅
+failed/cancelled 可重试（否则 409），生成一个新 job 返回 202。
+
 ## Python 示例
 
 ```python
