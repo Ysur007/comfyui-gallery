@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-16.8">
+<meta name="gallery-build" content="2026-12-17.1">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -1086,6 +1086,24 @@ button .ic{margin:0}
  #lbbar button.lbstar{padding:6px 1px}
  #lbbar button.lbstar .ic{width:15px;height:15px}
 }
+
+/* ---- AI tagging + semantic search ---- */
+.searchseg{flex:none}
+.searchseg button{min-height:44px;padding:8px 14px;white-space:nowrap}
+#sembar{display:none;margin-top:10px;padding:10px 14px;border-radius:14px;background:#f0eafd;color:#4b2a85;font-size:13.5px;line-height:1.55}
+#sembar.show{display:block}
+#sembar.err{background:#fdecec;color:#a11}
+#sembar button{min-height:34px;padding:5px 12px;margin-left:8px}
+html[data-theme="dark"] #sembar{background:#2a2140;color:#d6c8ff}
+html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
+.simbadge{flex:none;background:#7d4fd0;color:#fff;border-radius:999px;padding:1px 8px;font-weight:600;font-variant-numeric:tabular-nums}
+.aisuggest{background:rgba(125,79,208,.16);border:1px solid rgba(125,79,208,.45);border-radius:12px;padding:12px;margin-top:10px}
+.aisuggest .t{font-weight:600;color:#cdb2ff;margin-bottom:4px}
+.setrow{display:flex;align-items:center;gap:12px;margin-top:16px}
+.setrow .txt{flex:1;min-width:0}
+.setrow .txt b{display:block;font-size:14.5px}
+.setrow .txt p{margin:2px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
+@media(max-width:640px){.searchseg button{padding:8px 10px}}
 </style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol></defs></svg>
 <form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3.5 3.5L16 13l4 4"/></svg></div><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
 <input id="loginuser" type="text" name="username" autocomplete="username" value="gallery" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;pointer-events:none;height:0;margin:0;padding:0;border:0">
@@ -1115,7 +1133,8 @@ button .ic{margin:0}
 <button role="menuitem"  onclick="closeMore();openLogout()"><span class="mi-icon" style="background:#636366"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 17l5-5-5-5M21 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mi-txt"><b>退出登录</b><small>仅退出当前设备</small></span><span class="mi-chev"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
 </div></div></div></div>
 <div class="toolbar">
-<input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）" oninput="render()">
+<span class="seg searchseg" role="group" aria-label="搜索模式"><button type="button" id="mode-kw" class="on" onclick="setSearchMode('keyword')">关键词</button><button type="button" id="mode-sem" onclick="setSearchMode('semantic')">语义</button></span>
+<input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）" oninput="onSearchInput()">
 <div class="filters">
 <span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')" title="横向瀑布流" aria-label="横向瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-rows"/></svg><span>横向</span></button><button id="layout-masonry" onclick="setLayout('masonry')" title="纵向瀑布流" aria-label="纵向瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-masonry"/></svg><span>纵向</span></button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
@@ -1133,6 +1152,7 @@ button .ic{margin:0}
 <button id="favonly" class="chip" onclick="toggleFavOnly()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-layers"/></svg><span>分组视图</span></button>
 </div></div>
+<div id="sembar" role="status"></div>
 <div class="row" id="cats"></div>
 <div class="row" id="favgroupbar" aria-label="收藏分组"></div></div></header>
 <div id="refreshbar" role="status"></div>
@@ -1140,6 +1160,7 @@ button .ic{margin:0}
 <button class="primary" id="batchpkg" onclick="makePackage([...selected],this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-package"/></svg><span>生成抖音发布包</span></button>
 <button id="batchquark" onclick="syncQuarkSelected(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-cloud"/></svg><span>同步到夸克</span></button>
 <button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>对比两张</span></button>
+<button id="batchaitag" onclick="batchAiTag(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
 <button id="batchgroup" onclick="openGroupPickerBatch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>加入分组</span></button>
 <button onclick="batchPatch({favorite:true},'已收藏')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button onclick="batchRate()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>评分</span></button>
@@ -1159,7 +1180,7 @@ button .ic{margin:0}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-16.8</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.1</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1226,14 +1247,19 @@ button .ic{margin:0}
 <button onclick="testQuark(this)">连接测试（只读）</button>
 <button onclick="clearQuarkSecret()">清除密码 / Token</button></div>
 <p class="note">连接测试只登录并列一下远程文件夹，不写任何文件；文件夹不存在时会在第一次手动同步时自动创建。已存在且大小一致的图片会跳过；只新增不删除。密码 / Token 只保存在服务器上，页面只显示掩码。</p>
-</section><section class="set-sec" data-setsec="ai"><h3>AI 文案设置</h3>
+</section><section class="set-sec" data-setsec="ai"><h3>AI 设置（文案 / 打标 / 语义搜索）</h3>
 <p id="aistatus"></p>
 <label>API Base URL</label><input id="aibase" placeholder="https://api.example.com/v1" autocomplete="off">
 <label>模型名</label><input id="aimodel" placeholder="model-name" autocomplete="off">
 <label>API Key（留空表示不修改）</label><input id="aikey" type="password" placeholder="sk-..." autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<div class="setrow"><div class="txt"><b>新图自动 AI 打标</b><p>上传/拉取到新图后，自动把缩略图发给你上面配置的 AI 服务商生成标签和备注。默认关闭；开启后每张新图都会产生一次模型调用费用。图片只发送到你配置的服务商，不会发到别处。</p></div><button type="button" id="aiautotag" class="switch" role="switch" aria-checked="false" aria-label="新图自动 AI 打标" onclick="toggleAiSwitch('aiautotag')"></button></div>
+<div class="setrow"><div class="txt"><b>语义搜索</b><p>按意思找图（例如搜「海边日落」）。需要服务商支持 Embedding 接口：图片的提示词/标签/备注文本会发给你配置的服务商生成向量，存在服务器本地。开启后请点「重建语义索引」。</p></div><button type="button" id="aisemantic" class="switch" role="switch" aria-checked="false" aria-label="语义搜索" onclick="toggleAiSwitch('aisemantic')"></button></div>
+<label>Embedding 模型名（语义搜索用，留空则语义搜索不可用）</label><input id="aiembedmodel" placeholder="text-embedding-3-small" autocomplete="off">
+<p class="note" id="semstatus">语义索引状态加载中…</p>
+<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button type="button" id="semrebuild" onclick="rebuildSemantic(this)">重建语义索引</button></div>
 <div class="row" style="margin-top:18px"><button class="primary" onclick="saveSettings()">保存</button>
 <button onclick="clearKey()">清除 Key</button></div>
-<p class="note">Key 只保存在服务器上，页面不会回显。兼容 OpenAI Chat Completions 格式接口。</p></section><section class="set-sec" data-setsec="style"><h3>文案风格模板</h3>
+<p class="note">Key 只保存在服务器上，页面不会回显。兼容 OpenAI Chat Completions / Embeddings 格式接口。AI 打标只发送缩略图、语义搜索只发送文本，且都只发到你上面配置的服务商；不配置就不会发送任何数据。</p></section><section class="set-sec" data-setsec="style"><h3>文案风格模板</h3>
 <p class="note">生成抖音文案时按这个模板写（AI 和模板兜底都套用固定标签与禁用词）。</p>
 <label>账号人设</label><textarea id="stpersona" rows="2" autocomplete="off"></textarea>
 <label>标题风格</label><textarea id="sttitle" rows="2" autocomplete="off"></textarea>
@@ -1339,6 +1365,8 @@ button .ic{margin:0}
 <button onclick="dlClean()" title="去掉提示词/EXIF 等元数据，像素不变"><svg class="ic ic-s" aria-hidden="true"><use href="#i-shield"/></svg><span>下载去元数据版</span></button></div>
 <h4>编辑</h4><div class="mrow">
 <button id="lbgroup" onclick="closeLbMenu();openGroupPickerDetail()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>分组</span></button>
+<button id="lbaitag" onclick="closeLbMenu();aiTagCurrent(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
+<button id="lbsimilar" onclick="similarSearch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-search"/></svg><span>相似搜索</span></button>
 <button onclick="closeLbMenu();editTags()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>改标签/分类</span></button>
 <button onclick="closeLbMenu();compareWithNext()" title="与列表中的下一张左右对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>与下一张对比</span></button>
 <button id="lborig" onclick="loadOrig()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-image"/></svg><span>查看原图</span></button></div>
@@ -1664,7 +1692,9 @@ async function loadSettingsData(){
  loadSessions();loadSources();loadStorage();loadGithub();loadFilebase();loadQuark();loadApiKeys();
  try{const r=await api('api/ai/settings');const d=await r.json();
   $('aibase').value=d.base_url;$('aimodel').value=d.model;$('aikey').value='';
-  $('aistatus').textContent=d.configured?'已配置 Key（'+d.masked+'）':'尚未配置 Key，生成文案时会提示用模板兜底';
+  $('aistatus').textContent=d.configured?'已配置 Key（'+d.masked+'）':'尚未配置 Key，生成文案时会提示用模板兜底，AI 打标/语义搜索不可用';
+  setAiSwitch('aiautotag',!!d.ai_auto_tag);setAiSwitch('aisemantic',!!d.semantic_enabled);
+  $('aiembedmodel').value=d.embedding_model||'';loadSemanticStatus(true);
   const st=d.style||{};
   $('stpersona').value=st.persona||'';$('sttitle').value=st.title_style||'';
   $('stbody').value=st.body_structure||'';$('sttags').value=st.fixed_tags||'';
@@ -1792,6 +1822,7 @@ function clearAdvancedFilters(){promptFilter='';tagFilter='';
  ['orient','resmin','daterange','minrating','notefilter'].forEach(id=>$(id).value='');
  render()}
 function clearAllFilters(){promptFilter='';tagFilter='';cat='';
+ semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
  favOnly=false;favGroupFilter='all';groupView=false;activeGroup=null;
  $('q').value='';$('date').value='';
  ['orient','resmin','daterange','minrating','notefilter','model','lora']
@@ -2020,7 +2051,7 @@ function cardHtml(i,x,w,h){return `<div class="card ${selected.has(i.id)?'sel':'
  <img loading="lazy" src="thumb/${i.id}" alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${noteOf(i).trim()?`<span class="cardnote" title="有备注">${icon('pencil','ic ic-s')}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${noteOf(i).trim()?`<span class="cardnote" title="有备注">${icon('pencil','ic ic-s')}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -2056,6 +2087,270 @@ function selectGroup(){shown.forEach(i=>selected.add(i.id));
  if(!selecting)setSelecting(true);render();
  toast('已选中整组 '+shown.length+' 张')}
 let lastGroups=[];
+
+/* ---- AI tagging + semantic search ---- */
+let searchMode='keyword';
+try{if(localStorage.getItem('gallery-search-mode')==='semantic')searchMode='semantic'}catch(e){}
+let semanticResults=null,semanticQuery='',semanticError='',semanticBusy=false;
+let semanticStatusCache=null;
+const simScores=new Map();
+const AI_PRIVACY='图片缩略图会发送到你配置的 AI 服务商生成标签（只发到该服务商）。继续？';
+function simBadge(i){const sc=simScores.get(i.id);
+ return sc==null?'':`<span class="simbadge" title="语义相似度">${Math.round(sc*100)}%</span>`}
+function aiPrivacyOk(){
+ try{if(localStorage.getItem('gallery-ai-tag-privacy')==='1')return true}catch(e){}
+ if(!confirm(AI_PRIVACY))return false;
+ try{localStorage.setItem('gallery-ai-tag-privacy','1')}catch(e){}
+ return true}
+function syncSearchMode(){
+ const kw=$('mode-kw'),sem=$('mode-sem');
+ if(kw)kw.classList.toggle('on',searchMode==='keyword');
+ if(sem)sem.classList.toggle('on',searchMode==='semantic');
+ const q=$('q');
+ if(q)q.placeholder=searchMode==='semantic'
+  ?'描述想找的画面，例如：海边日落的少女'
+  :(innerWidth<700?'搜索提示词 / 标签 / 备注 / 模型'
+    :'搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）')}
+function setSearchMode(m){
+ if(m===searchMode)return;
+ searchMode=m;
+ try{localStorage.setItem('gallery-search-mode',m)}catch(e){}
+ syncSearchMode();
+ semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
+ render();
+ if(m==='semantic')loadSemanticStatus().then(()=>{
+  if(searchMode==='semantic'&&!semanticResults)render()})}
+let semTimer=null;
+function onSearchInput(){
+ if(searchMode!=='semantic'){render();return}
+ clearTimeout(semTimer);
+ semTimer=setTimeout(runSemanticSearch,450);
+ renderSemantic()}
+function mergeSemanticItems(){
+ (semanticResults||[]).forEach(h=>{
+  const it=items.find(v=>v.id===h.item.id);
+  if(it)Object.assign(it,h.item);else items.push(h.item)})}
+async function semanticFetch(body){
+ const r=await api('api/semantic/search',{method:'POST',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+ return d.results||[]}
+async function runSemanticSearch(){
+ const q=$('q').value.trim();
+ semanticQuery=q;
+ if(!q){semanticResults=null;semanticError='';simScores.clear();
+  renderSemantic();return}
+ semanticBusy=true;renderSemantic();
+ try{
+  semanticResults=await semanticFetch({query:q,limit:60});
+  semanticError='';simScores.clear();
+  semanticResults.forEach(h=>simScores.set(h.item.id,h.score));
+  mergeSemanticItems();
+ }catch(e){if(e!==0){semanticResults=null;simScores.clear();
+   semanticError=e.message||'语义搜索失败'}}
+ semanticBusy=false;
+ if(searchMode==='semantic')renderSemantic()}
+async function similarSearch(){
+ const i=shown[cur];if(!i)return;
+ closeLbMenu();
+ searchMode='semantic';
+ try{localStorage.setItem('gallery-search-mode','semantic')}catch(e){}
+ syncSearchMode();
+ semanticBusy=true;semanticError='';
+ semanticQuery='与这张图相似';
+ closeLb();renderSemantic();
+ try{
+  semanticResults=await semanticFetch({image_id:i.id,limit:60});
+  simScores.clear();
+  semanticResults.forEach(h=>simScores.set(h.item.id,h.score));
+  mergeSemanticItems();
+ }catch(e){if(e!==0){semanticResults=null;simScores.clear();
+   semanticError=e.message||'相似搜索失败'}}
+ semanticBusy=false;renderSemantic();
+ window.scrollTo(0,0)}
+function renderSemantic(){
+ if(window.__guardSearch)__guardSearch();
+ renderFavGroupBar();
+ $('grid').removeAttribute('aria-busy');
+ const af=$('activefilter');af.className='';af.innerHTML='';
+ const bar=$('sembar'),st=semanticStatusCache;
+ if(semanticBusy){bar.className='show';bar.textContent='语义搜索中…'}
+ else if(semanticError){
+  bar.className='show err';
+  bar.innerHTML=esc(semanticError)
+   +'<button onclick="goPage(\'settings\',\'ai\')">去设置</button>'}
+ else if(semanticResults){
+  bar.className='show';
+  bar.textContent='语义搜索「'+semanticQuery+'」· '
+   +semanticResults.length+' 张，按相似度排序（百分比为相似度）'}
+ else{
+  bar.className='show';
+  bar.textContent=(st&&!st.enabled)
+   ?'语义搜索未开启：到设置 → AI 文案里打开开关、填 Embedding 模型名，再重建索引。'
+   :(st&&!st.configured)
+    ?(st.hint||'尚未配置 Embedding 模型')+'（设置 → AI 文案）'
+    :'输入描述按意思找图，例如「海边日落的少女」'
+     +(st?'（已索引 '+st.indexed+' / '+st.total+' 张）':'')}
+ let list;
+ if(semanticResults){
+  list=semanticResults.map(h=>items.find(v=>v.id===h.item.id))
+   .filter(Boolean);
+ }else{
+  list=items.slice().sort((a,b)=>b.uploaded_at-a.uploaded_at)}
+ shown=list;renderTotal=shown.length;
+ $('count').textContent=shown.length+' 张';
+ const vis=shown.slice(0,renderLimit);
+ $('grid').innerHTML=assembleGrid(vis.map((i,x)=>({aspect:aspectOf(i),
+   make:(w,h)=>cardHtml(i,x,w,h)})))
+  ||(semanticResults
+   ?'<div class="empty"><div class="empty-ic">'+icon('search')
+    +'</div><h2>没有语义相近的图片</h2><p>换个描述试试，或先到设置里重建语义索引。</p></div>'
+   :'<div class="empty"><div class="empty-ic">'+icon('image')
+    +'</div><h2>还没有图片</h2><p>拖拽图片到上方上传。</p></div>');
+ syncLoadMore(vis.length,shown.length);
+ updateSelCount()}
+async function loadSemanticStatus(renderSettings){
+ try{
+  const r=await api('api/semantic/status');
+  if(!r.ok)return null;
+  semanticStatusCache=await r.json();
+ }catch(e){return null}
+ const el=$('semstatus'),st=semanticStatusCache;
+ if(el&&st){
+  const job=st.rebuild;
+  el.textContent=!st.configured?(st.hint||'尚未配置 Embedding 模型')
+   :('语义索引：已索引 '+st.indexed+' / '+st.total+' 张'
+     +(st.enabled?'':'（开关未打开，搜索不可用）')
+     +(job&&job.status==='running'
+       ?' · 重建中 '+(job.done||0)+'/'+(job.total||0)
+       :job&&job.status==='error'?' · 上次重建失败：'+(job.error||'')
+       :job&&job.status==='done'?' · 上次重建完成':''))}
+ return semanticStatusCache}
+let semRebuildPoll=null;
+async function rebuildSemantic(btn){
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('api/semantic/rebuild',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){toast('重建失败：'+(d.error||r.status));
+   if(btn)btn.disabled=false;return}
+  toast(d.started?'开始重建语义索引…':'语义索引重建已在进行中');
+  clearInterval(semRebuildPoll);
+  semRebuildPoll=setInterval(async()=>{
+   const st=await loadSemanticStatus(true);
+   const job=st&&st.rebuild;
+   if(!job||job.status==='done'||job.status==='error'){
+    clearInterval(semRebuildPoll);
+    if(btn)btn.disabled=false;
+    toast(job&&job.status==='error'
+     ?'语义索引重建失败：'+(job.error||'')
+     :'✓ 语义索引重建完成（'+(st?st.indexed:0)+' 张）');
+    if(searchMode==='semantic')render()}}
+  ,1500);
+ }catch(e){if(e!==0)toast('重建失败，请重试');
+  if(btn)btn.disabled=false}}
+function setAiSwitch(id,on){const el=$(id);if(!el)return;
+ el.classList.toggle('on',!!on);
+ el.setAttribute('aria-checked',String(!!on))}
+function toggleAiSwitch(id){const el=$(id);
+ setAiSwitch(id,!el.classList.contains('on'))}
+function applyAiTaggedItem(item){
+ const it=items.find(v=>v.id===item.id);
+ if(it)Object.assign(it,item);
+ const sh=shown.find(v=>v.id===item.id);
+ if(sh&&sh!==it)Object.assign(sh,item);
+ syncCardMeta(it||item)}
+async function aiTagCurrent(btn){
+ const i=shown[cur];if(!i)return;
+ if(!aiPrivacyOk())return;
+ toastLoading('AI 打标中…','AI 打标中，服务商响应有点慢…');
+ try{
+  const r=await api('api/images/'+i.id+'/ai-tag',{method:'POST',
+   headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  applyAiTaggedItem(d.item);
+  lbGridDirty=true;refreshLbInfo();syncLbNoteDot();
+  const added=(d.added_tags||[]).length;
+  toast('✓ AI 打标完成'+(added?'，新增标签：'+d.added_tags.join('、')
+    :'，没有新标签')
+   +(d.note_filled?'，备注已填入'
+     :d.note_suggestion?'，有备注建议待确认':''));
+ }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'))}}
+const AI_BATCH_CAP=50;
+async function batchAiTag(btn){
+ if(!selected.size)return;
+ const ids=[...selected];
+ if(ids.length>AI_BATCH_CAP){
+  toast('一次最多 AI 打标 '+AI_BATCH_CAP+' 张（已选 '+ids.length
+   +' 张），请分批选择');return}
+ if(!aiPrivacyOk())return;
+ if(!confirm('给选中的 '+ids.length+' 张图 AI 打标？每张图都会调用一次你配置的 AI 服务商（产生费用），缩略图只发送到该服务商。'))return;
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('api/ai-tag/batch',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({ids})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  toast('AI 批量打标中（'+d.total+' 张）…');
+  const jobId=d.job_id;
+  const poll=setInterval(async()=>{
+   try{
+    const jr=await api('api/ai-tag/batch/'+jobId);
+    const jd=await jr.json().catch(()=>({}));
+    const job=jd.job||{};
+    if(job.status==='done'||job.status==='error'){
+     clearInterval(poll);
+     if(btn)btn.disabled=false;
+     const res=job.result||{};
+     toast(job.status==='done'
+      ?'✓ AI 打标完成：成功 '+(res.ok||0)+' 张'
+       +(res.failed?'，失败 '+res.failed+' 张':'')
+      :'AI 打标失败：'+(job.error||'请重试'));
+     load()}
+    else toast('AI 批量打标中… '+(job.done||0)+'/'+(job.total||d.total));
+   }catch(e){clearInterval(poll);if(btn)btn.disabled=false}}
+  ,1800);
+ }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'));
+  if(btn)btn.disabled=false}}
+function aiInfoHtml(i){
+ const sug=i.ai_note_suggestion;
+ let h='';
+ if(sug)h+='<div class="aisuggest"><div class="t">AI 备注建议</div>'
+  +'<div>'+esc(sug)+'</div>'
+  +'<div class="lbprompt-actions">'
+  +'<button type="button" class="lbcopy" onclick="adoptAiNote()">采用为备注</button>'
+  +'<button type="button" class="lbcopy" onclick="ignoreAiNote()">忽略</button>'
+  +'</div></div>';
+ if(i.ai_tagged_at)h+='<section class="lbsec"><h4>AI 打标</h4>'
+  +'<div class="lbempty">上次 AI 打标：'+fmtDateTime(i.ai_tagged_at,true)
+  +'</div></section>';
+ return h}
+async function patchAiNote(patch,msg){
+ const i=shown[cur];if(!i)return;
+ try{
+  const r=await api('api/images/'+i.id,{method:'PATCH',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify(patch)});
+  if(!r.ok)throw 0;
+  Object.assign(i,patch);
+  const it=items.find(v=>v.id===i.id);
+  if(it)Object.assign(it,patch);
+  lbGridDirty=true;refreshLbInfo();syncLbNoteDot();syncCardMeta(i);
+  toast(msg);
+ }catch(e){if(e!==0)toast('保存失败，请重试')}}
+function adoptAiNote(){const i=shown[cur];
+ if(i&&i.ai_note_suggestion)
+  patchAiNote({note:i.ai_note_suggestion,ai_note_suggestion:null},
+   '✓ 已采用 AI 备注')}
+function ignoreAiNote(){
+ patchAiNote({ai_note_suggestion:null},'已忽略 AI 备注建议')}
+syncSearchMode();
+
 /* ---- incremental rendering: `shown` always holds the FULL filtered
    list (lightbox nav, select-all and batch actions use it); only the
    first `renderLimit` entries become DOM cards. The limit resets when
@@ -2091,6 +2386,8 @@ function observeLoadMore(){
  loadMoreObs.observe(el)}
 let healingFilter=false;
 function render(){
+ if(searchMode==='semantic'){renderSemantic();return}
+ const sb=$('sembar');if(sb){sb.className='';sb.innerHTML=''}
  if(window.__guardSearch)__guardSearch();
  /* a fav-group filter pointing at a group that no longer exists
     (deleted on another device / stale state) must not hide favorites */
@@ -2668,7 +2965,7 @@ function renderLbInfo(i){
   `<div class="lbname">${esc(i.original_name||i.id)}</div>`+
   `<section class="lbsec"><h4>概览</h4><div class="lbchips">${overview}</div></section>`+
   (genItems?`<section class="lbsec"><h4>生成参数</h4><div class="lbgrid">${genItems}</div></section>`:'')+
-  `<section class="lbsec"><h4>备注</h4><div id="lbnote">${noteHtml(i)}</div></section>`+
+  `<section class="lbsec"><h4>备注</h4><div id="lbnote">${noteHtml(i)}</div></section>`+aiInfoHtml(i)+
   `<section class="lbsec"><h4>提示词</h4>`+
   (i.prompt?`<div class="prompt">${esc(i.prompt)}</div>
    <div class="lbprompt-actions"><button type="button" class="lbcopy" onclick="copyPrompt()">复制提示词</button></div>`
@@ -3452,6 +3749,9 @@ async function syncQuarkSelected(btn){if(selected.size)openQuarkPicker([...selec
 function syncQuarkCurrent(btn){const i=shown[cur];if(i)openQuarkPicker([i.id])}
 async function saveSettings(){const r=await api('api/ai/settings',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({base_url:$('aibase').value,model:$('aimodel').value,api_key:$('aikey').value,
+  ai_auto_tag:$('aiautotag').classList.contains('on'),
+  semantic_enabled:$('aisemantic').classList.contains('on'),
+  embedding_model:$('aiembedmodel').value,
   style:{persona:$('stpersona').value,title_style:$('sttitle').value,
    body_structure:$('stbody').value,fixed_tags:$('sttags').value,
    banned_words:$('stbanned').value}})});
@@ -3785,7 +4085,7 @@ protectSearchInput($('q'));
 observeLoadMore();
 $('q').value=''; /* drop browser-autofilled username/password-manager text */
 $('app').style.display='block';
-if(innerWidth<700)$('q').placeholder='搜索提示词 / 标签 / 备注 / 模型';
+syncSearchMode();
 addEventListener('scroll',()=>{
  const t=$('totop');if(t)t.classList.toggle('show',
   curPage==="home"&&scrollY>600)},{passive:true});
