@@ -54,4 +54,5 @@ refresh_state.json
 *.log
 puller_config.json
 
+embeddings.json
 jobs.json

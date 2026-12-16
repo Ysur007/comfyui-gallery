@@ -173,6 +173,20 @@ OpenList credentials live in `quark_config.json` (mode 600, gitignored).
 Settings → AI 文案： any OpenAI-compatible base URL + model + key.
 Without it, publish packages use template copy.
 
+## Optional: AI tagging + semantic search
+
+Same provider config (Settings → AI 文案）. AI tagging sends one
+thumbnail to your configured vision model and merges the returned
+tags (user tags are never removed); the AI note fills an empty note
+or waits as a suggestion to adopt/ignore. Triggers: detail 更多 →
+AI 打标， batch select, or opt-in auto-tag on ingest (default off;
+batch cap 50, concurrency 2). Semantic search needs an embedding
+model name + the settings toggle + one index rebuild; vectors live
+in local `embeddings.json`, indexed text is prompt/tags/note/
+category/model, sent only to your configured provider's
+`/embeddings` endpoint. Nothing is sent anywhere until you configure
+a provider and use the feature.
+
 ## Data layout
 
 Everything lives next to `app.py`: `data/` originals, `thumbs/`,

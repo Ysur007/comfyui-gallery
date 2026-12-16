@@ -11,6 +11,9 @@ try:
 except Exception:
     Image = ImageDraw = ImageFilter = ImageFont = None
 
+import ai_tagging
+import semantic as semantic_mod
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 import sys as _sys
 if BASE not in _sys.path: _sys.path.insert(0, BASE)
@@ -22,7 +25,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-17.1"
+BUILD = "2026-12-17.2"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -51,6 +54,7 @@ QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
 PREFERENCES_FILE = os.path.join(BASE, "preferences.json")
 FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
+EMBEDDINGS_FILE = os.path.join(BASE, "embeddings.json")
 JOBS_FILE = os.path.join(BASE, "jobs.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
@@ -2403,6 +2407,8 @@ def restore_item(item):
     return True
 
 def purge_item(item):
+    try: EMBED_STORE.remove([item["id"]])  # stale-vector cleanup
+    except Exception: pass
     ledger_add(item)  # LFS quota is not freed by deletion; track reclaim
     for fp in (item_path(item), thumb_path(item["id"]),
                os.path.join(LFS_CACHE, item["id"] + os.path.splitext(item["relpath"])[1]),
@@ -2445,7 +2451,11 @@ def ai_settings():
             if isinstance(cfg["style"].get(k), str): style[k] = cfg["style"][k]
     return {"base_url": cfg.get("base_url") or "",
             "model": cfg.get("model") or "",
-            "api_key": cfg.get("api_key") or "", "style": style}
+            "api_key": cfg.get("api_key") or "", "style": style,
+            "ai_auto_tag": cfg.get("ai_auto_tag") is True,
+            "semantic_enabled": cfg.get("semantic_enabled") is True,
+            "embedding_model": cfg.get("embedding_model")
+            if isinstance(cfg.get("embedding_model"), str) else ""}
 
 # ---- ComfyUI sources (notebook addresses; they change, there can be many) ----
 # The puller may run on another host; it fetches this list each cycle with the upload token and reports per-source status back.
@@ -2511,9 +2521,19 @@ def ensure_hashes(items):
             i["sha256"] = ""; changed = True
     return changed
 
-def save_ai_settings(base_url, model, api_key, style=None):
+def save_ai_settings(base_url, model, api_key, style=None, extra=None):
+    cur = ai_settings()
     cfg = {"base_url": base_url.rstrip("/"), "model": model, "api_key": api_key,
-           "style": style if isinstance(style, dict) else ai_settings()["style"]}
+           "style": style if isinstance(style, dict) else cur["style"],
+           "ai_auto_tag": cur["ai_auto_tag"],
+           "semantic_enabled": cur["semantic_enabled"],
+           "embedding_model": cur["embedding_model"]}
+    if isinstance(extra, dict):
+        for k in ("ai_auto_tag", "semantic_enabled"):
+            if isinstance(extra.get(k), bool):
+                cfg[k] = extra[k]
+        if isinstance(extra.get("embedding_model"), str):
+            cfg["embedding_model"] = extra["embedding_model"].strip()[:100]
     tmp = AI_CONFIG + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(cfg, f, ensure_ascii=False)
@@ -2670,6 +2690,288 @@ def ai_copy(items):
         return {"title": title, "body": body, "hashtags": tags[:10]}
     except Exception:
         raise RuntimeError("AI 返回内容解析失败")
+
+
+# ---- AI tagging + semantic search (ai_tagging.py / semantic.py) ----
+# Provider config is shared with AI copywriting (ai_config.json);
+# the api_key is only ever used server-side and scrubbed from errors.
+# Batch tag / semantic rebuild jobs live in the unified JOB_STORE
+# (jobs.py, defined with the replicate section below) and register
+# runners there, so they appear in the job center with cancel/retry.
+EMBED_STORE = semantic_mod.EmbeddingStore(EMBEDDINGS_FILE)
+_ai_batch_lock = threading.Lock()
+_semantic_rebuild_lock = threading.Lock()
+
+def _job_create(type_, source_image_id=None, params=None, label=""):
+    try:
+        job = JOB_STORE.create(type_, source_image_id, params or {},
+                               label)
+        return job if isinstance(job, dict) else {"id": str(job)}
+    except Exception:
+        return {"id": None}
+
+def _job_update(job_id, **fields):
+    if not job_id:
+        return
+    try:
+        JOB_STORE.update(job_id, **fields)
+    except Exception:
+        pass
+
+def _job_get(job_id):
+    try:
+        job = JOB_STORE.get(job_id)
+        return job if isinstance(job, dict) else None
+    except Exception:
+        return None
+
+def ai_tag_thumb_bytes(item):
+    """Downscaled JPEG for the vision call (thumb, else preview,
+    else a fresh thumb from the original). Never the full original
+    when a smaller copy exists: cheaper and less data leaves."""
+    iid = item["id"]
+    for fp in (thumb_path(iid), preview_file(iid)):
+        if fp and os.path.isfile(fp):
+            with open(fp, "rb") as f:
+                return f.read(), ("image/webp" if fp.endswith(".webp")
+                                  else "image/jpeg")
+    fp = item_path(item)
+    if make_thumb(fp, iid) and os.path.isfile(thumb_path(iid)):
+        with open(thumb_path(iid), "rb") as f:
+            return f.read(), "image/jpeg"
+    if os.path.isfile(fp):
+        ext = os.path.splitext(fp)[1].lower()
+        mime = {".png": "image/png", ".webp": "image/webp",
+                ".gif": "image/gif"}.get(ext, "image/jpeg")
+        with open(fp, "rb") as f:
+            return f.read(), mime
+    raise ai_tagging.AiTagError("图片文件不存在，无法打标")
+
+def ai_tag_one(iid):
+    """Tag one image synchronously. Returns (item, summary).
+    Raises ai_tagging.AiTagError with a user-facing message."""
+    cfg = ai_settings()
+    if not ai_tagging.configured(cfg):
+        raise ai_tagging.AiTagError(
+            "尚未配置 AI 服务商，请先到设置 → AI 文案里填写 "
+            "Base URL、模型名和 API Key")
+    item = next((i for i in load_json(INDEX, [])
+                 if i["id"] == iid and not i.get("deleted_at")), None)
+    if not item:
+        raise ai_tagging.AiTagError("图片不存在")
+    data, mime = ai_tag_thumb_bytes(item)
+    result = ai_tagging.tag_image(cfg, data, mime)  # network, off-lock
+    with INDEX_LOCK:
+        items = load_json(INDEX, [])
+        item = next((i for i in items if i["id"] == iid
+                     and not i.get("deleted_at")), None)
+        if not item:
+            raise ai_tagging.AiTagError("图片不存在")
+        summary = ai_tagging.apply_tag_result(item, result)
+        save_index(items)
+    return item, summary
+
+def _ai_tag_batch_worker(job_id, ids):
+    done = ok = 0
+    errors = []
+    _job_update(job_id, status="running", total=len(ids), done=0,
+                progress=0)
+    def one(iid):
+        try:
+            ai_tag_one(iid)
+            return iid, None
+        except Exception as e:
+            return iid, str(e)[:200]
+    with concurrent.futures.ThreadPoolExecutor(
+            max_workers=ai_tagging.BATCH_CONCURRENCY) as ex:
+        for iid, err in ex.map(one, ids):
+            cur = _job_get(job_id)
+            if cur and cur.get("status") == "cancelled":
+                return  # job center cancelled us; keep that status
+            done += 1
+            if err:
+                errors.append({"id": iid, "error": err})
+            else:
+                ok += 1
+            _job_update(job_id, done=done,
+                        progress=int(done * 100 / max(1, len(ids))))
+    cur = _job_get(job_id)
+    if cur and cur.get("status") == "cancelled":
+        return
+    _job_update(job_id, status="done" if ok else "error", done=done,
+                progress=100,
+                result={"ok": ok, "failed": len(errors),
+                        "errors": errors[:20]},
+                error="" if ok else "全部打标失败")
+
+def ai_tag_batch_start(ids):
+    """Start a batch job (cap enforced by caller). Returns job dict."""
+    job = _job_create("tag", None, {"ids": ids, "batch": True},
+                      label="AI 打标 ×%d" % len(ids))
+    start_job(job)  # unified runner registry (job center cancel/retry)
+    return job
+
+
+def _run_tag_job(job_id):
+    job = _job_get(job_id) or {}
+    ids = (job.get("params") or {}).get("ids") or []
+    _ai_tag_batch_worker(job_id, ids)
+
+def semantic_provider(cfg=None):
+    return semantic_mod.OpenAIEmbeddingProvider(cfg or ai_settings())
+
+def semantic_status():
+    cfg = ai_settings()
+    provider = semantic_provider(cfg)
+    items = [i for i in load_json(INDEX, []) if not i.get("deleted_at")]
+    indexed = EMBED_STORE.count(provider.model or None)
+    job = None
+    try:
+        recent = JOB_STORE.list(type="semantic", limit=1)
+        if recent:
+            j = recent[0]
+            job = {"id": j.get("id"), "status": j.get("status"),
+                   "done": j.get("done"), "total": j.get("total"),
+                   "progress": j.get("progress"),
+                   "error": j.get("error") or ""}
+    except Exception:
+        pass
+    return {"enabled": cfg["semantic_enabled"],
+            "configured": provider.configured(),
+            "embedding_model": provider.model,
+            "indexed": indexed, "total": len(items),
+            "rebuild": job,
+            "hint": ("" if provider.configured() else
+                     "尚未配置 Embedding 模型：到设置 → AI 文案里"
+                     "填写 API Key 和 Embedding 模型名")}
+
+def semantic_index_items(items, job_id=None):
+    """Embed + store vectors for items (chunked). Returns count."""
+    provider = semantic_provider()
+    if not provider.configured():
+        raise semantic_mod.SemanticError(semantic_status()["hint"])
+    done = 0
+    for i in range(0, len(items), semantic_mod.EMBED_BATCH):
+        if job_id:
+            cur = _job_get(job_id)
+            if cur and cur.get("status") == "cancelled":
+                raise _JobCancelled()
+        chunk = items[i:i + semantic_mod.EMBED_BATCH]
+        vecs = provider.embed([semantic_mod.image_text(x)
+                               for x in chunk])
+        EMBED_STORE.put_many({x["id"]: (v, provider.model)
+                              for x, v in zip(chunk, vecs)})
+        done += len(chunk)
+        if job_id:
+            _job_update(job_id, done=done,
+                        progress=int(done * 100 / max(1, len(items))))
+    return done
+
+class _JobCancelled(Exception):
+    pass
+
+
+def _semantic_rebuild_worker(job_id):
+    try:
+        with INDEX_LOCK:
+            items = [i for i in load_json(INDEX, [])
+                     if not i.get("deleted_at")]
+            EMBED_STORE.prune([i["id"] for i in items])
+        _job_update(job_id, status="running", total=len(items),
+                    done=0, progress=0)
+        n = semantic_index_items(items, job_id)
+        cur = _job_get(job_id)
+        if not (cur and cur.get("status") == "cancelled"):
+            _job_update(job_id, status="done", done=n, progress=100,
+                        result={"indexed": n})
+    except _JobCancelled:
+        pass  # keep the cancelled status from the job center
+    except Exception as e:
+        _job_update(job_id, status="error", error=str(e)[:300])
+    finally:
+        _semantic_rebuild_lock.release()
+
+def semantic_rebuild_start():
+    """Returns (job, started). One rebuild at a time."""
+    if not _semantic_rebuild_lock.acquire(blocking=False):
+        return None, False
+    job = _job_create("semantic", None, {"rebuild": True},
+                      label="语义索引重建")
+    threading.Thread(target=_semantic_rebuild_worker,
+                     args=(job.get("id"),), daemon=True).start()
+    return job, True
+
+def _run_semantic_job(job_id):
+    """Retry entry: same one-at-a-time lock as semantic_rebuild_start
+    (which starts its worker directly because it already holds it)."""
+    if not _semantic_rebuild_lock.acquire(blocking=False):
+        _job_update(job_id, status="error",
+                    error="已有语义索引重建在进行，稍后再重试")
+        return
+    _semantic_rebuild_worker(job_id)  # releases the lock
+
+
+def semantic_search(query=None, image_id=None, limit=60):
+    """Ranked [{item, score}] for a text query or a similar image.
+    Raises semantic_mod.SemanticError when disabled/unconfigured."""
+    cfg = ai_settings()
+    if not cfg["semantic_enabled"]:
+        raise semantic_mod.SemanticError(
+            "语义搜索未开启：到设置 → AI 文案里打开开关并重建索引")
+    provider = semantic_provider(cfg)
+    if not provider.configured():
+        raise semantic_mod.SemanticError(semantic_status()["hint"])
+    if image_id:
+        rec = EMBED_STORE.get(image_id)
+        if not rec or rec.get("model") != provider.model:
+            item = next((i for i in load_json(INDEX, [])
+                         if i["id"] == image_id
+                         and not i.get("deleted_at")), None)
+            if not item:
+                raise semantic_mod.SemanticError("图片不存在")
+            semantic_index_items([item])
+            rec = EMBED_STORE.get(image_id)
+        vector = rec["vector"]
+    else:
+        vector = provider.embed([query])[0]
+    ranked = EMBED_STORE.search(vector, limit=limit,
+                                model=provider.model,
+                                exclude_id=image_id)
+    by_id = {i["id"]: i for i in load_json(INDEX, [])
+             if not i.get("deleted_at")}
+    return [{"item": by_id[iid], "score": round(score, 4)}
+            for iid, score in ranked if iid in by_id]
+
+def _ingest_ai_hooks(iid):
+    """Auto-tag / incremental semantic index after ingest. Both are
+    opt-in settings (default off); failures never block the upload."""
+    cfg = ai_settings()
+    if cfg["ai_auto_tag"] and ai_tagging.configured(cfg):
+        def tag():
+            try:
+                ai_tag_one(iid)
+            except Exception:
+                pass
+            _ingest_semantic(iid)
+        threading.Thread(target=tag, daemon=True).start()
+    else:
+        _ingest_semantic(iid)
+
+def _ingest_semantic(iid):
+    cfg = ai_settings()
+    if not (cfg["semantic_enabled"]
+            and semantic_provider(cfg).configured()):
+        return
+    def index():
+        try:
+            item = next((i for i in load_json(INDEX, [])
+                         if i["id"] == iid
+                         and not i.get("deleted_at")), None)
+            if item:
+                semantic_index_items([item])
+        except Exception:
+            pass
+    threading.Thread(target=index, daemon=True).start()
 
 def parse_ai_candidates(text, style):
     """Parse 3 structured candidates from an AI reply. Tolerates code
@@ -3386,6 +3688,13 @@ def validate_image_patch(patch):
         if len(note) > 2000:
             return None, "note must be at most 2000 chars"
         clean["note"] = note
+    if "ai_note_suggestion" in patch:
+        sug = patch["ai_note_suggestion"]
+        if sug is not None and not isinstance(sug, str):
+            return None, "ai_note_suggestion must be a string or null"
+        if isinstance(sug, str) and len(sug) > 500:
+            return None, "ai_note_suggestion must be at most 500 chars"
+        clean["ai_note_suggestion"] = sug
     if "category" in patch:
         cat = patch["category"]
         if not isinstance(cat, str) or not cat.strip():
@@ -3423,6 +3732,8 @@ def apply_image_patch(item, clean):
         item["rating"] = clean["rating"]
     if "note" in clean:
         item["note"] = clean["note"]
+    if "ai_note_suggestion" in clean:
+        item["ai_note_suggestion"] = clean["ai_note_suggestion"]
     newcat = clean.get("category")
     if newcat and newcat != item["category"] and not item.get("deleted_at"):
         ext = os.path.splitext(item["relpath"])[1]
@@ -3501,6 +3812,7 @@ def ingest_image(orig, data, fields):
             return dup, True, False
         items.append(item); save_index(items)
     if gh_configured(): enqueue_lfs([iid])
+    _ingest_ai_hooks(iid)
     return item, False, False
 
 # ---- background jobs + ComfyUI replicate / variant ----
@@ -3924,6 +4236,8 @@ def _run_replicate_job(job_id):
 
 register_job_runner("replicate", _run_replicate_job)
 register_job_runner("variant", _run_replicate_job)
+register_job_runner("tag", _run_tag_job)
+register_job_runner("semantic", _run_semantic_job)
 
 
 def openapi_spec():
@@ -4152,6 +4466,28 @@ def openapi_spec():
         "/images/{id}/variant": {"post": op(
             "Variant of this image (new seed per image, count "
             "1-8)", "write")},
+        "/images/{id}/ai-tag": {"post": op(
+            "AI-tag one image with the configured vision model: "
+            "tags merged (user tags kept), note filled only if "
+            "empty else returned as ai_note_suggestion; image "
+            "thumbnail is sent to the configured provider only; "
+            "422 when no provider is configured", "write")},
+        "/ai-tag/batch": {"post": op(
+            "Batch AI-tag {ids} (max 50 per call, concurrency 2); "
+            "202 + job_id, poll /ai-tag/batch/{job_id}", "write")},
+        "/ai-tag/batch/{job_id}": {"get": op(
+            "AI-tag batch job progress/result")},
+        "/semantic/search": {"post": op(
+            "Semantic search {query, limit?} or similar images "
+            "{image_id, limit?}; read scope is enough; results "
+            "ranked with similarity score; 422 when disabled or "
+            "no embedding model configured")},
+        "/semantic/status": {"get": op(
+            "Semantic search status: enabled/configured/indexed/"
+            "total + rebuild job progress (no secrets)")},
+        "/semantic/rebuild": {"post": op(
+            "Rebuild the embedding index for all images; 202 + "
+            "job_id, poll /semantic/status", "write")},
         "/quark/sync/status": {"get": op(
             "Quark sync progress: syncing/last_run_at/last_result/"
             "last_error (also included in /quark/status)")},
@@ -4541,6 +4877,8 @@ class H(BaseHTTPRequestHandler):
             "rating": rating_of(item),
             "note": item.get("note", "") if isinstance(
                 item.get("note", ""), str) else "",
+            "ai_tagged_at": item.get("ai_tagged_at"),
+            "ai_note_suggestion": item.get("ai_note_suggestion"),
             "date": item.get("date", ""),
             "parent_id": item.get("parent_id"),
             "variant_of": item.get("variant_of"),
@@ -4654,7 +4992,8 @@ class H(BaseHTTPRequestHandler):
         # POST /quark/list is a read-only browse (path in the body,
         # zero remote writes), so a read key may use it; every other
         # non-GET still needs write scope.
-        read_only_post = (method == "POST" and sub == "/quark/list")
+        read_only_post = (method == "POST" and sub in
+                          ("/quark/list", "/semantic/search"))
         if method != "GET" and not read_only_post \
                 and key.get("scope") != "write":
             self.api_error("forbidden",
@@ -5805,6 +6144,98 @@ class H(BaseHTTPRequestHandler):
             if err:
                 return self.api_error("bad_request", err, status)
             return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/images/([0-9a-f]+)/ai-tag$", sub)
+        if m and method == "POST":
+            self.read_body()
+            try:
+                item, summary = ai_tag_one(m.group(1))
+            except ai_tagging.AiTagError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.api_error("ai_tag_failed", str(e), code)
+            return self.send_json({"ok": True,
+                                   "item": self.api_image(item),
+                                   **summary})
+        if sub == "/ai-tag/batch" and method == "POST":
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request",
+                                      "JSON object required", 400)
+            ids, err = validate_batch_ids(d, ())
+            if err:
+                return self.api_error("bad_request", err, 400)
+            if len(ids) > ai_tagging.BATCH_CAP:
+                return self.api_error(
+                    "bad_request",
+                    "at most %d images per AI-tag batch; split the call"
+                    % ai_tagging.BATCH_CAP, 400)
+            if not ai_tagging.configured(ai_settings()):
+                return self.api_error(
+                    "ai_not_configured",
+                    "AI provider not configured (Settings -> AI)", 422)
+            job = ai_tag_batch_start(ids)
+            return self.send_json({"ok": True, "job_id": job.get("id"),
+                                   "total": len(ids)}, 202)
+        m = re.match(r"^/ai-tag/batch/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            job = _job_get(m.group(1))
+            if not job or job.get("type") not in ("tag", "ai_tag"):
+                return self.api_error("not_found", "job not found", 404)
+            return self.send_json({"ok": True, "job": {
+                k: job.get(k) for k in
+                ("id", "type", "status", "done", "total", "progress",
+                 "result", "error")}})
+        if sub == "/semantic/status" and method == "GET":
+            return self.send_json({"ok": True, **semantic_status()})
+        if sub == "/semantic/search" and method == "POST":
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request",
+                                      "JSON object required", 400)
+            unknown = set(d) - {"query", "image_id", "limit"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            query = d.get("query")
+            image_id = d.get("image_id")
+            if bool(isinstance(query, str) and query.strip()) == \
+                    bool(isinstance(image_id, str) and image_id.strip()):
+                return self.api_error(
+                    "bad_request",
+                    "exactly one of query / image_id required", 400)
+            limit = d.get("limit", 60)
+            if isinstance(limit, bool) or not isinstance(limit, int) \
+                    or not 1 <= limit <= 200:
+                return self.api_error(
+                    "bad_request", "limit must be an integer 1-200", 400)
+            try:
+                hits = semantic_search(
+                    query=query.strip() if isinstance(query, str) else None,
+                    image_id=image_id, limit=limit)
+            except semantic_mod.SemanticError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.api_error("semantic_unavailable",
+                                      str(e), code)
+            return self.send_json({"ok": True, "results": [
+                {"item": self.api_image(h["item"]),
+                 "score": h["score"]} for h in hits]})
+        if sub == "/semantic/rebuild" and method == "POST":
+            self.read_body()
+            if not semantic_provider().configured():
+                return self.api_error(
+                    "semantic_unavailable",
+                    semantic_status()["hint"], 422)
+            job, started = semantic_rebuild_start()
+            return self.send_json(
+                {"ok": True, "started": started,
+                 "job_id": job.get("id") if job else None},
+                202 if started else 200)
         return self.api_error("not_found", "unknown endpoint", 404)
 
     def do_GET(self):
@@ -5956,8 +6387,24 @@ class H(BaseHTTPRequestHandler):
             cfg = ai_settings(); key = cfg["api_key"]
             return self.send_json({"base_url": cfg["base_url"], "model": cfg["model"],
                                    "style": cfg["style"],
+                                   "ai_auto_tag": cfg["ai_auto_tag"],
+                                   "semantic_enabled": cfg["semantic_enabled"],
+                                   "embedding_model": cfg["embedding_model"],
                                    "configured": bool(key),
                                    "masked": ("••••" + key[-4:]) if len(key) >= 4 else ("••••" if key else "")})
+        if path == "/api/semantic/status":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json({"ok": True, **semantic_status()})
+        m = re.match(r"^/api/ai-tag/batch/([0-9a-f]+)$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            job = _job_get(m.group(1))
+            if not job or job.get("type") not in ("tag", "ai_tag"):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_json({"ok": True, "job": {
+                k: job.get(k) for k in
+                ("id", "type", "status", "done", "total", "progress",
+                 "result", "error")}})
         if path == "/api/sources":
             # puller authenticates with the upload token; UI with session
             if not (self.authed() or self.token_ok()):
@@ -6706,7 +7153,20 @@ class H(BaseHTTPRequestHandler):
                 for k in DEFAULT_STYLE:
                     if isinstance(d["style"].get(k), str):
                         style[k] = d["style"][k][:1000]
-            save_ai_settings(base, model, key, style)
+            extra = {}
+            for k in ("ai_auto_tag", "semantic_enabled"):
+                if k in d:
+                    if not isinstance(d[k], bool):
+                        return self.send_json(
+                            {"error": k + " 必须是布尔值"}, 400)
+                    extra[k] = d[k]
+            if "embedding_model" in d:
+                if not isinstance(d["embedding_model"], str) or \
+                        len(d["embedding_model"]) > 100:
+                    return self.send_json(
+                        {"error": "embedding_model 格式不对"}, 400)
+                extra["embedding_model"] = d["embedding_model"]
+            save_ai_settings(base, model, key, style, extra)
             return self.send_json({"ok": True, "configured": bool(key)})
         m = re.match(r"^/api/packages/([0-9a-f]+)/candidates$", path)
         if m:
@@ -6818,6 +7278,77 @@ class H(BaseHTTPRequestHandler):
                 job_type, source_image_id, body)
             if err: return self.send_json({"error": err}, status)
             return self.send_json({"job": job_public(job)}, status)
+        m = re.match(r"^/api/images/([0-9a-f]+)/ai-tag$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            try:
+                item, summary = ai_tag_one(m.group(1))
+            except ai_tagging.AiTagError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.send_json({"error": str(e)}, code)
+            return self.send_json({"ok": True, "item": item, **summary})
+        if path == "/api/ai-tag/batch":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            ids, err = validate_batch_ids(d, ())
+            if err:
+                return self.send_json({"error": err}, 400)
+            if len(ids) > ai_tagging.BATCH_CAP:
+                return self.send_json(
+                    {"error": "一次最多 AI 打标 %d 张，请分批选择"
+                     % ai_tagging.BATCH_CAP}, 400)
+            if not ai_tagging.configured(ai_settings()):
+                return self.send_json(
+                    {"error": "尚未配置 AI 服务商，请先到设置 → "
+                     "AI 文案里填写 Base URL、模型名和 API Key"}, 422)
+            job = ai_tag_batch_start(ids)
+            return self.send_json({"ok": True, "job_id": job.get("id"),
+                                   "total": len(ids)}, 202)
+        if path == "/api/semantic/search":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            query, image_id = d.get("query"), d.get("image_id")
+            if bool(isinstance(query, str) and query.strip()) == \
+                    bool(isinstance(image_id, str) and image_id.strip()):
+                return self.send_json(
+                    {"error": "query 和 image_id 需且只能填一个"}, 400)
+            limit = d.get("limit", 60)
+            if isinstance(limit, bool) or not isinstance(limit, int) \
+                    or not 1 <= limit <= 200:
+                return self.send_json(
+                    {"error": "limit 必须是 1-200 的整数"}, 400)
+            try:
+                hits = semantic_search(
+                    query=query.strip() if isinstance(query, str) else None,
+                    image_id=image_id, limit=limit)
+            except semantic_mod.SemanticError as e:
+                code = 404 if str(e) == "图片不存在" else 422
+                return self.send_json({"error": str(e)}, code)
+            return self.send_json({"ok": True, "results": [
+                {"item": h["item"], "score": h["score"]}
+                for h in hits]})
+        if path == "/api/semantic/rebuild":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            if not semantic_provider().configured():
+                return self.send_json(
+                    {"error": semantic_status()["hint"]}, 422)
+            job, started = semantic_rebuild_start()
+            return self.send_json(
+                {"ok": True, "started": started,
+                 "job_id": job.get("id") if job else None},
+                202 if started else 200)
         if path == "/api/upload":
             body = self.read_body()
             fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
@@ -7049,6 +7580,12 @@ class H(BaseHTTPRequestHandler):
             if _nerr:
                 return self.send_json({"error": _nerr}, 400)
             clean["note"] = _nc["note"]
+        if "ai_note_suggestion" in patch:
+            _nc, _nerr = validate_image_patch(
+                {"ai_note_suggestion": patch["ai_note_suggestion"]})
+            if _nerr:
+                return self.send_json({"error": _nerr}, 400)
+            clean["ai_note_suggestion"] = _nc["ai_note_suggestion"]
         if "group_ids" in patch:
             gids, gerr = validate_group_ids(patch["group_ids"])
             if gerr:
