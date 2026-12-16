@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-17.3"
+BUILD = "2026-12-17.4"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3454,6 +3454,63 @@ def package_build_public(st):
     return {k: st.get(k) for k in ("state", "done", "total", "size",
                                    "error")}
 
+# ---- Package originals: GitHub LFS direct download ----
+# Originals on GitHub are AES-256-GCM ciphertext in a PRIVATE LFS repo
+# (plaintext must never go to GitHub). Direct download therefore means:
+# server authorizes + mints a short-lived signed LFS URL (PAT stays
+# server-side), bytes flow GitHub CDN -> browser, and the browser
+# decrypts + strips metadata locally. Server bandwidth ~zero. The
+# server ZIP (watermark/split) remains the fallback.
+def package_direct_files(pkg, items, base=""):
+    """Per-file direct-download manifest for a package. source is
+    github (encrypted LFS object verified present in index),
+    server (not synced yet; ZIP/server path), or missing."""
+    files = []
+    used = {}
+    for i in items:
+        name = i.get("original_name") or (i["id"] + ".png")
+        if name in used:
+            stem, ext = os.path.splitext(name); used[name] += 1
+            name = "%s_%d%s" % (stem, used[name], ext)
+        else:
+            used[name] = 1
+        lfs = i.get("lfs") or {}
+        on_github = bool(i.get("lfs_status") == "done" and lfs.get("oid")
+                         and lfs.get("encrypted") and gh_configured())
+        files.append({
+            "image_id": i["id"], "name": name,
+            "size": int(lfs.get("plain_size") or i.get("size") or 0),
+            "enc_size": int(lfs.get("size") or 0) if on_github else 0,
+            "sha256": lfs.get("plain_sha256") or i.get("sha256") or "",
+            "source": "github" if on_github else "server",
+            "lfs_status": i.get("lfs_status") or "",
+            "direct_url": ("%s/api/packages/%s/files/%s/direct"
+                           % (base, pkg["id"], i["id"])) if on_github else None,
+        })
+    return files
+
+def lfs_signed_download_url(item):
+    """Short-lived signed GitHub LFS CDN URL for one encrypted
+    original, minted with the server-side PAT. Returns None when the
+    object is not on GitHub or the action needs extra auth headers
+    (those must never be handed to a browser)."""
+    lfs = item.get("lfs") or {}
+    if not (item.get("lfs_status") == "done" and lfs.get("oid")
+            and lfs.get("encrypted")):
+        return None
+    obj = lfs_batch("download", lfs["oid"],
+                    int(lfs.get("size") or item.get("size") or 0))
+    dl = (obj.get("actions") or {}).get("download") or {}
+    href = dl.get("href") or ""
+    headers = dl.get("header") or {}
+    if not href.startswith("https://") and not (
+            GITHUB_LFS_BASE.startswith("http://127.0.0.1")
+            and href.startswith("http://127.0.0.1")):
+        return None  # https only (loopback mock in tests)
+    if any(k.lower() == "authorization" for k in headers):
+        return None
+    return href
+
 PAGE_FILE = os.path.join(BASE, "static", "index.html")
 # PWA assets served without login (install needs them before auth).
 # Whitelist only: request path -> (file in static/, content type, cache).
@@ -3531,11 +3588,20 @@ CTYPE = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 # CSP: the frontend is one inline <style>/<script> page with inline
 # onclick handlers, hence 'unsafe-inline' for script/style; everything
 # else is same-origin only (no external fonts/scripts/images at all).
+# connect-src also allows GitHub LFS CDN hosts so package originals
+# can download GitHub -> browser and decrypt locally (ciphertext
+# only; see package_direct_files). Loopback mock only in tests.
+_CSP_CONNECT = ("'self' https://media.githubusercontent.com "
+                "https://objects.githubusercontent.com "
+                "https://github-cloud.githubusercontent.com "
+                "https://release-assets.githubusercontent.com")
+if GITHUB_LFS_BASE.startswith("http://127.0.0.1"):
+    _CSP_CONNECT += " " + GITHUB_LFS_BASE
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
        "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
-       "connect-src 'self'; manifest-src 'self'; worker-src 'self'; "
-       "font-src 'self'; base-uri 'self'; form-action 'self'; "
-       "frame-ancestors 'none'; object-src 'none'")
+       "connect-src " + _CSP_CONNECT + "; manifest-src 'self'; "
+       "worker-src 'self'; font-src 'self'; base-uri 'self'; "
+       "form-action 'self'; frame-ancestors 'none'; object-src 'none'")
 ALLOWED_HOSTS = {h.strip().lower() for h in
                  os.environ.get("GALLERY_ALLOWED_HOSTS", "").split(",") if h.strip()}
 
@@ -4406,6 +4472,11 @@ def openapi_spec():
             "ai=true uses the gallery's configured AI (key never "
             "exposed), failure 422", "write")},
         "/packages/{id}/download": {"get": op("Download package ZIP")},
+        "/packages/{id}/files/{image_id}/direct": {"get": op(
+            "302 redirect to short-lived signed GitHub LFS URL for "
+            "the encrypted original (.enc, AES-256-GCM; decrypt "
+            "locally). 404 when not synced to GitHub. PAT never "
+            "exposed")},
         "/prompts": {"get": dict(
             op("Prompt library: distinct prompts with count, "
                "last_used, favorite"),
@@ -4975,7 +5046,14 @@ class H(BaseHTTPRequestHandler):
                 "source": pkg.get("source", ""),
                 "scheduled_date": pkg.get("scheduled_date", ""),
                 "download_url": "%s/api/v1/packages/%s/download"
-                                % (self.api_base_url(), pkg["id"])}
+                                % (self.api_base_url(), pkg["id"]),
+                "files": [dict(f, direct_url=(
+                    "%s/api/v1/packages/%s/files/%s/direct"
+                    % (self.api_base_url(), pkg["id"], f["image_id"])
+                    if f["source"] == "github" else None))
+                    for f in package_direct_files(
+                        pkg, [items_by_id[i] for i in image_ids
+                              if i in items_by_id])]}
 
     def api_share(self, share, token=None):
         """Share as exposed to API-key holders. The plaintext token is
@@ -5597,6 +5675,25 @@ class H(BaseHTTPRequestHandler):
             fname = "douyin_%s.zip" % time.strftime(
                 "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
             return self.serve_package_download(pkg, items, fname)
+        m = re.match(r"^/packages/([0-9a-f]+)/files/([0-9a-f]+)/direct$", sub)
+        if m and method == "GET":
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            item = next((i for i in items if i["id"] == m.group(2)), None)
+            if not pkg or not item:
+                return self.api_error("not_found", "package/image not found", 404)
+            try:
+                href = lfs_signed_download_url(item)
+            except LfsError as e:
+                return self.api_error("lfs_failed", str(e), 422)
+            if not href:
+                return self.api_error(
+                    "not_on_github",
+                    "original not synced to GitHub yet", 404)
+            self.send_response(302)
+            self.send_header("Location", href)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers(); return
         # ---- prompt library + favorites ----
         if sub == "/prompts" and method == "GET":
             try:
@@ -6543,6 +6640,37 @@ class H(BaseHTTPRequestHandler):
             drop_legacy_package_zip(pkg["id"])
             fname = "douyin_%s.zip" % time.strftime("%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
             return self.serve_package_download(pkg, items, fname)
+        m = re.match(r"^/api/packages/([0-9a-f]+)/direct-manifest$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            pkg, items, gone = self.resolve_package(m.group(1))
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            files = package_direct_files(pkg, items)
+            return self.send_json({
+                "package_id": pkg["id"], "files": files, "gone": gone,
+                "github_count": sum(1 for f in files
+                                    if f["source"] == "github"),
+                "total_size": sum(f["size"] for f in files),
+                "github_configured": gh_configured()})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/files/([0-9a-f]+)/direct$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            item = next((i for i in items if i["id"] == m.group(2)), None)
+            if not pkg or not item:
+                return self.send_json({"error": "not found"}, 404)
+            try:
+                href = lfs_signed_download_url(item)
+            except LfsError as e:
+                return self.send_json({"error": str(e)}, 422)
+            if not href:
+                return self.send_json(
+                    {"error": "这张原图还没同步到 GitHub，请先同步或走服务器 ZIP"}, 404)
+            self.send_response(302)
+            self.send_header("Location", href)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers(); return
         m = re.match(r"^/s/([A-Za-z0-9_-]+)(?:/(preview|download)"
                      r"(?:/(\d+))?)?$", path)
         if m:
@@ -6749,6 +6877,58 @@ class H(BaseHTTPRequestHandler):
             # signed out so a leaked session dies with the old password
             revoked = session_revoke_others(self.session_token())
             return self.send_json({"ok": True, "revoked": revoked})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/direct-session$", path)
+        if m:
+            # Web-session only: hands the browser the decryption key
+            # (in memory only, no-store) + signed GitHub LFS URLs so
+            # original bytes flow GitHub -> browser and decrypt
+            # locally. API keys / upload token / share links can
+            # never get the key. PAT is never included.
+            if not self.authed():
+                return self.send_json({"error": "unauthorized"}, 401)
+            if (self.headers.get("Authorization")
+                    or self.headers.get("X-API-Key")
+                    or self.headers.get("X-Upload-Token")):
+                return self.send_json(
+                    {"error": "GitHub 直连只能在网页登录后操作"}, 403)
+            self.read_body()
+            pkg, items, gone = self.resolve_package(m.group(1))
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            files = package_direct_files(pkg, items)
+            by_id = {i["id"]: i for i in items}
+            for f in files:
+                f["signed_url"] = None
+                if f["source"] == "github":
+                    try:
+                        f["signed_url"] = lfs_signed_download_url(
+                            by_id[f["image_id"]])
+                    except LfsError as e:
+                        f["error"] = str(e)
+                    if not f["signed_url"]:
+                        f["source"] = "server"
+            key = encryption_key(create=False)
+            if any(f["source"] == "github" for f in files) and not key:
+                return self.send_json(
+                    {"error": "缺少 encryption_key.json，无法本地解密"}, 422)
+            return self.send_json({
+                "package_id": pkg["id"], "files": files, "gone": gone,
+                "key_b64": base64.b64encode(key).decode() if key else None,
+                "copy_text": copy_text(pkg)},
+                extra={"Cache-Control": "no-store"})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/sync-github$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            self.read_body()
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            if not gh_configured():
+                return self.send_json(
+                    {"error": "尚未配置 GitHub LFS（设置 → GitHub LFS）"}, 400)
+            missing = [i["id"] for i in items
+                       if not (i.get("lfs_status") == "done"
+                               and (i.get("lfs") or {}).get("encrypted"))]
+            if missing: enqueue_lfs(missing)
+            return self.send_json({"ok": True, "queued": len(missing)})
         m = re.match(r"^/api/packages/([0-9a-f]+)/prepare$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)

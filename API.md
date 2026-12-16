@@ -92,6 +92,7 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | DELETE | `/packages/{id}` | 读写 | 删除发布包（不影响原图） |
 | POST | `/packages/{id}/regenerate` | 读写 | 重新生成文案（模板或 AI） |
 | GET | `/packages/{id}/download` | 只读 | 下载发布包 ZIP |
+| GET | `/packages/{id}/files/{image_id}/direct` | 只读 | 302 跳转 GitHub LFS 签名直连（加密原图 .enc） |
 | GET | `/prompts` | 只读 | 提示词库（去重、计数、最近使用、是否收藏） |
 | GET | `/prompt-favs` | 只读 | 收藏的提示词列表 |
 | POST | `/prompt-favs` | 读写 | 收藏一条提示词（幂等添加） |
@@ -415,6 +416,19 @@ JSON 体只接受 `{"status": "pending" | "published"}`，与网页端一致：
 
 下载 ZIP：`原图/`（已清除 ComfyUI 元数据）+ `水印/`（右下角签名版）+ 约 16:9 图的 `分割/` 左右两半 + `文案.txt`。
 打包在后台进行（同包并发只打一次、结果缓存），响应为流式传输：大包首字节立即返回、边打边传，不会因打包慢超时。
+
+发布包详情另含 `files[]`：每张原图的 `name/size/sha256/source/direct_url`。
+`source=github` 表示加密原图已在私有 GitHub LFS 仓库，`direct_url` 可用；
+`source=server` 表示尚未同步，`direct_url=null`，只能走服务器 ZIP。
+
+### GET /packages/{id}/files/{image_id}/direct
+
+302 跳转到短时有效的 GitHub LFS CDN 签名地址，字节直达浏览器、不经图库服务器。
+下载的是 AES-256-GCM 加密原图（`.enc`，格式 `SGR1`），需本地解密；GitHub 上
+永远只有密文。PAT 只在服务器端使用、永不出现在响应里。未同步到 GitHub 返回
+404，包或图片不存在返回 404。网页端「GitHub 直连原图」在此基础上做浏览器本地
+解密、清除元数据与本地打包；解密密钥只发给网页登录会话，API Key 与分享链接
+拿不到。
 
 ### GET /prompts
 
