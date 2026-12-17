@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-17.6"
+BUILD = "2026-12-17.7"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -415,6 +415,8 @@ def create_share(kind, target_id, days, allow_download):
              "allow_download": bool(allow_download)}
     if kind == "package":
         share["kind"] = "package"; share["package_id"] = target_id
+    elif kind == "collection":
+        share["kind"] = "collection"; share["image_ids"] = list(target_id)
     else:
         share["image_id"] = target_id
     with SHARES_LOCK:
@@ -423,6 +425,29 @@ def create_share(kind, target_id, days, allow_download):
             share["id"] = secrets.token_hex(8)
         shares.append(share); save_shares(shares)
     return share, token
+
+
+SHARE_COLLECTION_MAX = 100
+
+def validate_collection_ids(handler, raw):
+    """Returns (ids, error_tuple). Dedupes preserving order; every id
+    must exist and not be trashed."""
+    if not isinstance(raw, list) or not raw:
+        return None, (400, "image_ids 必须是非空数组")
+    if len(raw) > SHARE_COLLECTION_MAX:
+        return None, (400, "一次最多分享 %d 张" % SHARE_COLLECTION_MAX)
+    ids = []
+    for v in raw:
+        if not isinstance(v, str) or not v.strip():
+            return None, (400, "image_ids 必须是图片 id 字符串数组")
+        if v not in ids:
+            ids.append(v)
+    missing = [i for i in ids
+               if not (lambda it: it and not it.get("deleted_at"))(
+                   handler.find_item(i))]
+    if missing:
+        return None, (404, "有 %d 张图片不存在或已在回收站" % len(missing))
+    return ids, None
 
 # ---- prompt favorites (prompt_favs.json: list of prompt strings,
 # most recently favorited first; shared by web UI and API v1) ----
@@ -1928,6 +1953,11 @@ def share_public(share, now=None):
             "expires_at": share["expires_at"],
             "allow_download": bool(share.get("allow_download")),
             "expired": share["expires_at"] <= now}
+    if out["kind"] == "collection":
+        ids = share.get("image_ids") or []
+        out["image_ids"] = ids
+        out["image_count"] = len(ids)
+        out["thumb_id"] = ids[0] if ids else None
     if out["kind"] == "package":
         pkg = next((p for p in load_json(PKG_INDEX, [])
                     if p["id"] == share.get("package_id")), None)
@@ -2056,6 +2086,73 @@ def package_share_page_html(token, pkg, items, allow_download):
             + str(len(items)) + " 张图</p>"
             + '<pre id="copy" hidden>' + html.escape(copy) + "</pre>"
             + "</div>" + script + "</body></html>")
+
+def collection_share_page_html(token, items, allow_download):
+    """Public multi-image share: masonry previews + tap-to-view detail.
+    No prompt/model/filename/note metadata is ever rendered here."""
+    t = urllib.parse.quote(token, safe="")
+    cards = "".join(
+        '<figure><img loading="lazy" src="%s/preview/%d" alt="分享图片 %d" '
+        'onclick="view(%d)"></figure>' % (t, n, n + 1, n)
+        for n in range(len(items)))
+    dl = "true" if allow_download else "false"
+    script = ("<script>var T=" + json.dumps(t) + ",DL=" + dl + ",N="
+              + str(len(items)) + ";var cur=0;"
+              "function view(n){cur=n;var v=document.getElementById('view');"
+              "document.getElementById('vimg').src=T+'/preview/'+n;"
+              "document.getElementById('vcount').textContent=(n+1)+' / '+N;"
+              "var d=document.getElementById('vdl'),c=document.getElementById('vclean');"
+              "if(DL){d.href=T+'/download/'+n;c.href=T+'/download/'+n+'?clean=1'}"
+              "v.classList.add('show')}"
+              "function step(d){view((cur+d+N)%N)}"
+              "function shut(){document.getElementById('view').classList.remove('show')}"
+              "document.addEventListener('keydown',function(e){"
+              "if(!document.getElementById('view').classList.contains('show'))return;"
+              "if(e.key==='Escape')shut();"
+              "if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)})"
+              "</script>")
+    dlrow = ('<div class="vrow"><a class="btn" id="vdl" href="#">下载原图</a>'
+             '<a class="btn ghost" id="vclean" href="#">下载去元数据版</a></div>'
+             if allow_download else "")
+    return ("<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,"
+            "initial-scale=1\">"
+            "<meta name=\"robots\" content=\"noindex,nofollow\">"
+            "<title>分享图片</title><style>" + _PKG_SHARE_CSS +
+            ".masonry{columns:2;column-gap:8px}"
+            "@media(min-width:700px){.masonry{columns:3;column-gap:12px}}"
+            "@media(min-width:1100px){.masonry{columns:4}}"
+            ".masonry figure{margin:0 0 8px;break-inside:avoid}"
+            ".masonry img{width:100%;display:block;border-radius:12px;"
+            "background:#e8e8ed;cursor:pointer}"
+            "#view{position:fixed;inset:0;background:rgba(0,0,0,.94);"
+            "display:none;flex-direction:column;align-items:center;"
+            "justify-content:center;gap:14px;padding:20px 14px;"
+            "z-index:9}#view.show{display:flex}"
+            "#vimg{max-width:100%;max-height:76dvh;border-radius:14px}"
+            ".vrow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}"
+            ".vnav{position:absolute;top:50%;transform:translateY(-50%);"
+            "width:48px;height:48px;border-radius:50%;padding:0;"
+            "background:rgba(255,255,255,.16);font-size:22px}"
+            "#vprev{left:10px}#vnext{right:10px}"
+            "#vclose{position:absolute;top:14px;right:14px;width:48px;"
+            "height:48px;border-radius:50%;padding:0;"
+            "background:rgba(255,255,255,.16);font-size:20px}"
+            "#vcount{color:#fff;font-size:14px}"
+            "a.btn.ghost{background:#fff;color:#1d1d1f}"
+            "</style></head><body><div class=\"wrap\">"
+            "<h1>分享图片</h1>"
+            '<div class="masonry">' + cards + "</div>"
+            '<p class="note">临时分享链接，到期后自动失效 · 共 '
+            + str(len(items)) + " 张图</p></div>"
+            '<div id="view" role="dialog" aria-label="查看图片">'
+            '<button id="vclose" onclick="shut()" aria-label="关闭">✕</button>'
+            '<button class="vnav" id="vprev" onclick="step(-1)" aria-label="上一张">‹</button>'
+            '<img id="vimg" alt="分享图片">'
+            '<button class="vnav" id="vnext" onclick="step(1)" aria-label="下一张">›</button>'
+            '<div id="vcount"></div>' + dlrow + "</div>"
+            + script + "</body></html>")
+
 
 def share_gone_html():
     # One generic page for expired / revoked / unknown / deleted-image
@@ -4501,9 +4598,10 @@ def openapi_spec():
             "get": op("List share links (id/type/target/expiry; "
                       "url is null - tokens are hash-only and shown "
                       "once at creation)"),
-            "post": op("Create share link {image_id XOR package_id, "
-                       "days: 1|7|30, allow_download}; returns the "
-                       "public url once", "write")},
+            "post": op("Create share link {image_id XOR package_id XOR "
+                       "image_ids[<=100] (collection), days: 1|7|30, "
+                       "allow_download}; returns the public url once",
+                       "write")},
         "/shares/{id}": {"delete": op("Revoke a share link",
                                       "write")},
         "/images/changes": {"get": dict(
@@ -4930,7 +5028,60 @@ class H(BaseHTTPRequestHandler):
             "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
         return self.serve_package_download(pkg, items, fname)
 
-    def serve_share(self, token, kind, index=None):
+    def serve_collection_share(self, token, share, kind, index=None,
+                               clean=False):
+        ids = share.get("image_ids") or []
+        items = []
+        for iid in ids:
+            it = self.find_item(iid)
+            if it and not it.get("deleted_at"):
+                items.append(it)
+        if not items:
+            return self.send_share_html(share_gone_html(), 410)
+        self._referrer_policy = "no-referrer"
+        noindex = {"X-Robots-Tag": "noindex"}
+        if kind is None:
+            return self.send_share_html(collection_share_page_html(
+                token, items, bool(share.get("allow_download"))))
+        try: n = int(index)
+        except (TypeError, ValueError): n = -1
+        if n < 0 or n >= len(items):
+            return self.send_share_html(share_gone_html(), 410)
+        item = items[n]
+        if kind == "preview":
+            fp = item_path(item)
+            pv = preview_file(item["id"]) or \
+                (make_preview(fp, item["id"]) if os.path.isfile(fp) else None)
+            if pv:
+                return self.serve_file(
+                    pv, "image/webp" if pv.endswith(".webp") else "image/jpeg",
+                    cache_control="no-store", extra_headers=noindex)
+            if os.path.isfile(thumb_path(item["id"])):
+                return self.serve_file(thumb_path(item["id"]), "image/jpeg",
+                                       cache_control="no-store",
+                                       extra_headers=noindex)
+            return self.send_share_html(share_gone_html(), 410)
+        if not share.get("allow_download"):
+            return self.send_share_html(share_gone_html(), 403)
+        try: fp = ensure_original_path(item)
+        except Exception: fp = None
+        if not fp:
+            return self.send_share_html(share_gone_html(), 410)
+        ext = os.path.splitext(fp)[1].lower() or ".png"
+        if clean:
+            with open(fp, "rb") as f: data = f.read()
+            return self.serve_bytes(
+                strip_export_metadata(data),
+                CTYPE.get(ext, "application/octet-stream"),
+                download_name="shared-image-%d_clean%s" % (n + 1, ext),
+                extra_headers=noindex)
+        return self.serve_file(
+            fp, CTYPE.get(ext, "application/octet-stream"),
+            download_name="shared-image-%d%s" % (n + 1, ext),
+            cache_control="no-store", extra_headers=noindex)
+
+
+    def serve_share(self, token, kind, index=None, clean=False):
         """Public (no login) share page / preview / download. Every
         failure except download-not-allowed returns the same generic
         gone page so links cannot be probed for existence."""
@@ -4939,6 +5090,9 @@ class H(BaseHTTPRequestHandler):
             return self.send_share_html(share_gone_html(), 410)
         if share.get("kind") == "package":
             return self.serve_package_share(token, share, kind, index)
+        if share.get("kind") == "collection":
+            return self.serve_collection_share(token, share, kind, index,
+                                               clean)
         item = self.find_item(share["image_id"])
         if not item or item.get("deleted_at"):
             return self.send_share_html(share_gone_html(), 410)
@@ -4971,6 +5125,13 @@ class H(BaseHTTPRequestHandler):
         if not fp:
             return self.send_share_html(share_gone_html(), 410)
         ext = os.path.splitext(fp)[1].lower() or ".png"
+        if clean:
+            with open(fp, "rb") as f: data = f.read()
+            return self.serve_bytes(
+                strip_export_metadata(data),
+                CTYPE.get(ext, "application/octet-stream"),
+                download_name="shared-image_clean" + ext,
+                extra_headers=noindex)
         return self.serve_file(
             fp, CTYPE.get(ext, "application/octet-stream"),
             download_name="shared-image" + ext,
@@ -5810,18 +5971,20 @@ class H(BaseHTTPRequestHandler):
             except Exception: d = None
             if not isinstance(d, dict):
                 return self.api_error("bad_request", "invalid JSON", 400)
-            unknown = set(d) - {"image_id", "package_id", "days",
-                                "allow_download"}
+            unknown = set(d) - {"image_id", "package_id", "image_ids",
+                                "days", "allow_download"}
             if unknown:
                 return self.api_error(
                     "bad_request", "unknown field(s): %s"
                     % ", ".join(sorted(unknown)), 400)
             image_id, package_id = d.get("image_id"), d.get("package_id")
-            if bool(image_id) == bool(package_id):
+            image_ids = d.get("image_ids")
+            if sum(bool(x) for x in (image_id, package_id,
+                                     image_ids)) != 1:
                 return self.api_error(
                     "bad_request",
-                    "exactly one of image_id / package_id required",
-                    400)
+                    "exactly one of image_id / package_id / image_ids "
+                    "required", 400)
             for name, val in (("image_id", image_id),
                               ("package_id", package_id)):
                 if val is not None and (not isinstance(val, str)
@@ -5838,7 +6001,14 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error(
                     "bad_request",
                     "allow_download must be a boolean", 400)
-            if image_id:
+            if image_ids:
+                ids, err = validate_collection_ids(self, image_ids)
+                if err:
+                    return self.api_error(
+                        "bad_request" if err[0] == 400 else "not_found",
+                        err[1], err[0])
+                kind, target = "collection", ids
+            elif image_id:
                 item = self.find_item(image_id)
                 if not item or item.get("deleted_at"):
                     return self.api_error(
@@ -6674,7 +6844,10 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"^/s/([A-Za-z0-9_-]+)(?:/(preview|download)"
                      r"(?:/(\d+))?)?$", path)
         if m:
-            return self.serve_share(m.group(1), m.group(2), m.group(3))
+            clean = (urllib.parse.parse_qs(u.query).get("clean")
+                     or [""])[0] == "1"
+            return self.serve_share(m.group(1), m.group(2), m.group(3),
+                                    clean)
         if path == "/api/edit/tools":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json(edit_tools.tools_payload())
@@ -6940,6 +7113,24 @@ class H(BaseHTTPRequestHandler):
                                        "（可能已删除），无法打包下载" % gone}, 422)
             st = package_build_state(pkg, items, start=True)
             return self.send_json(package_build_public(st))
+        if path == "/api/shares":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = None
+            if not isinstance(d, dict):
+                return self.send_json({"error": "请求格式不对"}, 400)
+            days = d.get("days", 7)
+            if isinstance(days, bool) or days not in SHARE_DAYS:
+                return self.send_json(
+                    {"error": "有效期只能选 1 / 7 / 30 天"}, 400)
+            ids, err = validate_collection_ids(self, d.get("image_ids"))
+            if err:
+                return self.send_json({"error": err[1]}, err[0])
+            share, token = create_share(
+                "collection", ids, days, bool(d.get("allow_download")))
+            return self.send_json(
+                {"ok": True, "share": share_public(share),
+                 "token": token, "path": "s/" + token})
         m = re.match(r"^/api/packages/([0-9a-f]+)/shares$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)

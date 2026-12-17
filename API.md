@@ -469,8 +469,8 @@ JSON 体 `{"prompt": "..."}` 收藏一条提示词。**幂等添加**（不是�
 ### GET /shares
 
 分享链接列表（按创建时间倒序），供管理/撤销使用。每项含
-`id/type（image|package）/image_id/package_id/created_at/expires_at/allow_download/expired`
-（发布包分享另含 `package_title/image_count/thumb_id`），以及 `url` 字段。
+`id/type（image|package|collection）/image_id/package_id/image_ids/created_at/expires_at/allow_download/expired`
+（发布包/多图分享另含 `image_count/thumb_id`，发布包另含 `package_title`），以及 `url` 字段。
 
 注意：分享 token 与网页端一样**只存哈希、明文只在创建响应里出现一次**，
 所以列表里的 `url` 恒为 `null`，无法从列表找回链接；丢了链接就撤销后重新创建。
@@ -479,7 +479,7 @@ JSON 体 `{"prompt": "..."}` 收藏一条提示词。**幂等添加**（不是�
 
 ### POST /shares（读写）
 
-为一张图片或一个发布包创建临时公开链接，规则与网页端分享完全一致：
+为一张图片、一个发布包或多张图片（`image_ids` 集合，最多 100 张）创建临时公开链接，规则与网页端分享完全一致：
 
 ```bash
 curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
@@ -495,12 +495,13 @@ curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"
 
 | 字段 | 说明 |
 |---|---|
-| `image_id` / `package_id` | 二选一必填（都传或都不传返回 400；目标不存在返回 404） |
+| `image_id` / `package_id` / `image_ids` | 三选一必填（多传或都不传返回 400；目标不存在/已删返回 404；`image_ids` 为非空数组、自动去重、最多 100 张） |
 | `days` | 有效期天数，只接受 `1` / `7` / `30`，默认 `7` |
 | `allow_download` | 布尔，默认 `false`；为 `true` 时公开页可下载原图/发布包 ZIP |
 
-公开链接免登录打开：图片分享只显示预览图（不含提示词等元数据），
-发布包分享显示预览与文案。到期或撤销后链接立即失效。
+公开链接免登录打开：图片分享只显示预览图（不含提示词、备注等元数据），
+发布包分享显示预览与文案，多图分享显示瀑布流预览、点图查看，
+`allow_download` 时可下载原图或去元数据版（`?clean=1`）。到期或撤销后链接立即失效。
 
 ### DELETE /shares/{id}（读写）
 
