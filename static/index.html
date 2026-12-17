@@ -1574,7 +1574,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button id="sharegen" class="primary share-gen" onclick="createShare()">生成链接</button>
 <div id="sharelinkrow"><input id="sharelink" readonly aria-label="分享链接" onclick="this.select()" autocomplete="off">
 <button class="primary" onclick="copyText($('sharelink').value,'分享链接已复制')">复制</button><button id="sharenative" onclick="nativeShare()" style="display:none">分享到…</button></div>
-<p class="share-note" id="sharehint">链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。</p>
+<p class="share-note" id="sharehint">链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。</p>
 <div class="share-list-head"><h4 id="sharelisttitle">这张图的分享链接</h4><span class="spacer"></span>
 <button class="ghost" onclick="loadShares()">刷新</button></div>
 <div id="sharelist"></div>
@@ -3842,7 +3842,7 @@ function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;sharePkgI
  setShareDays(7);
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
- $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
+ $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
 function openPkgShare(id){sharePkgId=id;shareImageId=null;shareIds=null;
  $('sharetitle').textContent='分享发布包';
@@ -3853,7 +3853,7 @@ function openPkgShare(id){sharePkgId=id;shareImageId=null;shareIds=null;
  setShareDays(7);
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
- $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
+ $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
 function openBatchShare(){const ids=[...selected];
  if(!ids.length){toast('先选中要分享的图片');return}
@@ -3867,7 +3867,7 @@ function openBatchShare(){const ids=[...selected];
  setShareDays(7);
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
- $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
+ $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
 async function nativeShare(){const url=$('sharelink').value;if(!url)return;
  if(navigator.share){try{await navigator.share({title:'分享图片',url})}catch(e){}}
@@ -3889,9 +3889,13 @@ async function createShare(){if(shareBusy||(!shareImageId&&!sharePkgId&&!shareId
   $('sharelinkrow').style.display='flex';
   $('sharenative').style.display=navigator.share?'':'none';
   $('sharelink').select();
+  /* auto-copy on creation: no second click needed. The create click
+     is the user gesture; clipboard may still fail on HTTP/denied
+     permission, then keep the link selected and say so honestly. */
+  const copied=await copyText($('sharelink').value,null,true);
   $('sharehint').textContent='链接有效期至 '+fmtDateTime(d.share.expires_at)
-   +'，只显示这一次，请立即复制保存。';
-  toast('✓ 分享链接已生成');
+   +'，只显示这一次'+(copied?'，已复制到剪贴板。':'，自动复制失败，请点「复制」。');
+  toast(copied?'✓ 已复制分享链接':'分享链接已生成，请点复制');
   loadShares();
  }catch(e){if(e!==0)toast('生成失败：网络错误，请重试')}
  finally{shareBusy=false;btn.disabled=false;btn.textContent='生成链接'}}
@@ -4028,9 +4032,15 @@ function setPkgBusy(on,btn,label){pkgBusy=on;
   else{b.disabled=false;
    if(b.dataset.label){b.textContent=b.dataset.label;
     delete b.dataset.label}}})}
-async function copyText(t,msg){try{await navigator.clipboard.writeText(t)}
- catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
- toast(msg||'已复制')}
+async function copyText(t,msg,silent){let ok=false;
+ try{if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(t);ok=true}}catch(e){}
+ if(!ok){try{const ta=document.createElement('textarea');ta.value=t;
+   ta.style.position='fixed';ta.style.opacity='0';
+   document.body.appendChild(ta);ta.focus();ta.select();
+   ok=document.execCommand('copy');ta.remove()}catch(e){ok=false}}
+ if(!silent)toast(ok?(msg||'已复制'):'复制失败，请手动复制');
+ return ok}
 async function makePackage(ids,btn){if(pkgBusy)return;
  if(!ids.length){toast('先选图片');return}
  setPkgBusy(true,btn,'生成中…');
