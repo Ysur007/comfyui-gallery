@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-17.5">
+<meta name="gallery-build" content="2026-12-17.6">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -930,8 +930,27 @@ html[data-theme="dark"] #refreshbtn:hover{background:rgba(41,151,255,.14)}
 .card.sel{outline:3px solid var(--accent);outline-offset:-3px}
 .meta{padding:11px 14px 13px}
 .star{width:40px;height:40px;min-height:40px}
-#grid.rows .card.narrow .star{width:40px;height:40px;min-height:40px;top:2px;right:2px}
-#grid.rows .card.narrow .check{width:40px;height:40px;min-height:40px;top:0;left:0}
+#grid.rows .card.narrow .star{width:28px;height:28px;min-height:28px;top:4px;right:4px}
+#grid.rows .card.narrow .check{width:32px;height:32px;min-height:32px;top:2px;left:2px}
+#grid.rows .card.narrow .check span{width:20px;height:20px}
+#grid.rows .card .star{width:32px;height:32px;min-height:32px;top:6px;right:6px;background:rgba(20,20,22,.38);color:#fff}
+#grid.rows .card .star.fav{background:rgba(20,20,22,.45);color:#ff9f0a}
+#grid.rows .card .star .ic{width:17px;height:17px}
+#grid.rows .card.narrow .star .ic{width:15px;height:15px}
+.card .check{opacity:0;pointer-events:none}
+body.selecting .card .check,.card.sel .check{opacity:1;pointer-events:auto}
+@media(hover:hover){.card:hover .check,.check:focus-visible{opacity:.85;pointer-events:auto}}
+.check span{background:rgba(20,20,22,.35);border-color:rgba(255,255,255,.85)}
+#grid.rows .card img{object-position:50% 22%}
+#grid.rows .meta{padding:14px 9px 6px;background:linear-gradient(transparent,rgba(0,0,0,.42))}
+#grid.rows .card.tiny .meta{display:none}
+#grid.rows .card{border-radius:10px}
+#grid.rows .card.tiny{border-radius:8px}
+.card{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#offlinebar{display:none;position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:60;background:rgba(160,20,10,.94);color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.25);white-space:nowrap}
+#offlinebar.show{display:block}
+#toast{white-space:normal!important;text-align:center;line-height:1.45}
+@media(max-width:699px){html[data-density="compact"] #grid{columns:3}}
 .empty{padding:72px 24px}
 .empty h2{font-size:22px}
 #drop{border-radius:var(--r-lg);background:var(--canvas);border-color:var(--hairline)}
@@ -1390,7 +1409,8 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <p class="note">Key 只在生成时完整显示一次，服务器只存哈希，丢了只能吊销重建。不要把 Key 发到公开地方。</p></section></div></div></div></div></section><section class="page" id="page-packages"><div class="page-head wide"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>待发布</h2><p>抖音发布包 · 下载时打包 · 16:9 自动左右分割</p></div></div></div><div class="page-body wide"><div id="pkgs"></div>
 </div></section><section class="page" id="page-stats"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>统计</h2><p>图库构成与存储分布</p></div></div></div><div class="page-body"><div id="statsbox"></div>
 </div></section></div>
-<div id="toast"></div>
+<div id="offlinebar" role="alert">网络连接异常，操作可能失败，恢复后自动重试</div>
+<div id="toast" role="status" aria-live="polite"></div>
 <div id="upbar" role="status" aria-label="上传进度"><div class="up-txt"><span id="uptxt">上传中…</span><span id="uppct">0%</span></div><div class="up-track"><div class="up-fill" id="upfill"></div></div></div>
 <button id="totop" aria-label="回到顶部" title="回到顶部" onclick="window.scrollTo({top:0,behavior:'smooth'})"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
 <button id="newpill" onclick="applyPendingNew()"></button>
@@ -1609,8 +1629,36 @@ const fmtImgTime=i=>i.uploaded_at?fmtDateTime(i.uploaded_at):(i.date||'');
 const fmtTimeOnly=i=>{if(!i.uploaded_at)return i.date||'';
  const d=new Date(i.uploaded_at*1000),p=n=>String(n).padStart(2,'0');
  return p(d.getHours())+':'+p(d.getMinutes())};
-async function api(p,o){const r=await fetch(p,o);if(r.status===401){showLogin();throw 0}return r}
-function showLogin(){$('login').style.display='block';$('app').style.display='none'}
+let netFails=0;
+function setOffline(on){const b=$('offlinebar');if(b)b.classList.toggle('show',on)}
+window.addEventListener('offline',()=>setOffline(true));
+window.addEventListener('online',()=>{setOffline(false);toast('✓ 网络已恢复');pollChanges()});
+async function api(p,o){
+ o=o||{};
+ const slow=/zip|upload|download|direct|packages/.test(p);
+ let ctl=null,timer=null;
+ if(!o.signal&&!slow&&window.AbortController){ctl=new AbortController();o.signal=ctl.signal;
+  timer=setTimeout(()=>ctl.abort(),30000)}
+ try{const r=await fetch(p,o);
+  if(timer)clearTimeout(timer);
+  if(netFails){netFails=0;setOffline(false)}
+  if(r.status===401){showLogin();throw 0}return r}
+ catch(e){if(timer)clearTimeout(timer);
+  if(e!==0){netFails++;if(netFails>=2||!navigator.onLine)setOffline(true)}
+  throw e}}
+async function apiJson(p,o){const r=await api(p,o);
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.error||('请求失败 '+r.status));
+ return d}
+function errToast(e,prefix){if(e===0)return;
+ toast((prefix||'操作失败')+'：'+(e&&e.name==='AbortError'?'请求超时，请重试':(e&&e.message)||'网络错误，请重试'))}
+function showLogin(){ /* close every layer so nothing floats over login */
+ try{stopPlay()}catch(e){}
+ [...layerStack].reverse().forEach(l=>{try{l.close(true)}catch(e){}});
+ layerStack=[];closeMore();
+ document.querySelectorAll('.modal-wrap.show,#lbmenu.show').forEach(el=>el.classList.remove('show'));
+ $('lb').style.display='none';document.body.classList.remove('lb-open');
+ $('login').style.display='block';$('app').style.display='none'}
 function toggleMore(e){e.stopPropagation();const m=$('moremenu');
  const open=m.classList.toggle('show');
  $('morebtn').setAttribute('aria-expanded',open)}
@@ -1637,8 +1685,6 @@ async function installApp(){
   p.prompt();try{await p.userChoice}catch(e){}return}
  $('installsheet').classList.add('show');pushLayer('install',fp=>closeInstall(fp))}
 function closeInstall(fp){$('installsheet').classList.remove('show');if(!fp)popLayerEntry('install')}
-document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){closeInstall();closeLogout();closeShortcuts()}});
 function openShortcuts(){$('shortcutssheet').classList.add('show');pushLayer('shortcuts',fp=>closeShortcuts(fp))}
 function closeShortcuts(fp){const el=$('shortcutssheet');
  if(el)el.classList.remove('show');if(!fp)popLayerEntry('shortcuts')}
@@ -1672,7 +1718,7 @@ async function pollRefresh(){
                        :'已发送请求，正在唤醒拉取器…');
    else if(st.status==='running')
     refreshBar('正在从 notebook 拉取新图…');
-   else if(st.status==='done'||st.status==='error'){
+   else if(['done','error','failed','cancelled'].includes(st.status)){
     const y=window.scrollY;
     await load();window.scrollTo(0,y);
     refreshBar(st.status==='done'?refreshResultText(st)
@@ -1760,41 +1806,87 @@ function startLiveRefresh(){
    double-close or jump away. */
 let layerStack=[],histSuppress=0;
 function pushLayer(name,close,url){
+ if(name!=='lb')try{stopPlay()}catch(e){}
  if(layerStack.some(l=>l.name===name))return;
  layerStack.push({name,close});
- history.pushState({galleryLayer:name},'',url||location.href)}
-function registerLayer(name,close){ /* entry already in history (deep link/forward) */
+ history.pushState({galleryLayer:name,galleryDepth:layerStack.length},'',url||location.href)}
+function registerLayer(name,close){
  if(!layerStack.some(l=>l.name===name))layerStack.push({name,close})}
-function popLayerEntry(name){ /* UI close: drop layer + consume its history entry */
+function popLayerEntry(name){
  const idx=layerStack.findIndex(l=>l.name===name);if(idx<0)return;
  const wasTop=idx===layerStack.length-1;
  layerStack.splice(idx,1);
  if(wasTop){histSuppress++;history.back()}}
+/* replace top layer with another without back+push race (menu -> share) */
+function replaceLayer(oldName,newName,close,url){
+ const idx=layerStack.findIndex(l=>l.name===oldName);
+ if(idx>=0)layerStack.splice(idx,1);
+ if(!layerStack.some(l=>l.name===newName))layerStack.push({name:newName,close});
+ history.replaceState({galleryLayer:newName,galleryDepth:layerStack.length},'',url||location.href)}
+function closeAllLayers(){[...layerStack].reverse().forEach(l=>{try{l.close(true)}catch(e){}});
+ layerStack=[]}
 function layerOpen(name){return layerStack.some(l=>l.name===name)}
-window.addEventListener('popstate',()=>{
+window.addEventListener('popstate',e=>{
  if(histSuppress>0){histSuppress--;return}
- const top=layerStack.pop();
- if(top)top.close(true)});
+ const st=e.state||{};
+ const targetDepth=st.galleryLayer?(st.galleryDepth||0):0;
+ if(targetDepth>=layerStack.length&&st.galleryLayer){
+  /* forward into a layer entry we already closed: don't pop the layer
+     below it; reopen detail if that's the target, else stay put */
+  if(st.galleryLayer==='lb'&&!lbIsOpen()){
+   const m=location.hash.match(/#\/img\/(.+)/);
+   if(m){try{openDetailRoute(decodeURIComponent(m[1]))}catch(err){}}}
+  return}
+ while(layerStack.length>targetDepth){
+  const top=layerStack.pop();if(top)top.close(true)}});
 
 /* ---- pages router (hash routes, both entry paths) ----
    #/ gallery home, #/prompts #/trash #/shares #/packages #/stats,
    #/settings[/tab]. Home DOM stays mounted so scroll position and
    filter state survive a round trip. */
 let curPage='home',homeScrollY=0,curSetTab='devices',lbClosedAt=0,lbReturn=null;
+let homeStateRestored=false;
+function saveHomeState(){try{sessionStorage.setItem('gallery-home-state',JSON.stringify({
+ q:$('q')?$('q').value:'',cat,favOnly,favGroupFilter,groupView,
+ date:$('date')?$('date').value:'',model:$('model')?$('model').value:'',
+ lora:$('lora')?$('lora').value:'',sort:$('sort')?$('sort').value:'',
+ orient:$('orient')?$('orient').value:'',resmin:$('resmin')?$('resmin').value:'',
+ daterange:$('daterange')?$('daterange').value:'',
+ minrating:$('minrating')?$('minrating').value:'',
+ notefilter:$('notefilter')?$('notefilter').value:'',
+ scrollY:curPage==='home'?window.scrollY:homeScrollY,renderLimit}))}catch(e){}}
+function restoreHomeState(){if(homeStateRestored)return;homeStateRestored=true;
+ let st=null;try{st=JSON.parse(sessionStorage.getItem('gallery-home-state')||'null')}catch(e){}
+ if(!st)return;
+ cat=st.cat||'';favOnly=!!st.favOnly;favGroupFilter=st.favGroupFilter||'all';
+ groupView=!!st.groupView;
+ const set=(id,v)=>{const el=$(id);if(el&&v!=null)el.value=v};
+ set('q',st.q);if(st.q)$('q').dataset.userEdited='1';set('date',st.date);set('model',st.model);set('lora',st.lora);
+ set('sort',st.sort);set('orient',st.orient);set('resmin',st.resmin);
+ set('daterange',st.daterange);set('minrating',st.minrating);set('notefilter',st.notefilter);
+ const fb=$('favonly');if(fb)fb.classList.toggle('on',favOnly);
+ const gb=$('groupbtn');if(gb)gb.classList.toggle('on',groupView);
+ if(st.renderLimit>0)renderLimit=st.renderLimit;
+ homeScrollY=st.scrollY||0}
+let saveStateTimer=null;
+function queueSaveHomeState(){clearTimeout(saveStateTimer);
+ saveStateTimer=setTimeout(saveHomeState,300)}
+window.addEventListener('beforeunload',saveHomeState);
 const PAGE_IDS=['prompts','trash','shares','settings','packages','stats'];
 function parseRoute(){
  const h=location.hash.replace(/^#\/?/,'');
  const parts=h.split('/');
  if(PAGE_IDS.includes(parts[0]))return{name:parts[0],arg:parts[1]||''};
- if(parts[0]==='img'&&parts[1])return{name:'home',arg:decodeURIComponent(parts[1]),img:true};
+ if(parts[0]==='img'&&parts[1]){try{return{name:'home',arg:decodeURIComponent(parts[1]),img:true}}catch(e){return{name:'home',arg:''}}}
  return{name:'home',arg:''}}
-function goPage(name,arg){window._navFromHome=true;
+function goPage(name,arg){if(layerStack.length)closeAllLayers();window._navFromHome=(curPage==='home');
  const target='#/'+name+(arg?'/'+arg:'');
  if(location.hash===target)applyRoute();
  else location.hash=target}
 function goHome(){
  if(curPage==='home')return;
- if(window._navFromHome)history.back();
+ const fromHome=window._navFromHome;window._navFromHome=false;
+ if(fromHome)history.back();
  else location.hash='#/'}
 function applyRoute(){
  const route=parseRoute(),name=route.name,arg=route.arg;
@@ -1866,7 +1958,7 @@ async function login(){const btn=$('loginbtn');
  if(btn.disabled)return;btn.disabled=true;btn.textContent='登录中…';
  $('lerr').textContent='';
  try{const r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('pw').value,base:basePath()})});
-  if(r.ok){$('login').style.display='none';$('app').style.display='block';$('q').value='';fetchPreferences(true);load().then(applyRoute);startJobsPolling();loadSemanticStatus();return}
+  if(r.ok){$('login').style.display='none';$('app').style.display='block';fetchPreferences(true);load().then(applyRoute);startJobsPolling();loadSemanticStatus();return}
   let m='密码不对';try{m=(await r.json()).error||m}catch(e){}
   $('lerr').textContent=m;
   const card=$('login');card.classList.remove('shake');void card.offsetWidth;
@@ -1898,15 +1990,23 @@ async function load(){const seq=++loadSeq;
   render();return}
  items=fresh;
  await loadFavGroups();
+ const firstLoad=!homeStateRestored;
+ restoreHomeState();
  buildFilters();render();syncWatermark();
+ pruneSelected();
+ if(firstLoad&&curPage==='home'&&homeScrollY>0&&!location.hash.includes('#/img/'))
+  requestAnimationFrame(()=>window.scrollTo(0,homeScrollY));
  try{const pr=await api('api/packages');pkgs=(await pr.json()).packages;
  const pending=pkgs.filter(p=>p.status!=='published').length;
  syncPkgBtn(pending)}catch(e){}
  loadStorage();loadTrashCount();loadShares();
  try{const fr=await api('api/prompt-favs');promptFavs=(await fr.json()).favorites||[]}catch(e){}}
+document.addEventListener('click',e=>{const b=e.target.closest?e.target.closest('#cats [data-cat]'):null;
+ if(b){cat=b.dataset.cat;buildFilters();render();saveHomeState()}});
 function buildFilters(){
  const cats=['',...new Set(items.map(i=>i.category))];
- $('cats').innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" onclick="cat='${esc(c)}';buildFilters();render()">${esc(c||'全部')}</button>`).join('');
+ if(cat&&!cats.includes(cat))cat='';
+ $('cats').innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" data-cat="${esc(c)}">${esc(c||'全部')}</button>`).join('');
  const fillSel=(id,vals,label)=>{const cur=$(id).value;
   $(id).innerHTML='<option value="">'+label+'</option>'+vals.map(([v,n])=>
    `<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(shortName(v))} (${n})</option>`).join('');
@@ -2315,8 +2415,8 @@ function compareEditPair(){
  ['pointerup','pointercancel'].forEach(t=>
   document.addEventListener(t,()=>dragging=false))})();
 
-function matchesFilter(i){
- const q=$('q').value.trim().toLowerCase(),d=$('date').value;
+function matchesFilter(i,skipQ){
+ const q=skipQ?'':$('q').value.trim().toLowerCase(),d=$('date').value;
  const model=$('model').value,lora=$('lora').value;
  return (!cat||i.category===cat)&&(!d||i.date===d)&&(!favOnly||i.favorite)
   &&matchesFavGroup(i)
@@ -2418,12 +2518,22 @@ function syncLayoutBtn(){
  m.classList.toggle('on',layoutMode==='masonry');
  r.setAttribute('aria-pressed',layoutMode==='rows');
  m.setAttribute('aria-pressed',layoutMode==='masonry')}
+function gridAnchor(){const cards=document.querySelectorAll('#grid .card[data-id]');
+ for(const c of cards){const r=c.getBoundingClientRect();
+  if(r.bottom>80)return{id:c.dataset.id,off:r.top}}
+ return null}
+function restoreAnchor(a){if(!a)return false;
+ const c=document.querySelector('#grid .card[data-id="'+a.id+'"]');
+ if(!c)return false;
+ const r=c.getBoundingClientRect();
+ window.scrollTo(0,window.scrollY+r.top-a.off);return true}
 function setLayout(mode){
  if(mode===layoutMode)return;
+ const anchor=gridAnchor();
  layoutMode=mode;
  try{localStorage.setItem('gallery-layout',mode)}catch(e){}
- syncLayoutBtn();
- const y=window.scrollY;render();window.scrollTo(0,y)}
+ syncLayoutBtn();render();
+ if(!restoreAnchor(anchor))window.scrollTo(0,homeScrollY)}
 const aspectOf=i=>(i.width>0&&i.height>0)?i.width/i.height:1;
 /* entries: [{aspect, make(w,h)->html}] in display order. Masonry just
    concatenates; rows packs left->right into equal-height rows that fill
@@ -2437,23 +2547,41 @@ function assembleGrid(entries){
  let W=grid.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
  if(!(W>80))W=Math.min(window.innerWidth,1440)-24;
  const compact=densityMode==='compact';
- const gap=compact?(W<520?5:8):(W<520?8:12);
- const target=compact?(W<520?104:(W<900?152:188))
-  :(W<520?138:(W<900?205:252));
- const rows=[];let row=[],sum=0;
- const rowH=()=> (W-gap*(row.length-1))/sum;
- for(const e of entries){
-  if(row.length){
-   const hBefore=rowH();
-   const hAfter=(W-gap*row.length)/(sum+e.aspect);
-   if(hBefore>target&&hAfter<target*0.68
-    &&Math.abs(Math.log(hBefore/target))<Math.abs(Math.log(hAfter/target))){
-    rows.push({items:row,h:hBefore});row=[];sum=0}}
-  row.push(e);sum+=e.aspect;
-  if(rowH()<=target){rows.push({items:row,h:rowH()});row=[];sum=0}}
- if(row.length)rows.push({items:row,h:Math.min(target,rowH())});
+ const mobile=W<520,tablet=W<900;
+ const gap=compact?(mobile?5:8):(mobile?6:10);
+ const target=compact?(mobile?102:(tablet?140:188))
+  :(mobile?124:(tablet?172:238));
+ const maxPer=mobile?(compact?5:4):(tablet?6:9);
+ const minCardW=mobile?(compact?54:64):110;
+ const clampA=a=>Math.min(Math.max(a,mobile?0.72:0.60),mobile?1.65:2.0);
+ const items2=entries.map(e=>({e,a:clampA(e.aspect)}));
+ const n=items2.length;
+ if(!n)return '';
+ /* DP global row breaking: cost = sum(log(h/target)^2), row height
+    band + max-per-row + min-card-width constraints; last row capped */
+ const pre=[0];items2.forEach(x=>pre.push(pre[pre.length-1]+x.a));
+ const rowH=(i,j)=>(W-gap*(j-i-1))/(pre[j]-pre[i]); /* items i..j-1 */
+ const dp=new Array(n+1).fill(Infinity),next=new Array(n+1).fill(-1);
+ dp[n]=0;
+ for(let i=n-1;i>=0;i--){
+  for(let j=i+1;j<=Math.min(n,i+maxPer);j++){
+   const h=rowH(i,j),last=j===n;
+   if(h<target*0.62&&!last)break;
+   const minW=Math.min(...items2.slice(i,j).map(x=>x.a*h));
+   if(minW<minCardW&&j-i>1)continue;
+   let cost=Math.pow(Math.log(h/target),2);
+   if(last&&h>target*1.1)cost+=Math.pow(Math.log(h/(target*1.1)),2)*2;
+   if(h<target*0.8||h>target*1.25)cost+=0.35;
+   const total=cost+dp[j];
+   if(total<dp[i]){dp[i]=total;next[i]=j}}}
+ if(next[0]<0){next[0]=Math.min(n,maxPer)}
+ const rows=[];let i=0;
+ while(i<n){let j=next[i];if(j<=i)j=i+1;
+  let h=rowH(i,j);
+  if(j===n)h=Math.min(h,target*1.1);
+  rows.push({items:items2.slice(i,j),h});i=j}
  return rows.map(r=>'<div class="jrow" style="gap:'+gap+'px">'
-  +r.items.map(e=>e.make(Math.floor(e.aspect*r.h*10)/10,Math.round(r.h))).join('')
+  +r.items.map(x=>x.e.make(Math.floor(x.a*r.h*10)/10,Math.round(r.h))).join('')
   +'</div>').join('')}
 /* re-pack rows when the container width actually changes (debounced,
    animations suppressed so resize doesn't flicker) */
@@ -2470,11 +2598,14 @@ window.addEventListener('resize',()=>{
   requestAnimationFrame(()=>grid.classList.remove('noanim'));
  },160)});
 syncLayoutBtn();
-function cardHtml(i,x,w,h){return `<div class="card ${selected.has(i.id)?'sel':''}${w&&w<140?' narrow':''}"${w?` style="width:${w}px;height:${h}px"`:''} data-id="${i.id}" onclick="cardClick(event,${x})">
- <img loading="lazy" src="thumb/${i.id}" alt="">
+function cardHtml(i,x,w,h){const tiny=w&&w<120;
+ const src=w&&w>=300?`preview/${i.id}`:`thumb/${i.id}`;
+ const ar=i.width&&i.height?` style="aspect-ratio:${i.width}/${i.height}"`:'';
+ return `<div class="card ${selected.has(i.id)?'sel':''}${w&&w<140?' narrow':''}${tiny?' tiny':''}"${w?` style="width:${w}px;height:${h}px"`:''} data-id="${i.id}" tabindex="0" role="button" aria-label="${esc(i.original_name||'图片')}" onclick="cardClick(event,${x})" onkeydown="cardKey(event,${x})">
+ <img loading="lazy" decoding="async" src="${src}"${w?'':ar} alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${noteOf(i).trim()?`<span class="cardnote" title="有备注">${icon('pencil','ic ic-s')}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<115?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${noteOf(i).trim()?`<span class="cardnote" title="有备注">${icon('pencil','ic ic-s')}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -2514,7 +2645,7 @@ let lastGroups=[];
 /* ---- AI tagging + semantic search ---- */
 let searchMode='keyword';
 try{if(localStorage.getItem('gallery-search-mode')==='semantic')searchMode='semantic'}catch(e){}
-let semanticResults=null,semanticQuery='',semanticError='',semanticBusy=false;
+let semanticResults=null,semanticQuery='',semanticError='',semanticBusy=false,semanticSeq=0;
 let semanticStatusCache=null;
 const simScores=new Map();
 const AI_PRIVACY='图片缩略图会发送到你配置的 AI 服务商生成标签（只发到该服务商）。继续？';
@@ -2551,7 +2682,9 @@ function setSearchMode(m){
  semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
  render();
  if(m==='semantic')loadSemanticStatus().then(()=>{
-  if(searchMode==='semantic'&&!semanticResults)render()})}
+  if(searchMode!=='semantic')return;
+  if($('q').value.trim())runSemanticSearch();
+  else if(!semanticResults)renderSemantic()})}
 let semTimer=null;
 function onSearchInput(){
  if(searchMode!=='semantic'){render();return}
@@ -2570,13 +2703,16 @@ async function semanticFetch(body){
  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
  return d.results||[]}
 async function runSemanticSearch(){
+ const seq=++semanticSeq;
  const q=$('q').value.trim();
  semanticQuery=q;
  if(!q){semanticResults=null;semanticError='';simScores.clear();
   renderSemantic();return}
  semanticBusy=true;renderSemantic();
  try{
-  semanticResults=await semanticFetch({query:q,limit:60});
+  const res=await semanticFetch({query:q,limit:60});
+  if(seq!==semanticSeq)return;
+  semanticResults=res;
   semanticError='';simScores.clear();
   semanticResults.forEach(h=>simScores.set(h.item.id,h.score));
   mergeSemanticItems();
@@ -2585,6 +2721,7 @@ async function runSemanticSearch(){
  semanticBusy=false;
  if(searchMode==='semantic')renderSemantic()}
 async function similarSearch(){
+ const seq=++semanticSeq;
  const i=shown[cur];if(!i)return;
  if(semanticStatusCache&&!semanticAvailable()){
   toastAction('语义搜索未开启','去设置',()=>goPage('settings','ai'));return}
@@ -2596,7 +2733,9 @@ async function similarSearch(){
  semanticQuery='与这张图相似';
  closeLb();renderSemantic();
  try{
-  semanticResults=await semanticFetch({image_id:i.id,limit:60});
+  const res2=await semanticFetch({image_id:i.id,limit:60});
+  if(seq!==semanticSeq)return;
+  semanticResults=res2;
   simScores.clear();
   semanticResults.forEach(h=>simScores.set(h.item.id,h.score));
   mergeSemanticItems();
@@ -2608,7 +2747,11 @@ function renderSemantic(){
  if(window.__guardSearch)__guardSearch();
  renderFavGroupBar();
  $('grid').removeAttribute('aria-busy');
- const af=$('activefilter');af.className='';af.innerHTML='';
+ const af=$('activefilter');
+ const labels=activeFilterLabels().filter(l=>!l.startsWith('搜索：'));
+ af.className=labels.length?'show':'';af.innerHTML=labels.length?
+  labels.map(l=>'<span class="afchip">'+esc(l)+'</span>').join('')
+  +'<button class="afclear" onclick="clearAllFilters()">清除全部筛选</button>':'';
  const bar=$('sembar'),st=semanticStatusCache;
  if(semanticBusy){bar.className='show';bar.textContent='语义搜索中…'}
  else if(semanticError){
@@ -2623,9 +2766,10 @@ function renderSemantic(){
  let list;
  if(semanticResults){
   list=semanticResults.map(h=>items.find(v=>v.id===h.item.id))
-   .filter(Boolean);
+   .filter(Boolean).filter(i=>matchesFilter(i,true));
  }else{
-  list=items.slice().sort((a,b)=>b.uploaded_at-a.uploaded_at)}
+  list=items.slice().sort((a,b)=>b.uploaded_at-a.uploaded_at)
+   .filter(i=>matchesFilter(i,true))}
  shown=list;renderTotal=shown.length;
  $('count').textContent=shown.length+' 张';
  const vis=shown.slice(0,renderLimit);
@@ -2643,7 +2787,7 @@ async function loadSemanticStatus(renderSettings){
   const r=await api('api/semantic/status');
   if(!r.ok)return null;
   semanticStatusCache=await r.json();
- }catch(e){return null}
+ }catch(e){if(e!==0)toast('网络错误，请重试');return null}
  syncSearchMode();
  if(semanticStatusCache&&!semanticAvailable()&&searchMode==='semantic'){
   searchMode='keyword';
@@ -2658,7 +2802,7 @@ async function loadSemanticStatus(renderSettings){
      +(st.enabled?'':'（开关未打开，搜索不可用）')
      +(job&&job.status==='running'
        ?' · 重建中 '+(job.done||0)+'/'+(job.total||0)
-       :job&&job.status==='error'?' · 上次重建失败：'+(job.error||'')
+       :job&&['error','failed'].includes(job.status)?' · 上次重建失败：'+(job.error||'')
        :job&&job.status==='done'?' · 上次重建完成':''))}
  return semanticStatusCache}
 let semRebuildPoll=null;
@@ -2675,12 +2819,13 @@ async function rebuildSemantic(btn){
   semRebuildPoll=setInterval(async()=>{
    const st=await loadSemanticStatus(true);
    const job=st&&st.rebuild;
-   if(!job||job.status==='done'||job.status==='error'){
+   if(job&&['done','error','failed','cancelled'].includes(job.status)){
     clearInterval(semRebuildPoll);
     if(btn)btn.disabled=false;
-    toast(job&&job.status==='error'
-     ?'语义索引重建失败：'+(job.error||'')
-     :'✓ 语义索引重建完成（'+(st?st.indexed:0)+' 张）');
+    toast(job.status==='done'
+     ?'✓ 语义索引重建完成（'+(st?st.indexed:0)+' 张）'
+     :job.status==='cancelled'?'语义索引重建已取消'
+     :'语义索引重建失败：'+(job.error||'请重试'));
     if(searchMode==='semantic')render()}}
   ,1500);
  }catch(e){if(e!==0)toast('重建失败，请重试');
@@ -2696,9 +2841,11 @@ function applyAiTaggedItem(item){
  const sh=shown.find(v=>v.id===item.id);
  if(sh&&sh!==it)Object.assign(sh,item);
  syncCardMeta(it||item)}
+let aiTagBusy=false;
 async function aiTagCurrent(btn){
- const i=shown[cur];if(!i)return;
+ const i=shown[cur];if(!i||aiTagBusy)return;
  if(!aiPrivacyOk())return;
+ aiTagBusy=true;if(btn)btn.disabled=true;
  toastLoading('AI 打标中…','AI 打标中，服务商响应有点慢…');
  try{
   const r=await api('api/images/'+i.id+'/ai-tag',{method:'POST',
@@ -2712,7 +2859,8 @@ async function aiTagCurrent(btn){
     :'，没有新标签')
    +(d.note_filled?'，备注已填入'
      :d.note_suggestion?'，有备注建议待确认':''));
- }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'))}}
+ }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'))}
+ finally{aiTagBusy=false;if(btn)btn.disabled=false}}
 const AI_BATCH_CAP=50;
 async function batchAiTag(btn){
  if(!selected.size)return;
@@ -2736,17 +2884,19 @@ async function batchAiTag(btn){
     const jr=await api('api/ai-tag/batch/'+jobId);
     const jd=await jr.json().catch(()=>({}));
     const job=jd.job||{};
-    if(job.status==='done'||job.status==='error'){
+    if(['done','error','failed','cancelled'].includes(job.status)){
      clearInterval(poll);
      if(btn)btn.disabled=false;
      const res=job.result||{};
      toast(job.status==='done'
       ?'✓ AI 打标完成：成功 '+(res.ok||0)+' 张'
        +(res.failed?'，失败 '+res.failed+' 张':'')
+      :job.status==='cancelled'?'AI 打标已取消'
       :'AI 打标失败：'+(job.error||'请重试'));
      load()}
     else toast('AI 批量打标中… '+(job.done||0)+'/'+(job.total||d.total));
-   }catch(e){clearInterval(poll);if(btn)btn.disabled=false}}
+   }catch(e){if(e!==0)toast('AI 打标状态查询失败，请到任务中心查看');
+    clearInterval(poll);if(btn)btn.disabled=false}}
   ,1800);
  }catch(e){if(e!==0)toast('AI 打标失败：'+(e.message||'请重试'));
   if(btn)btn.disabled=false}}
@@ -2829,7 +2979,10 @@ function render(){
   favGroupFilter='all';
  renderFavGroupBar();$('grid').removeAttribute('aria-busy');lastGridW=$('grid').clientWidth;const s=$('sort').value;
  const sig=filterSig();
- if(sig!==lastFilterSig){lastFilterSig=sig;renderLimit=RENDER_PAGE}
+ if(sig!==lastFilterSig){const firstSig=lastFilterSig===null;
+  lastFilterSig=sig;renderLimit=RENDER_PAGE;
+  if(!firstSig&&curPage==='home'&&!lbIsOpen())window.scrollTo(0,0)}
+ queueSaveHomeState();
  if(!(renderLimit>0))renderLimit=RENDER_PAGE;
  let list=items.filter(matchesFilter);
  if(s==='new')list.sort((a,b)=>b.uploaded_at-a.uploaded_at);
@@ -2905,7 +3058,7 @@ function render(){
 function syncCardSel(id){const c=document.querySelector(`.card[data-id="${id}"]`);if(!c)return;
  const on=selected.has(id);c.classList.toggle('sel',on);
  const ck=c.querySelector('.check');
- if(ck){ck.setAttribute('aria-pressed',on);ck.querySelector('span').textContent=on?'✓':''}}
+ if(ck){ck.setAttribute('aria-pressed',on);ck.querySelector('span').innerHTML=on?icon('check','ic ic-s'):''}}
 function setSelecting(on){selecting=on;
  document.body.classList.toggle('selecting',on);
  $('selbtn').classList.toggle('on',on);
@@ -2918,14 +3071,55 @@ function toggleSelected(id){selected.has(id)?selected.delete(id):selected.add(id
  if(selecting&&!selected.size)setSelecting(false)}
 function toggleCheck(x){if(!selecting)setSelecting(true);
  toggleSelected(shown[x].id)}
-function cardClick(e,x){if(selecting)toggleSelected(shown[x].id);
+let lpTimer=null,lpFired=false;
+function cardKey(e,x){if(e.key==='Enter'){e.preventDefault();cardClick(e,x)}
+ else if(e.key===' '){e.preventDefault();
+  if(!selecting)setSelecting(true);toggleSelected(shown[x].id)}}
+document.addEventListener('pointerdown',e=>{
+ const c=e.target.closest?e.target.closest('#grid .card[data-id]'):null;
+ if(!c||selecting||e.pointerType==='mouse')return;
+ const id=c.dataset.id,sx=e.clientX,sy=e.clientY;lpFired=false;
+ clearTimeout(lpTimer);
+ lpTimer=setTimeout(()=>{lpFired=true;
+  if(navigator.vibrate)navigator.vibrate(15);
+  setSelecting(true);if(!selected.has(id))toggleSelected(id);
+  toast('已进入多选，长按或点选更多图片')},450);
+ const mv=ev=>{if(Math.hypot(ev.clientX-sx,ev.clientY-sy)>10){
+   clearTimeout(lpTimer);cleanup()}};
+ const cleanup=()=>{document.removeEventListener('pointermove',mv);
+  document.removeEventListener('pointerup',cleanup);
+  document.removeEventListener('pointercancel',cleanup);
+  clearTimeout(lpTimer)};
+ document.addEventListener('pointermove',mv);
+ document.addEventListener('pointerup',cleanup);
+ document.addEventListener('pointercancel',cleanup)});
+document.addEventListener('contextmenu',e=>{
+ if(e.target.closest&&e.target.closest('#grid .card'))e.preventDefault()});
+function cardClick(e,x){if(lpFired){lpFired=false;return}
+ if(selecting)toggleSelected(shown[x].id);
  else openLb(x)}
 function toggleSelect(){if(selecting){const was=[...selected];
   selected.clear();was.forEach(syncCardSel);setSelecting(false)}
  else setSelecting(true)}
 function selectAll(){shown.forEach(i=>{selected.add(i.id);syncCardSel(i.id)});updateSelCount()}
-function updateSelCount(){$('selcount').textContent='已选 '+selected.size+' 张';
- const bc=$('batchcompare');if(bc)bc.disabled=selected.size!==2}
+function pruneSelected(){if(!selected.size)return;
+ const alive=new Set(items.map(i=>i.id));
+ [...selected].forEach(id=>{if(!alive.has(id))selected.delete(id)});
+ if(selecting&&!selected.size)setSelecting(false);updateSelCount()}
+function reconcileCur(){if(!lbIsOpen()||!curId)return;
+ const x=shown.findIndex(v=>v.id===curId);
+ if(x>=0){if(x!==cur){cur=x;$('lbcount').textContent=(x+1)+' / '+shown.length}}
+ else{/* current image filtered out: keep detail, count shows position lost */
+  $('lbcount').textContent='— / '+shown.length}}
+function updateSelCount(){reconcileCur();
+ const shownIds=new Set(shown.map(i=>i.id));
+ const hidden=[...selected].filter(id=>!shownIds.has(id)).length;
+ $('selcount').textContent='已选 '+selected.size+' 张'+(hidden?'（含当前筛选外 '+hidden+' 张）':'');
+ const bc=$('batchcompare');if(bc)bc.disabled=selected.size!==2;
+ document.querySelectorAll('#batchbar button').forEach(b=>{
+  if(b.id==='selcount')return;
+  if(!selected.size&&!b.classList.contains('batch-keep'))b.disabled=true;
+  else if(b.id!=='batchcompare')b.disabled=false})}
 let favChangedInLb=false;const favInFlight=new Map();
 function syncFavUi(i){
  const c=document.querySelector(`.card[data-id="${i.id}"] .star`);
@@ -2987,11 +3181,18 @@ async function batchRate(){
  if(v===null)return;const n=Number(v);
  if(!Number.isInteger(n)||n<0||n>5){toast('请输入 0-5 的整数');return}
  batchPatch({rating:n},n?'已评 '+n+' 星':'已清除评分')}
-async function batchDelete(){if(!selected.size)return;if(!confirm('把选中的 '+selected.size+' 张图移入回收站？30 天内可恢复。'))return;
- await api('api/batch/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
- selected.clear();load()}
+async function batchDelete(){if(!selected.size)return;const ids=[...selected];
+ if(!confirm('把选中的 '+ids.length+' 张图移入回收站？30 天内可恢复。'))return;
+ try{await apiJson('api/batch/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
+  selected.clear();setSelecting(false);await load();
+  toastAction('已移入回收站 '+ids.length+' 张','撤销',async()=>{
+   try{for(const id of ids)await apiJson('api/trash/'+id+'/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    toast('✓ 已恢复');load()}catch(e){errToast(e,'恢复失败')}})}
+ catch(e){errToast(e,'删除失败（选择已保留）')}}
 async function batchZip(clean){if(!selected.size)return;
- const r=await api('api/batch/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected],clean:!!clean})});
+ let r;try{r=await api('api/batch/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected],clean:!!clean})});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||('打包失败 '+r.status))}}
+ catch(e){errToast(e,'打包下载失败');return}
  const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=clean?'gallery-clean.zip':'gallery.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 
 
@@ -3268,7 +3469,10 @@ function filterByPrompt(idx){const e=promptStatsCache[idx];if(!e)return;
 async function togglePromptFav(idx){const e=promptStatsCache[idx];if(!e)return;
  const r=await api('api/prompt-favs',{method:'POST',
   headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:e.text})});
- const d=await r.json();promptFavs=d.favorites||[];
+ if(!r.ok){toast('提示词收藏失败，请重试');return}
+ const d=await r.json().catch(()=>null);
+ if(!d||!Array.isArray(d.favorites)){toast('提示词收藏失败，请重试');return}
+ promptFavs=d.favorites;
  toast(d.favorite?'★ 已收藏提示词':'已取消收藏');renderPromptLib()}
 
 /* ---- lightbox ---- */
@@ -3316,7 +3520,7 @@ function maybeLoadOrig(){if(lbLevel!=='preview'||lbOrigBusy)return;
  const longEdge=Math.max(lbW,lbH);if(!longEdge)return;
  /* preview long edge is 1600; once displayed pixels exceed it, fetch orig */
  if(scale>Math.min(1600,longEdge)/longEdge)loadOrig()}
-function zoomAt(cx,cy,factor){const ns=Math.min(Math.max(scale*factor,0.02),8);
+function zoomAt(cx,cy,factor){const ns=Math.min(Math.max(scale*factor,fitScale()*0.92),8);
  tx=cx-(cx-tx)*(ns/scale);ty=cy-(cy-ty)*(ns/scale);scale=ns;applyTransform();maybeLoadOrig()}
 /* ---- detail info panel: structured sections, click-to-filter ---- */
 function toggleLbInfo(force){
@@ -3407,11 +3611,21 @@ function renderLbInfo(i){
   `</section>`}
 /* re-render panel in place (fav/rating changed) keeping scroll + open state */
 function refreshLbInfo(){const i=shown[cur];if(!i)return;
- const panel=$('lbinfo'),st=panel.scrollTop;renderLbInfo(i);panel.scrollTop=st}
+ const panel=$('lbinfo'),st=panel.scrollTop;
+ const ta=$('lbnote-input');
+ const draft=ta?{v:ta.value,s:ta.selectionStart,e:ta.selectionEnd,
+  focus:document.activeElement===ta}:null;
+ renderLbInfo(i);panel.scrollTop=st;
+ if(draft){const nt=$('lbnote-input');
+  if(!nt){editNote();const t2=$('lbnote-input');
+   if(t2){t2.value=draft.v;
+    const c=$('lbnote-count');if(c)c.textContent=draft.v.length+' / 2000';
+    if(draft.focus){t2.focus();try{t2.setSelectionRange(draft.s,draft.e)}catch(e){}}}}}}
 /* click model/LoRA/category/tag in the panel -> close lightbox and
    filter the gallery by exactly that (other filters reset so the
    result is predictable; active-filter bar / category chips clear it) */
 function filterFromDetail(kind,value){
+ if(searchMode!=='keyword'){searchMode='keyword';try{localStorage.setItem('gallery-search-mode','keyword')}catch(e){}syncSearchMode();semanticResults=null;simScores.clear()}
  promptFilter='';tagFilter='';cat='';favOnly=false;favGroupFilter='all';
  $('q').value='';$('date').value='';
  ['orient','resmin','daterange','minrating','notefilter','model','lora'].forEach(id=>$(id).value='');
@@ -3472,7 +3686,8 @@ function syncCardMeta(i){if(!i)return;
  else if(!noteOf(i).trim()&&nd)nd.remove()}
 function syncLbNoteDot(){const i=shown[cur],b=$('lbinfobtn');
  if(b)b.classList.toggle('hasnote',!!(i&&noteOf(i).trim()))}
-function openLb(x,noPush){cur=x;const i=shown[x];const img=$('lbimg');
+let curId=null;
+function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;const img=$('lbimg');
  if(!lbIsOpen()&&!noPush){
   /* remember exact grid position so every return path (system
      back, close button, Esc, swipe-down) lands back on this card */
@@ -3482,7 +3697,7 @@ function openLb(x,noPush){cur=x;const i=shown[x];const img=$('lbimg');
  else if(!lbIsOpen()&&noPush)lbReturn=null; /* deep link: back -> list top */
  if(!lbIsOpen())lbGridDirty=false;
  else if(lbIsOpen()&&layerOpen('lb'))
-  history.replaceState({galleryLayer:'lb'},'','#/img/'+encodeURIComponent(i.id));
+  history.replaceState({galleryLayer:'lb',galleryDepth:layerStack.length},'','#/img/'+encodeURIComponent(i.id));
  if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();
  const seq=++lbSeq;lbOrigBusy=false;lbLevel='thumb';
  lbW=i.width||0;lbH=i.height||0;
@@ -3540,7 +3755,8 @@ function closeLb(fromPop){if(!lbIsOpen()&&!layerOpen('lb'))return;
  /* lb-closing stays on: removing it would restart the rise
     animation on every card (a second flicker ~500ms later) */}
 function nav(s){if(shown.length)openLb((cur+s+shown.length)%shown.length)}
-function dl(){const a=document.createElement('a');a.href='img/'+shown[cur].id+'?dl=1';a.download=shown[cur].original_name;a.click()}
+function curItem(){return items.find(v=>v.id===curId)||shown[cur]}
+function dl(){const i=curItem();if(!i)return;const a=document.createElement('a');a.href='img/'+i.id+'?dl=1';a.download=i.original_name;a.click()}
 function dlClean(){const i=shown[cur];const a=document.createElement('a');a.href='img/'+i.id+'?dl=1&clean=1';const n=i.original_name||i.id;const d=n.lastIndexOf('.');a.download=d>0?n.slice(0,d)+'_clean'+n.slice(d):n+'_clean';a.click()}
 async function copyPrompt(){const i=shown[cur];if(!i)return;
  copyText(i.prompt||'','提示词已复制')}
@@ -3550,11 +3766,21 @@ function startPlay(){stopPlay();$('playbtn').innerHTML=icon('pause','ic ic-s')+'
  playTimer=setInterval(()=>nav(1),parseInt($('interval').value))}
 function stopPlay(){if(playTimer){clearInterval(playTimer);playTimer=null}$('playbtn').innerHTML=icon('play','ic ic-s')+'<span>幻灯片</span>'}
 function restartPlay(){if(playTimer)startPlay()}
-async function del(){if(!confirm('把这张图移入回收站？30 天内可恢复。'))return;await api('api/images/'+shown[cur].id,{method:'DELETE'});closeLb();load()}
+async function del(){const i=shown[cur];if(!i)return;
+ if(!confirm('把这张图移入回收站？30 天内可恢复。'))return;
+ try{await apiJson('api/images/'+i.id,{method:'DELETE'});
+  selected.delete(i.id);closeLb();await load();
+  toastAction('已移入回收站','撤销',async()=>{
+   try{await apiJson('api/trash/'+i.id+'/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    toast('✓ 已恢复');load()}catch(e){errToast(e,'恢复失败')}})}
+ catch(e){errToast(e,'删除失败')}}
 async function editTags(){lbGridDirty=true;const i=shown[cur];const t=prompt('标签（逗号分隔）',(i.tags||[]).join(', '));if(t===null)return;
  const c=prompt('分类',i.category);if(c===null)return;
- await api('api/images/'+i.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:t.split(/[,，]/).map(s=>s.trim()).filter(Boolean),category:c.trim()||i.category})});
- await load();const x=shown.findIndex(v=>v.id===i.id);if(x>=0)openLb(x)}
+ try{await apiJson('api/images/'+i.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({tags:t.split(/[,，]/).map(s=>s.trim()).filter(Boolean),category:c.trim()||i.category})});
+  toast('✓ 标签/分类已保存')}
+ catch(e){errToast(e,'保存失败');return}
+ await load();const x=shown.findIndex(v=>v.id===i.id);
+ if(x>=0){cur=x;refreshLbInfo()}else toast('已保存（当前筛选下不显示，详情保持）')}
 /* ---- temporary share links ---- */
 let shareDays=7,shareDl=false,shareBusy=false,shareImageId=null,sharePkgId=null;
 let sharesCache=[],sharesOpen=false;
@@ -3670,12 +3896,13 @@ function updateLbBarFade(){const bar=$('lbbar');if(!bar)return;
    e.target.scrollIntoView({inline:'nearest',block:'nearest'})});
  window.addEventListener('resize',updateLbBarFade)})();
 /* gestures: wheel zoom, drag pan, pinch, swipe, double-tap/click */
-(function(){const st=$('lbstage');const pointers=new Map();let lastDist=0,lastTap=0,moved=0,startX=0,startY=0,lastX=0,lastY=0;
+(function(){const st=$('lbstage');const pointers=new Map();let lastDist=0,lastTap=0,lastTapX=0,lastTapY=0,lastTapId=null,moved=0,startX=0,startY=0,lastX=0,lastY=0,wasPinch=false,startT=0;
  st.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.15:1/1.15)},{passive:false});
- st.addEventListener('pointerdown',e=>{try{st.setPointerCapture(e.pointerId)}catch(_){}
+ st.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;
+  try{st.setPointerCapture(e.pointerId)}catch(_){}
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pointers.size===1){moved=0;startX=lastX=e.clientX;startY=lastY=e.clientY}
-  if(pointers.size===2){const p=[...pointers.values()];lastDist=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)}});
+  if(pointers.size===1){moved=0;wasPinch=false;startT=Date.now();startX=lastX=e.clientX;startY=lastY=e.clientY}
+  if(pointers.size===2){wasPinch=true;const p=[...pointers.values()];lastDist=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)}});
  st.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){const p=[...pointers.values()];const d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
@@ -3685,14 +3912,18 @@ function updateLbBarFade(){const bar=$('lbbar');if(!bar)return;
   const fit=fitScale();
   if(scale>fit*1.05){tx+=dx;ty+=dy;applyTransform()}});
  function up(e,cancelled){const wasSingle=pointers.size===1;pointers.delete(e.pointerId);
-  if(!wasSingle||cancelled)return;
+  if(pointers.size===1){const r=[...pointers.values()][0];
+   startX=lastX=r.x;startY=lastY=r.y;moved=99}
+  if(!wasSingle||cancelled||wasPinch){if(!pointers.size)wasPinch=false;return}
+  if(Date.now()-startT>900&&moved>=8)return; /* slow drag: no flip/close */
   const fit=fitScale();
   const totalDx=e.clientX-startX,totalDy=e.clientY-startY;
   if(scale<=fit*1.05&&Math.abs(totalDx)>60&&Math.abs(totalDx)>Math.abs(totalDy)*1.5){nav(totalDx<0?1:-1);return}
   if(scale<=fit*1.05&&totalDy>90&&totalDy>Math.abs(totalDx)*1.5){closeLb();return}
   if(moved<8){const now=Date.now();
-   if(now-lastTap<320){if(scale>fit*1.05)fitTransform();else zoomAt(e.clientX,e.clientY,2.5);lastTap=0;return}
-   lastTap=now;
+   const curId=shown[cur]&&shown[cur].id;
+   if(now-lastTap<320&&lastTapId===curId&&Math.hypot(e.clientX-lastTapX,e.clientY-lastTapY)<40){if(scale>fit*1.05)fitTransform();else zoomAt(e.clientX,e.clientY,2.5);lastTap=0;return}
+   lastTap=now;lastTapX=e.clientX;lastTapY=e.clientY;lastTapId=curId;
    /* tap on blank area (outside image) closes, only when not zoomed;
       toolbar/info panel sit outside #lbstage so they never reach here */
    const [ow,oh]=lbDims(),iw=ow*scale,ih=oh*scale;
@@ -4213,8 +4444,15 @@ function toggleSettings(){goPage('settings')}
 
 /* ---- GitHub LFS storage ---- */
 let ghBusy=false;
+document.addEventListener('input',e=>{const t=e.target;
+ if(t&&t.closest&&t.closest('#page-settings')&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'))
+  t.dataset.dirty='1'});
+function setField(id,v){const el=$(id);if(!el)return;
+ if(el.dataset.dirty||document.activeElement===el)return;el.value=v}
+function clearDirty(scope){document.querySelectorAll(scope+' [data-dirty]')
+ .forEach(el=>delete el.dataset.dirty)}
 function renderGithub(d){const el=$('ghstatus');if(!el)return;
- $('ghowner').value=d.owner||'';$('ghrepo').value=d.repo||'';$('ghbranch').value=d.branch||'main';$('ghtoken').value='';
+ setField('ghowner',d.owner||'');setField('ghrepo',d.repo||'');setField('ghbranch',d.branch||'main');setField('ghtoken','');
  let t=d.configured?('已配置（Token '+d.masked+'）'):'尚未配置 Token，未启用（本地存储正常）';
  t+=' · 已迁移 '+d.migrated+'/'+d.total+' 张 · LFS 占用约 '+fmtBytes(d.lfs_bytes);
  if(d.pending)t+=' · 待迁移 '+d.pending+' 张';
@@ -4233,7 +4471,7 @@ async function ghPost(path,body,btn,label){if(ghBusy)return null;ghBusy=true;
  const old=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent=label||'处理中…'}
  try{const r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const d=await r.json();if(!r.ok){toast('失败：'+(d.error||r.status));return null}return d}
- catch(e){return null}finally{ghBusy=false;if(btn){btn.disabled=false;btn.textContent=old}}}
+ catch(e){if(e!==0)toast('网络错误，请重试');return null}finally{ghBusy=false;if(btn){btn.disabled=false;btn.textContent=old}}}
 async function saveGithub(btn){const d=await ghPost('api/github/settings',
  {owner:$('ghowner').value,repo:$('ghrepo').value,branch:$('ghbranch').value,token:$('ghtoken').value},btn,'保存中…');
  if(d){renderGithub(d);toast(d.configured?'GitHub LFS 设置已保存':'已保存（未填 Token，未启用）')}}
@@ -4253,8 +4491,8 @@ async function clearGithubToken(){if(!confirm('清除已保存的 GitHub Token�
 /* ---- Filebase second backup ---- */
 let fbBusy=false,fbPoll=null;
 function renderFilebase(d){const el=$('fbstatus');if(!el)return;
- $('fbbucket').value=d.bucket||'sorrel-backup';$('fbendpoint').value=d.endpoint||'https://s3.filebase.io';
- $('fbaccess').value='';$('fbsecret').value='';
+ setField('fbbucket',d.bucket||'sorrel-backup');setField('fbendpoint',d.endpoint||'https://s3.filebase.io');
+ setField('fbaccess','');setField('fbsecret','');
  let t=d.configured?('已配置（Access Key '+d.access_masked+'）'):'尚未配置密钥，未启用第二备份';
  t+=' · 已同步 '+d.synced+' 个密文对象 · 图库加密原图 '+d.total+' 张';
  if(d.syncing)t+=' · 同步中…';
@@ -4270,7 +4508,7 @@ async function fbPost(path,body,btn,label){if(fbBusy)return null;fbBusy=true;
  const old=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent=label||'处理中…'}
  try{const r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const d=await r.json();if(!r.ok){toast('失败：'+(d.error||r.status));return null}return d}
- catch(e){return null}finally{fbBusy=false;if(btn){btn.disabled=false;btn.textContent=old}}}
+ catch(e){if(e!==0)toast('网络错误，请重试');return null}finally{fbBusy=false;if(btn){btn.disabled=false;btn.textContent=old}}}
 async function saveFilebase(btn){const d=await fbPost('api/filebase/settings',
  {access_key:$('fbaccess').value,secret_key:$('fbsecret').value,bucket:$('fbbucket').value,endpoint:$('fbendpoint').value},btn,'保存中…');
  if(d){renderFilebase(d);toast(d.configured?'Filebase 设置已保存':'已保存（未填完整密钥，未启用）')}}
@@ -4287,9 +4525,9 @@ async function clearFilebaseSecret(){if(!confirm('清除已保存的 Filebase Se
 let qkBusy=false,qkPoll=null,qkSyncWatch=false;
 function qkResultText(r){return r?('共 '+r.total+'，新传 '+r.uploaded+'，跳过 '+r.skipped+'，失败 '+r.failed):''}
 function renderQuark(d){const el=$('qkstatus');if(!el)return;
- $('qkbase').value=d.base_url||'';$('qkuser').value=d.username||'';
- $('qkremote').value=d.remote_dir||'/comfyui-gallery';
- $('qkpass').value='';$('qktoken').value='';
+ setField('qkbase',d.base_url||'');setField('qkuser',d.username||'');
+ setField('qkremote',d.remote_dir||'/comfyui-gallery');
+ setField('qkpass','');setField('qktoken','');
  let t=d.configured?('已配置（'+(d.token_configured?('Token '+d.token_masked):('密码 '+d.password_masked))+'）'):'尚未配置，未启用夸克备份';
  t+=' · 已同步 '+d.synced+' 张（手动）';
  if(d.last_target_dir)t+=' · 上次同步位置 '+d.last_target_dir;
@@ -4307,7 +4545,7 @@ async function qkPost(path,body,btn,label){if(qkBusy)return null;qkBusy=true;
  const old=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent=label||'处理中…'}
  try{const r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
   const d=await r.json();if(!r.ok){if(d&&d.configured===false)return d;toast('失败：'+(d.error||r.status));return null}return d}
- catch(e){return null}finally{qkBusy=false;if(btn){btn.disabled=false;btn.textContent=old}}}
+ catch(e){if(e!==0)toast('网络错误，请重试');return null}finally{qkBusy=false;if(btn){btn.disabled=false;btn.textContent=old}}}
 async function saveQuark(btn){const d=await qkPost('api/quark/settings',
  {base_url:$('qkbase').value,username:$('qkuser').value,password:$('qkpass').value,token:$('qktoken').value,remote_dir:$('qkremote').value},btn,'保存中…');
  if(d&&d.ok){renderQuark(d);toast(d.configured?'夸克备份设置已保存':'已保存（配置不完整，未启用）')}}
@@ -4326,7 +4564,7 @@ async function openQuarkPicker(ids){
   parent:'/',loading:false};
  $('qkpicksub').textContent='把 '+ids.length+' 张明文原图（已清理元数据）同步到夸克，选择存放位置';
  $('qkdate').checked=st.last_date_subfolder!==false;
- $('qksetdef').checked=false;$('qknewname').value='';
+ $('qksetdef').checked=false;setField('qknewname','');
  $('qkpick').classList.add('show');pushLayer('qkpick',fp=>closeQuarkPicker(fp));
  qkPickLoad(qkPick.path)}
 function closeQuarkPicker(fp){$('qkpick').classList.remove('show');if(!fp)popLayerEntry('qkpick')}
@@ -4374,7 +4612,7 @@ async function qkPickMkdir(){
  const name=$('qknewname').value.trim();
  if(!name){toast('先输入文件夹名称');$('qknewname').focus();return}
  const d=await qkPost('api/quark/mkdir',{path:qkPick.path,name},null);
- if(d&&d.ok){$('qknewname').value='';toast('已新建文件夹「'+name+'」');
+ if(d&&d.ok){setField('qknewname','');toast('已新建文件夹「'+name+'」');
   qkPickLoad(d.path)}}
 async function qkPickConfirm(btn){
  const d=await qkPost('api/quark/sync',{image_ids:qkPick.ids,
@@ -4520,16 +4758,20 @@ function renderTrash(){const el=$('trash');
   <button class="ghost danger" onclick="purgeTrash('${i.id}')">彻底删除</button></div></div>`}).join('')
  ||'<div class="empty"><h2>回收站是空的</h2><p>删除的图片会先放这里，30 天内可以恢复。</p></div>')}
 async function restoreTrash(id){
- await api('api/trash/'+id+'/restore',{method:'POST',
+ try{await apiJson('api/trash/'+id+'/restore',{method:'POST',
   headers:{'Content-Type':'application/json'},body:'{}'});
- toast('✓ 已恢复到图库');await loadTrashCount();renderTrash();load()}
+  toast('✓ 已恢复到图库');await loadTrashCount();renderTrash();load()}
+ catch(e){errToast(e,'恢复失败')}}
 async function purgeTrash(id){if(!confirm('彻底删除这张图？无法恢复。'))return;
- await api('api/trash/'+id,{method:'DELETE'});
+ try{await apiJson('api/trash/'+id,{method:'DELETE'});toast('已彻底删除')}
+ catch(e){errToast(e,'彻底删除失败');return}
  await loadTrashCount();renderTrash();loadStorage()}
-async function emptyTrash(){if(!confirm('清空回收站？里面的图将无法恢复。'))return;
- await api('api/trash/empty',{method:'POST',
+async function emptyTrash(){if(!confirm('清空回收站 '+trashItems.length+' 张？里面的图将无法恢复。'))return;
+ try{await apiJson('api/trash/empty',{method:'POST',
   headers:{'Content-Type':'application/json'},body:'{}'});
- toast('回收站已清空');await loadTrashCount();renderTrash();loadStorage()}
+  toast('回收站已清空')}
+ catch(e){errToast(e,'清空失败');return}
+ await loadTrashCount();renderTrash();loadStorage()}
 /* ---- ComfyUI sources (notebook addresses) ---- */
 let sources=[];
 function fmtTime(ts){return ts?fmtDateTime(ts):'从未'}
@@ -4620,64 +4862,80 @@ function uploadOne(f,onprog){return new Promise(resolve=>{
  x.onload=()=>{let d={};try{d=JSON.parse(x.responseText)}catch(e){}
   resolve({status:x.status,d})};
  x.onerror=()=>resolve({status:0,d:{}});x.send(fd)})}
+let uploadBusy=false,uploadQueue=[],failedUploads=[];
 async function upload(files){files=[...files];if(!files.length)return;
- const bar=$('upbar'),fill=$('upfill'),txt=$('uptxt'),pct=$('uppct');
- bar.classList.add('show');let done=0,dup=0,fail=0;
- for(const f of files){
-  txt.textContent='上传中 '+(done+1)+' / '+files.length+' · '+f.name;
-  const r=await uploadOne(f,fr=>{
-   const total=(done+fr)/files.length;
-   fill.style.width=Math.round(total*100)+'%';
-   pct.textContent=Math.round(total*100)+'%'});
-  done++;fill.style.width=Math.round(done/files.length*100)+'%';
-  pct.textContent=Math.round(done/files.length*100)+'%';
-  if(r.status>=200&&r.status<300){if(r.d.duplicate)dup++}else fail++}
- setTimeout(()=>bar.classList.remove('show'),600);
- const ok=files.length-dup-fail,parts=[];
- if(ok)parts.push('✓ 已上传 '+ok+' 张');
- if(dup)parts.push(dup+' 张已存在跳过');
- if(fail)parts.push(fail+' 张失败');
- toast(parts.join('，')||'上传完成');load()}
+ const bad=files.filter(f=>f.type&&!f.type.startsWith('image/'));
+ if(bad.length)toast(bad.length+' 个非图片文件已跳过');
+ files=files.filter(f=>!f.type||f.type.startsWith('image/'));
+ if(!files.length)return;
+ if(uploadBusy){uploadQueue.push(...files);
+  toast('已加入上传队列（'+uploadQueue.length+' 张等待）');return}
+ uploadBusy=true;
+ try{let batch=files;
+  while(batch.length){
+   const bar=$('upbar'),fill=$('upfill'),txt=$('uptxt'),pct=$('uppct');
+   bar.classList.add('show');let done=0,dup=0,fail=0,restored=0;
+   const failed=[];
+   for(const f of batch){
+    txt.textContent='上传中 '+(done+1)+' / '+batch.length+' · '+f.name;
+    const r=await uploadOne(f,fr=>{
+     const total=(done+fr)/batch.length;
+     fill.style.width=Math.round(total*100)+'%';
+     pct.textContent=Math.round(total*100)+'%'});
+    done++;fill.style.width=Math.round(done/batch.length*100)+'%';
+    pct.textContent=Math.round(done/batch.length*100)+'%';
+    if(r.status>=200&&r.status<300){
+     if(r.d.duplicate)dup++;
+     if(r.d.restored_from_trash)restored++}
+    else{fail++;failed.push(f)}}
+   setTimeout(()=>bar.classList.remove('show'),600);
+   const ok=batch.length-dup-fail,parts=[];
+   if(ok)parts.push('✓ 已上传 '+ok+' 张');
+   if(restored)parts.push(restored+' 张已从回收站恢复');
+   if(dup-restored>0)parts.push((dup-restored)+' 张已存在跳过');
+   if(fail)parts.push(fail+' 张失败');
+   failedUploads=failed;
+   if(failed.length)toastAction(parts.join('，'),'重试失败的',()=>{
+     const retry=failedUploads;failedUploads=[];upload(retry)});
+   else toast(parts.join('，')||'上传完成');
+   await load();
+   batch=uploadQueue;uploadQueue=[]}
+ }finally{uploadBusy=false}}
 $('file').onchange=e=>{upload(e.target.files);e.target.value=''};
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)};
-document.onkeydown=e=>{if(e.key==='Escape'&&$('compare').classList.contains('show')){closeCompare();return}
- if(e.key==='Escape'&&$('editsheet').classList.contains('show')){closeEditToolbox();return}
- if(e.key==='Escape'&&$('favgroupsheet').classList.contains('show')){closeGroupPicker();return}
-if(e.key==='Escape'&&$('favgroupmanage').classList.contains('show')){closeGroupManage();return}
-if(e.key==='Escape'&&$('qkpick').classList.contains('show')){closeQuarkPicker();return}if($('compare').classList.contains('show')){
- if(e.key==='Escape')closeCompare();
- if(e.key==='ArrowLeft')setCmpSplit(cmpSplit-2);
- if(e.key==='ArrowRight')setCmpSplit(cmpSplit+2);return}
-if($('sharewrap').classList.contains('show')){
- if(e.key==='Escape')closeShare();return}
-if($('lb').style.display==='block'){
- if(e.key==='Escape'&&e.target&&e.target.id==='lbnote-input'){
-  e.preventDefault();cancelNote();return}
- if(e.key==='Escape'&&$('lbmenu').classList.contains('show')){closeLbMenu();return}
- if(e.key==='Escape'){closeLb();return}
- const lt=e.target;
- if(lt&&(lt.tagName==='INPUT'||lt.tagName==='TEXTAREA'||lt.tagName==='SELECT'
-  ||lt.isContentEditable))return;
- if(e.metaKey||e.ctrlKey||e.altKey)return;
- if(e.key==='ArrowLeft')nav(-1);if(e.key==='ArrowRight')nav(1);
- if(e.key==='f'||e.key==='F')toggleFav(shown[cur]);
- if(e.key==='i'||e.key==='I')toggleLbInfo();
- if(/^[0-5]$/.test(e.key))setRating(+e.key,true);
- if(e.key===' '){e.preventDefault();togglePlay()}return}
-/* global keys, only when not typing in a field */
-const t=e.target;
-if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'
- ||t.isContentEditable))return;
-if(e.metaKey||e.ctrlKey||e.altKey)return;
-if(e.key==='/'){e.preventDefault();
- if(curPage!=='home')location.hash='#/';
- setTimeout(()=>{const q=$('q');if(q){q.readOnly=false;q.focus();q.select()}},60)}
-else if(e.key==='?'){
- if($('shortcutssheet').classList.contains('show'))closeShortcuts();
- else openShortcuts()}};
-
+document.onkeydown=e=>{
+ const t=e.target;
+ const typing=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
+ if(e.key==='Escape'){
+  if(t&&t.id==='lbnote-input'){e.preventDefault();cancelNote();return}
+  if(layerStack.length){const top=layerStack[layerStack.length-1];
+   top.close(false);return}
+  if($('moremenu').classList.contains('show')){closeMore();return}
+  if(selecting){toggleSelect();return}
+  return}
+ if(typing||e.metaKey||e.ctrlKey||e.altKey)return;
+ if($('compare').classList.contains('show')){
+  if(e.key==='ArrowLeft')setCmpSplit(cmpSplit-2);
+  if(e.key==='ArrowRight')setCmpSplit(cmpSplit+2);return}
+ if(lbIsOpen()&&layerStack.length&&layerStack[layerStack.length-1].name==='lb'){
+  if(e.repeat&&/^[fFiI0-5]$/.test(e.key))return;
+  if(e.key==='ArrowLeft')nav(-1);
+  else if(e.key==='ArrowRight')nav(1);
+  else if(e.key==='Home'&&shown.length)openLb(0);
+  else if(e.key==='End'&&shown.length)openLb(shown.length-1);
+  else if(e.key==='f'||e.key==='F')toggleFav(shown[cur]);
+  else if(e.key==='i'||e.key==='I')toggleLbInfo();
+  else if(/^[0-5]$/.test(e.key))setRating(+e.key,true);
+  else if(e.key===' '&&!(t&&t.tagName==='BUTTON')){
+   e.preventDefault();togglePlay()}
+  return}
+ if(layerStack.length)return; /* modal open: no global shortcuts behind it */
+ if(e.key==='/'){e.preventDefault();
+  if(curPage!=='home')location.hash='#/';
+  setTimeout(()=>{const q=$('q');if(q){q.readOnly=false;q.focus();q.select()}},60)}
+ else if(e.key==='?')openShortcuts()};
 /* ---- autofill hardening for search boxes ----
    Chrome/Edge may ignore autocomplete=off when an old saved credential
    exists for the origin and fill the first text input on focus. Layers:
