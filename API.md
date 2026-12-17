@@ -865,3 +865,14 @@ note_suggestion, category_suggestion}`。AI 标签与现有标签合并去重，
   puller 的上报接口（拉图结果、来源状态、备份报告）走内部 upload token，不走 API Key。
 - **发布包文案的手工编辑、AI 候选文案、清理旧发布包**：API 只提供状态切换与整篇重新生成。
 - **分享链接 token 的找回**：只存哈希，创建时显示一次，丢了只能撤销重建（网页端同样如此）。
+
+
+## ComfyUI 地址自动发现
+
+普通 SaveImage 的 PNG 只含 `prompt`/`workflow` 元数据，没有服务器地址。
+SaveToGallery 节点与 puller 上传图片时可附带 `comfyui_url` 表单字段
+（或 `X-ComfyUI-URL` 请求头）上报 ComfyUI 地址；旧节点未上报时，图库
+对内网/回环/tailnet 来源 IP 推测 `http://<IP>:8188/`。候选只记录、
+不自动启用：`GET /api/sources/discover?probe=1`（登录会话）列出并
+探测 `/system_stats`，`POST /api/sources/discover/dismiss` 忽略候选，
+确认后用现有 `POST /api/sources` 添加。

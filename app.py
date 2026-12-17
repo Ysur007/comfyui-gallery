@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-17.7"
+BUILD = "2026-12-18.1"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -38,6 +38,7 @@ PKG_CACHE = os.path.join(PACKAGES, "cache")
 PKG_INDEX = os.path.join(BASE, "packages.json")
 AI_CONFIG = os.path.join(BASE, "ai_config.json")
 SOURCES_FILE = os.path.join(BASE, "comfyui_sources.json")
+CANDIDATES_FILE = os.path.join(BASE, "comfyui_candidates.json")
 REFRESH_FILE = os.path.join(BASE, "refresh_state.json")
 TRASH = os.path.join(BASE, "trash")
 BACKUP_STATUS = os.path.join(BASE, "backup_status.json")
@@ -2600,6 +2601,102 @@ def load_sources():
         try: save_sources(sources)
         except Exception: pass
     return sources
+
+
+# ---- ComfyUI address auto-discovery ----
+# A plain SaveImage PNG carries only prompt/workflow text chunks -- no
+# host/port -- so the address cannot come from image metadata. But our
+# SaveToGallery node runs inside ComfyUI and uploads each image: it now
+# reports its own ComfyUI URL (comfyui_url field / X-ComfyUI-URL header),
+# and the puller reports the source it pulled from. Older nodes that
+# report nothing still reveal their source IP to the upload endpoint;
+# for private/loopback/tailnet IPs we derive http://<ip>:8188 as a
+# weaker candidate. Candidates are NEVER auto-added: Settings lists
+# them, the user clicks 检测 (probe /system_stats, 2s) and 添加.
+CANDIDATE_VIA_RANK = {"node": 0, "puller": 0, "origin": 1}
+
+def load_candidates():
+    data = load_json(CANDIDATES_FILE, [])
+    return data if isinstance(data, list) else []
+
+def save_candidates(cands):
+    tmp = CANDIDATES_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cands, f, ensure_ascii=False)
+    os.replace(tmp, CANDIDATES_FILE)
+
+def _candidate_url(raw):
+    url = normalize_source_url(raw or "")
+    if not url: return None
+    if "@" in urllib.parse.urlparse(url).netloc: return None
+    return url
+
+def record_candidate(raw_url, via):
+    """Remember a possible ComfyUI address seen in upload traffic."""
+    url = _candidate_url(raw_url)
+    if not url or via not in CANDIDATE_VIA_RANK: return None
+    now = int(time.time())
+    with INDEX_LOCK:
+        cands = load_candidates()
+        cur = next((c for c in cands if c.get("url") == url), None)
+        if cur is None:
+            cur = {"url": url, "via": via, "first_seen": now,
+                   "last_seen": now, "count": 0, "dismissed": False}
+            cands.append(cur)
+        # a node/puller report upgrades an origin guess for same URL
+        if CANDIDATE_VIA_RANK[via] < CANDIDATE_VIA_RANK.get(cur.get("via"), 9):
+            cur["via"] = via
+        cur["last_seen"] = now
+        cur["count"] = int(cur.get("count") or 0) + 1
+        cands.sort(key=lambda c: c.get("last_seen", 0), reverse=True)
+        save_candidates(cands[:20])
+    return cur
+
+def note_upload_origin(handler, fields):
+    """Best-effort candidate capture on an authenticated upload.
+    Never raises: discovery must not break ingest."""
+    try:
+        reported = (fields.get("comfyui_url") or
+                    handler.headers.get("X-ComfyUI-URL") or "").strip()
+        ua = handler.headers.get("User-Agent", "")
+        if reported:
+            via = "puller" if ua.startswith("GalleryPuller") else "node"
+            record_candidate(reported, via)
+            return
+        # Older SaveToGallery: no report, derive from source IP.
+        # Only private/loopback/tailnet: a public IP is usually NAT,
+        # probing its :8188 would be guessing at someone's router.
+        if not (ua.startswith("SaveToGallery") or
+                "SaveToGallery" in (fields.get("tags") or "")):
+            return
+        ip = ipaddress.ip_address(handler.client_ip())
+        tailnet = ip in ipaddress.ip_network("100.64.0.0/10")
+        if ip.is_private or ip.is_loopback or tailnet:
+            host = "[%s]" % ip if ip.version == 6 else str(ip)
+            record_candidate("http://%s:8188/" % host, "origin")
+    except Exception:
+        pass
+
+def candidates_public(probe=False):
+    configured = {src.get("url") for src in load_sources()
+                  if isinstance(src, dict)}
+    out = []
+    for c in load_candidates():
+        if c.get("dismissed") or c.get("url") in configured: continue
+        out.append({"url": c["url"], "via": c.get("via", "origin"),
+                    "first_seen": c.get("first_seen"),
+                    "last_seen": c.get("last_seen"),
+                    "count": c.get("count", 0), "online": None})
+    out.sort(key=lambda c: (CANDIDATE_VIA_RANK.get(c["via"], 9),
+                            -(c["last_seen"] or 0)))
+    out = out[:8]
+    if probe and out:
+        def check(c):
+            c["online"] = replicate_mod.ComfyClient(c["url"]).online(timeout=2)
+            return c
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(out)) as ex:
+            out = list(ex.map(check, out))
+    return out
 
 def ensure_hashes(items):
     """Backfill sha256 for index items that lack it (content dedupe).
@@ -6765,6 +6862,11 @@ class H(BaseHTTPRequestHandler):
                 k: job.get(k) for k in
                 ("id", "type", "status", "done", "total", "progress",
                  "result", "error")}})
+        if path == "/api/sources/discover":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            q = urllib.parse.parse_qs(u.query)
+            probe = (q.get("probe") or ["0"])[0] == "1"
+            return self.send_json({"candidates": candidates_public(probe=probe)})
         if path == "/api/sources":
             # puller authenticates with the upload token; UI with session
             if not (self.authed() or self.token_ok()):
@@ -7421,6 +7523,18 @@ class H(BaseHTTPRequestHandler):
                     st["sources"] = srcs
                 save_refresh(st)
             return self.send_json(refresh_public(st))
+        if path == "/api/sources/discover/dismiss":
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            url = _candidate_url(d.get("url", ""))
+            with INDEX_LOCK:
+                cands = load_candidates()
+                for c in cands:
+                    if c.get("url") == url: c["dismissed"] = True
+                save_candidates(cands)
+            return self.send_json({"ok": True,
+                                   "candidates": candidates_public()})
         if path == "/api/sources":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             try: d = json.loads(self.read_body() or b"{}")
@@ -7848,6 +7962,7 @@ class H(BaseHTTPRequestHandler):
             fields, files = parse_multipart(body, self.headers.get("Content-Type", ""))
             if not (self.authed() or self.token_ok(fields.get("token", ""))):
                 return self.send_json({"error": "unauthorized"}, 401)
+            note_upload_origin(self, fields)
             if "file" not in files: return self.send_json({"error": "no file"}, 400)
             orig, data = files["file"]
             if not data: return self.send_json({"error": "empty"}, 400)

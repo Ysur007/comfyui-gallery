@@ -268,7 +268,7 @@ def download_image(base, subfolder, filename):
     return data
 
 
-def _upload_one(token, filename, subfolder, data, url, proxy):
+def _upload_one(token, filename, subfolder, data, url, proxy, comfyui_url=""):
     if shutil.which("curl"):
         with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(filename)[1]) as tf:
             tf.write(data)
@@ -309,7 +309,8 @@ def _upload_one(token, filename, subfolder, data, url, proxy):
     req = urllib.request.Request(
         url, data=b"".join(parts), method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
-                 "X-Upload-Token": token})
+                 "X-Upload-Token": token,
+                 "User-Agent": "GalleryPuller/1.0"})
     opener = (urllib.request.build_opener(
         urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
         if proxy else urllib.request.build_opener())
@@ -319,7 +320,7 @@ def _upload_one(token, filename, subfolder, data, url, proxy):
         raise IOError(f"gallery rejected upload: {res}")
     return res["item"], bool(res.get("duplicate"))
 
-def upload_to_gallery(token, filename, subfolder, data):
+def upload_to_gallery(token, filename, subfolder, data, comfyui_url=""):
     """Upload to the primary gallery and, if configured, the replica
     (dual save). Each target is independent: a replica failure is
     logged and left for a primary->replica sync to backfill; a primary
@@ -329,14 +330,14 @@ def upload_to_gallery(token, filename, subfolder, data):
     result = None
     try:
         result = _upload_one(token, filename, subfolder, data,
-                             GALLERY_UPLOAD, _proxy_for(GALLERY_UPLOAD))
+                             GALLERY_UPLOAD, _proxy_for(GALLERY_UPLOAD), comfyui_url)
     except Exception as e:
         primary_err = e
     if GALLERY_UPLOAD_2:
         try:
             _item2, dup2 = _upload_one(
                 token, filename, subfolder, data,
-                GALLERY_UPLOAD_2, _proxy_for(GALLERY_UPLOAD_2))
+                GALLERY_UPLOAD_2, _proxy_for(GALLERY_UPLOAD_2), comfyui_url)
             log(f"dual upload replica {'duplicate' if dup2 else 'ok'} "
                 f"{filename}")
         except Exception as e:
@@ -392,7 +393,7 @@ def pull_once(state, token):
         for attempt in range(3):
             try:
                 data = download_image(base, sub, fn)
-                item, duplicate = upload_to_gallery(token, fn, sub, data)
+                item, duplicate = upload_to_gallery(token, fn, sub, data, base)
                 with state_lock:
                     done.add(key)
                     state["done"] = sorted(done)
@@ -614,7 +615,7 @@ def parse_comfy_binary(payload):
 _spool_lock = threading.Lock()
 
 
-def spool_ws_image(data, label):
+def spool_ws_image(data, label, source_url=""):
     """Persist a final WS image before upload so a crash/restart or a
     gallery outage never loses it (it exists nowhere else)."""
     os.makedirs(WS_SPOOL, exist_ok=True)
@@ -633,7 +634,8 @@ def spool_ws_image(data, label):
             f.write(data)
         os.replace(tmp, path)
         save_json(path + ".json", {"filename": filename, "tags": "websocket",
-                                    "source": label, "at": int(time.time())})
+                                    "source": label, "source_url": source_url,
+                                    "at": int(time.time())})
     return path, filename, True
 
 
@@ -653,7 +655,7 @@ def upload_spool(token):
                 data = f.read()
             item, duplicate = upload_to_gallery(
                 token, meta.get("filename", name), meta.get("tags", "websocket"),
-                data)
+                data, meta.get("source_url", ""))
         except Exception as e:
             log(f"ws spool upload failed {name}: {e} (kept for retry)")
             continue
@@ -715,7 +717,7 @@ class WsListener(threading.Thread):
                     if opcode == 2:
                         kind, img = parse_comfy_binary(payload)
                         if kind == "final" and img and len(img) > 1024:
-                            _, filename, fresh = spool_ws_image(img, self.label)
+                            _, filename, fresh = spool_ws_image(img, self.label, self.src.get("url", ""))
                             log(f"ws {self.label}: final image {filename} "
                                 f"({len(img)//1024} KiB)"
                                 f"{'' if fresh else ' (already spooled)'}")

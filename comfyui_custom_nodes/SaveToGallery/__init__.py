@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import socket
 import threading
 import time
 import urllib.request
@@ -41,6 +42,13 @@ _DEFAULTS = {
     "gallery_url": "http://127.0.0.1:8090/api/upload",
     "gallery_urls": [],
     "upload_token": "",
+    # This ComfyUI's own address as reachable FROM the gallery, reported
+    # with each upload so the gallery can auto-discover it (Settings ->
+    # ComfyUI 地址 shows it for one-click add). Empty = auto-detect:
+    # outbound LAN IP toward the gallery + ComfyUI's listen port.
+    # Set explicitly for notebook/proxy setups, e.g.
+    # "https://xxx/proxy/8188/". Env override: COMFYUI_PUBLIC_URL.
+    "comfyui_url": "",
     "tags": "SaveToGallery",
     "timeout_seconds": 120,
     "retries": 3,
@@ -61,6 +69,7 @@ def _load_config():
     # Environment overrides win, so the token need not live in the file.
     cfg["gallery_url"] = os.environ.get("GALLERY_UPLOAD_URL", cfg["gallery_url"])
     cfg["upload_token"] = os.environ.get("GALLERY_UPLOAD_TOKEN", cfg["upload_token"])
+    cfg["comfyui_url"] = os.environ.get("COMFYUI_PUBLIC_URL", cfg["comfyui_url"])
     env_urls = os.environ.get("GALLERY_UPLOAD_URLS", "").strip()
     if env_urls:
         cfg["gallery_urls"] = [u.strip() for u in env_urls.split(",") if u.strip()]
@@ -119,10 +128,49 @@ def _encode_png(img, prompt, extra_pnginfo):
     return buf.getvalue()
 
 
+
+def _comfyui_url(cfg, target):
+    """This ComfyUI's address as the gallery should reach it.
+
+    Explicit config wins (notebook proxy URLs cannot be guessed).
+    Otherwise: ComfyUI's listen port (comfy.cli_args, default 8188)
+    on the outbound IP this machine uses toward the gallery -- that
+    is the LAN/tailnet address the gallery most likely reaches back.
+    Returns "" when nothing sensible can be derived; the gallery
+    then falls back to guessing from the upload's source IP."""
+    explicit = str(cfg.get("comfyui_url") or "").strip()
+    if explicit:
+        return explicit if explicit.endswith("/") else explicit + "/"
+    port = 8188
+    try:
+        from comfy.cli_args import args
+        port = int(getattr(args, "port", 8188) or 8188)
+    except Exception:
+        pass
+    try:
+        from urllib.parse import urlparse
+        u = urlparse(target["url"])
+        host = u.hostname or "127.0.0.1"
+        tport = u.port or (443 if u.scheme == "https" else 80)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(2)
+            sock.connect((host, tport))
+            ip = sock.getsockname()[0]
+        if ip and not ip.startswith("0."):
+            return "http://%s:%d/" % (ip, port)
+    except Exception:
+        pass
+    return ""
+
 def _upload_once(cfg, target, filename, data):
     boundary = uuid.uuid4().hex
     parts = []
     tags = str(cfg.get("tags") or "").strip()
+    comfy_url = _comfyui_url(cfg, target)
+    if comfy_url:
+        parts.append(
+            (f"--{boundary}\r\nContent-Disposition: form-data; "
+             f"name=\"comfyui_url\"\r\n\r\n{comfy_url}\r\n").encode())
     if tags:
         parts.append(
             (f"--{boundary}\r\nContent-Disposition: form-data; "
@@ -137,7 +185,7 @@ def _upload_once(cfg, target, filename, data):
         headers={
             "Content-Type": f"multipart/form-data; boundary={boundary}",
             "X-Upload-Token": target["upload_token"],
-            "User-Agent": "SaveToGallery/2.0",
+            "User-Agent": "SaveToGallery/2.1",
         })
     timeout = float(cfg.get("timeout_seconds") or 120)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
