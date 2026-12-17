@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-17.6">
+<meta name="gallery-build" content="2026-12-17.7">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -353,6 +353,24 @@ button.ghost.danger:hover{background:rgba(215,0,21,.06)}
    original aspect ratio, rows fill the container width (Google Photos
    style). Vertical waterfall = the CSS-columns masonry above. ---- */
 #grid.rows{columns:auto}
+/* true masonry (default): fixed columns, original aspect, staggered heights */
+#grid.masonry{columns:auto;display:flex;flex-wrap:wrap;align-items:flex-start}
+#grid.masonry .mcol{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+#grid.masonry .groupbar,#grid.masonry .empty{flex:0 0 100%}
+#grid.masonry .card{margin-bottom:0;flex:none;border-radius:12px}
+#grid.masonry .card:hover{transform:none}
+#grid.masonry .card img{width:100%;height:100%;object-fit:cover;object-position:50% 22%}
+#grid.masonry .gstack{height:100%}
+#grid.masonry .meta{position:absolute;left:0;right:0;bottom:0;padding:14px 9px 6px;background:linear-gradient(transparent,rgba(0,0,0,.42));color:#fff;pointer-events:none}
+#grid.masonry .meta b{color:#fff}
+#grid.masonry .meta-top{font-size:12px;text-shadow:0 1px 3px rgba(0,0,0,.45);flex-wrap:nowrap;white-space:nowrap}
+#grid.masonry .meta-top span{color:rgba(255,255,255,.88);flex:none}
+#grid.masonry .meta-top b{overflow:hidden;text-overflow:ellipsis}
+#grid.masonry .meta-prompt{display:none}
+#grid.masonry .card.narrow .meta b{display:none}
+#grid.masonry .card.narrow .meta-top{justify-content:flex-end;font-size:11px}
+#grid.masonry .card.tiny .meta{display:none}
+#grid.masonry .gbadge{bottom:auto;top:8px;right:8px}
 .jrow{display:flex;margin-bottom:12px}
 .jrow:last-child{margin-bottom:0}
 #grid.rows .card{margin-bottom:0;flex:none;border-radius:12px}
@@ -1269,7 +1287,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <span class="seg searchseg" role="group" aria-label="搜索模式"><button type="button" id="mode-kw" class="on" onclick="setSearchMode('keyword')">关键词</button><button type="button" id="mode-sem" onclick="setSearchMode('semantic')">语义</button></span>
 <input id="q" type="search" name="gallery-search" autocomplete="off" readonly autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore aria-label="搜索图片" placeholder="搜索提示词 / 文件名 / 标签 / 备注 / 模型 / 种子（按 / 快速聚焦）" oninput="onSearchInput()">
 <div class="filters">
-<span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')" title="横向瀑布流" aria-label="横向瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-rows"/></svg><span>横向</span></button><button id="layout-masonry" onclick="setLayout('masonry')" title="纵向瀑布流" aria-label="纵向瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-masonry"/></svg><span>纵向</span></button></span>
+<span class="layoutseg" role="group" aria-label="排版方式"><button id="layout-rows" onclick="setLayout('rows')" title="横向排版（等高行）" aria-label="横向排版"><svg class="ic ic-s" aria-hidden="true"><use href="#i-rows"/></svg><span>横向</span></button><button id="layout-masonry" onclick="setLayout('masonry')" title="瀑布流（参差错落）" aria-label="瀑布流"><svg class="ic ic-s" aria-hidden="true"><use href="#i-masonry"/></svg><span>纵向</span></button></span>
 <select id="date" aria-label="日期" onchange="render()"><option value="">全部日期</option></select>
 <select id="sort" aria-label="排序" onchange="render()">
 <option value="new">时间 新→旧</option><option value="old">时间 旧→新</option>
@@ -1294,6 +1312,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button id="batchquark" onclick="syncQuarkSelected(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-cloud"/></svg><span>同步到夸克</span></button>
 <button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>对比两张</span></button>
 <button id="batchaitag" onclick="batchAiTag(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
+<button id="batchshare" onclick="openBatchShare()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-share"/></svg><span>分享</span></button>
 <button id="batchgroup" onclick="openGroupPickerBatch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>加入分组</span></button>
 <button onclick="batchPatch({favorite:true},'已收藏')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button onclick="batchRate()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>评分</span></button>
@@ -1313,7 +1332,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.5</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-17.7</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1554,8 +1573,8 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button id="sharedl" class="switch" role="switch" aria-checked="false" aria-label="允许下载原图" onclick="toggleShareDl()"></button></div>
 <button id="sharegen" class="primary share-gen" onclick="createShare()">生成链接</button>
 <div id="sharelinkrow"><input id="sharelink" readonly aria-label="分享链接" onclick="this.select()" autocomplete="off">
-<button class="primary" onclick="copyText($('sharelink').value,'分享链接已复制')">复制</button></div>
-<p class="share-note" id="sharehint">链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。</p>
+<button class="primary" onclick="copyText($('sharelink').value,'分享链接已复制')">复制</button><button id="sharenative" onclick="nativeShare()" style="display:none">分享到…</button></div>
+<p class="share-note" id="sharehint">链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。</p>
 <div class="share-list-head"><h4 id="sharelisttitle">这张图的分享链接</h4><span class="spacer"></span>
 <button class="ghost" onclick="loadShares()">刷新</button></div>
 <div id="sharelist"></div>
@@ -2507,11 +2526,11 @@ fetchPreferences();
 window.addEventListener('focus',fetchPreferences);
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden)fetchPreferences()});
-/* ---- layout: 横向瀑布流 (justified rows, default) / 纵向瀑布流
-   (CSS-columns masonry). Choice persists in localStorage. Rows are
-   computed from stored width/height, so layout never waits on thumbs. */
-let layoutMode='rows';
-try{if(localStorage.getItem('gallery-layout')==='masonry')layoutMode='masonry'}catch(e){}
+/* ---- layout: 纵向瀑布流 (true masonry, DEFAULT: fixed columns,
+   original aspect ratios, staggered heights) / 横向排版 (justified
+   equal-height rows, optional). Choice persists in localStorage. ---- */
+let layoutMode='masonry';
+try{if(localStorage.getItem('gallery-layout2')==='rows')layoutMode='rows'}catch(e){}
 function syncLayoutBtn(){
  const r=$('layout-rows'),m=$('layout-masonry');if(!r||!m)return;
  r.classList.toggle('on',layoutMode==='rows');
@@ -2531,7 +2550,7 @@ function setLayout(mode){
  if(mode===layoutMode)return;
  const anchor=gridAnchor();
  layoutMode=mode;
- try{localStorage.setItem('gallery-layout',mode)}catch(e){}
+ try{localStorage.setItem('gallery-layout2',mode)}catch(e){}
  syncLayoutBtn();render();
  if(!restoreAnchor(anchor))window.scrollTo(0,homeScrollY)}
 const aspectOf=i=>(i.width>0&&i.height>0)?i.width/i.height:1;
@@ -2542,7 +2561,31 @@ const aspectOf=i=>(i.width>0&&i.height>0)?i.width/i.height:1;
 function assembleGrid(entries){
  const grid=$('grid');
  grid.classList.toggle('rows',layoutMode==='rows');
- if(layoutMode!=='rows')return entries.map(e=>e.make(0,0)).join('');
+ grid.classList.toggle('masonry',layoutMode!=='rows');
+ if(layoutMode!=='rows'){
+  /* true masonry: fixed columns, each card keeps its original aspect
+     ratio (only extreme ratios are gently capped), heights stagger.
+     Cards are dealt in order into the currently shortest column, so
+     reading order stays roughly top-to-bottom and appending more
+     (incremental render) never moves cards already placed. */
+  const cs2=getComputedStyle(grid);
+  let W2=grid.clientWidth-parseFloat(cs2.paddingLeft)-parseFloat(cs2.paddingRight);
+  if(!(W2>80))W2=Math.min(window.innerWidth,1440)-24;
+  const compact2=densityMode==='compact';
+  const cols=W2<520?(compact2?3:2):W2<900?(compact2?4:3)
+   :W2<1100?(compact2?5:4):W2<1400?(compact2?5:4):(compact2?6:5);
+  const gap2=compact2?(W2<520?6:10):(W2<520?8:14);
+  const colW=(W2-gap2*(cols-1))/cols;
+  const colHtml=Array.from({length:cols},()=>[]);
+  const colH=new Array(cols).fill(0);
+  entries.forEach(e=>{
+   const a=Math.min(Math.max(e.aspect||1,0.45),2.4);
+   const h=Math.round(colW/a);
+   let c=0;for(let k=1;k<cols;k++)if(colH[k]<colH[c])c=k;
+   colHtml[c].push(e.make(Math.floor(colW*10)/10,h));
+   colH[c]+=h+gap2});
+  return colHtml.map(c=>'<div class="mcol" style="gap:'+gap2+'px">'
+   +c.join('')+'</div>').join('')}
  const cs=getComputedStyle(grid);
  let W=grid.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
  if(!(W>80))W=Math.min(window.innerWidth,1440)-24;
@@ -2550,10 +2593,10 @@ function assembleGrid(entries){
  const mobile=W<520,tablet=W<900;
  const gap=compact?(mobile?5:8):(mobile?6:10);
  const target=compact?(mobile?102:(tablet?140:188))
-  :(mobile?124:(tablet?172:238));
+  :(mobile?142:(tablet?186:252));
  const maxPer=mobile?(compact?5:4):(tablet?6:9);
- const minCardW=mobile?(compact?54:64):110;
- const clampA=a=>Math.min(Math.max(a,mobile?0.72:0.60),mobile?1.65:2.0);
+ const minCardW=mobile?(compact?72:92):150;
+ const clampA=a=>Math.min(Math.max(a,mobile?0.58:0.52),mobile?1.65:2.0);
  const items2=entries.map(e=>({e,a:clampA(e.aspect)}));
  const n=items2.length;
  if(!n)return '';
@@ -2587,7 +2630,7 @@ function assembleGrid(entries){
    animations suppressed so resize doesn't flicker) */
 let lastGridW=0,resizeTimer=null;
 window.addEventListener('resize',()=>{
- if(layoutMode!=='rows'||curPage!=='home')return;
+ if(curPage!=='home')return;
  clearTimeout(resizeTimer);
  resizeTimer=setTimeout(()=>{
   const w=$('grid').clientWidth;
@@ -3782,7 +3825,7 @@ async function editTags(){lbGridDirty=true;const i=shown[cur];const t=prompt('�
  await load();const x=shown.findIndex(v=>v.id===i.id);
  if(x>=0){cur=x;refreshLbInfo()}else toast('已保存（当前筛选下不显示，详情保持）')}
 /* ---- temporary share links ---- */
-let shareDays=7,shareDl=false,shareBusy=false,shareImageId=null,sharePkgId=null;
+let shareDays=7,shareDl=false,shareBusy=false,shareImageId=null,sharePkgId=null,shareIds=null;
 let sharesCache=[],sharesOpen=false;
 function setShareDays(d){shareDays=d;
  document.querySelectorAll('#sharedays button').forEach(b=>
@@ -3790,7 +3833,7 @@ function setShareDays(d){shareDays=d;
 function toggleShareDl(){shareDl=!shareDl;const b=$('sharedl');
  b.classList.toggle('on',shareDl);
  b.setAttribute('aria-checked',String(shareDl))}
-function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;sharePkgId=null;
+function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;sharePkgId=null;shareIds=null;
  $('sharetitle').textContent='分享这张图';
  $('sharedesc').textContent='生成临时链接，对方免登录只能看这一张图的预览，不含提示词等信息。';
  $('sharedltitle').textContent='允许下载原图';
@@ -3799,9 +3842,9 @@ function openShare(){const i=shown[cur];if(!i)return;shareImageId=i.id;sharePkgI
  setShareDays(7);
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
- $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
+ $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
-function openPkgShare(id){sharePkgId=id;shareImageId=null;
+function openPkgShare(id){sharePkgId=id;shareImageId=null;shareIds=null;
  $('sharetitle').textContent='分享发布包';
  $('sharedesc').textContent='生成临时链接，对方免登录可看包内全部图片预览和文案，不含提示词等信息。';
  $('sharedltitle').textContent='允许下载 ZIP';
@@ -3810,16 +3853,33 @@ function openPkgShare(id){sharePkgId=id;shareImageId=null;
  setShareDays(7);
  if(shareDl)toggleShareDl();
  $('sharelinkrow').style.display='none';$('sharelink').value='';
- $('sharehint').textContent='链接只在生成时显示一次，请立即复制；到期或撤销后自动失效。';
+ $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
+function openBatchShare(){const ids=[...selected];
+ if(!ids.length){toast('先选中要分享的图片');return}
+ if(ids.length>100){toast('一次最多分享 100 张');return}
+ shareIds=ids;shareImageId=null;sharePkgId=null;
+ $('sharetitle').textContent='分享选中的 '+ids.length+' 张图';
+ $('sharedesc').textContent='生成临时链接，对方免登录可看这 '+ids.length+' 张图的预览，不含提示词、备注等信息。';
+ $('sharedltitle').textContent='允许下载原图';
+ $('sharedlnote').textContent='关闭时对方只能看预览图，无法下载原图。';
+ $('sharelisttitle').textContent='多图分享链接';
+ setShareDays(7);
+ if(shareDl)toggleShareDl();
+ $('sharelinkrow').style.display='none';$('sharelink').value='';
+ $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
+ $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
+async function nativeShare(){const url=$('sharelink').value;if(!url)return;
+ if(navigator.share){try{await navigator.share({title:'分享图片',url})}catch(e){}}
+ else copyText(url,'分享链接已复制')}
 function closeShare(fp){$('sharewrap').classList.remove('show');if(!fp)popLayerEntry('share')}
-async function createShare(){if(shareBusy||(!shareImageId&&!sharePkgId))return;
+async function createShare(){if(shareBusy||(!shareImageId&&!sharePkgId&&!shareIds))return;
  shareBusy=true;const btn=$('sharegen');
  btn.disabled=true;btn.innerHTML='<span class="spin"></span>生成中…';
  try{
-  const r=await api(sharePkgId?'api/packages/'+sharePkgId+'/shares':'api/images/'+shareImageId+'/shares',{method:'POST',
+  const r=await api(shareIds?'api/shares':sharePkgId?'api/packages/'+sharePkgId+'/shares':'api/images/'+shareImageId+'/shares',{method:'POST',
    headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({days:shareDays,allow_download:shareDl})});
+   body:JSON.stringify(shareIds?{image_ids:shareIds,days:shareDays,allow_download:shareDl}:{days:shareDays,allow_download:shareDl})});
   const d=await r.json();
   if(!r.ok){toast('生成失败：'+(d.error||r.status));return}
   /* full link from the current address: directory part of the path
@@ -3827,10 +3887,15 @@ async function createShare(){if(shareBusy||(!shareImageId&&!sharePkgId))return;
   const dir=location.pathname.replace(/[^/]*$/,'');
   $('sharelink').value=location.origin+dir+'s/'+d.token;
   $('sharelinkrow').style.display='flex';
+  $('sharenative').style.display=navigator.share?'':'none';
   $('sharelink').select();
+  /* auto-copy on creation: no second click needed. The create click
+     is the user gesture; clipboard may still fail on HTTP/denied
+     permission, then keep the link selected and say so honestly. */
+  const copied=await copyText($('sharelink').value,null,true);
   $('sharehint').textContent='链接有效期至 '+fmtDateTime(d.share.expires_at)
-   +'，只显示这一次，请立即复制保存。';
-  toast('✓ 分享链接已生成');
+   +'，只显示这一次'+(copied?'，已复制到剪贴板。':'，自动复制失败，请点「复制」。');
+  toast(copied?'✓ 已复制分享链接':'分享链接已生成，请点复制');
   loadShares();
  }catch(e){if(e!==0)toast('生成失败：网络错误，请重试')}
  finally{shareBusy=false;btn.disabled=false;btn.textContent='生成链接'}}
@@ -3967,9 +4032,15 @@ function setPkgBusy(on,btn,label){pkgBusy=on;
   else{b.disabled=false;
    if(b.dataset.label){b.textContent=b.dataset.label;
     delete b.dataset.label}}})}
-async function copyText(t,msg){try{await navigator.clipboard.writeText(t)}
- catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
- toast(msg||'已复制')}
+async function copyText(t,msg,silent){let ok=false;
+ try{if(navigator.clipboard&&window.isSecureContext){
+   await navigator.clipboard.writeText(t);ok=true}}catch(e){}
+ if(!ok){try{const ta=document.createElement('textarea');ta.value=t;
+   ta.style.position='fixed';ta.style.opacity='0';
+   document.body.appendChild(ta);ta.focus();ta.select();
+   ok=document.execCommand('copy');ta.remove()}catch(e){ok=false}}
+ if(!silent)toast(ok?(msg||'已复制'):'复制失败，请手动复制');
+ return ok}
 async function makePackage(ids,btn){if(pkgBusy)return;
  if(!ids.length){toast('先选图片');return}
  setPkgBusy(true,btn,'生成中…');
