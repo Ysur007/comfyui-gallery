@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.8">
+<meta name="gallery-build" content="2026-12-18.9">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -4078,9 +4078,13 @@ function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;syncRej
  lbW=i.width||0;lbH=i.height||0;
  $('lb').style.display='block';document.body.classList.add('lb-open'); /* stage must have size before fitting */
  img.style.width=lbW?lbW+'px':'auto';img.style.height='auto';
+ /* Fit NOW from index dims: waiting for thumb onload races the preview
+    swap (lbLevel flips to 'preview', thumb onload then skips fitting),
+    leaving the PREVIOUS image's transform on this one -- a landscape
+    shot after a portrait/square one renders zoomed, top cropped. */
+ fitTransform();
  img.onload=()=>{if(seq===lbSeq&&lbLevel==='thumb')fitTransform()};
  img.src='thumb/'+i.id;
- if(img.complete&&img.naturalWidth)fitTransform();
  syncOrigBtn();lbLoading('加载预览…');
  swapSrc('preview/'+i.id,'preview',seq,ok=>{
   if(ok){lbLoaded();maybeLoadOrig()}
