@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.12">
+<meta name="gallery-build" content="2026-12-18.13">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -628,6 +628,16 @@ button.cand-gen .spin{border-color:rgba(0,102,204,.25);border-top-color:var(--ac
 .jobthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .jobrow-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 .jobrow-actions:empty{display:none}
+.syncdetail{font-size:12.5px;color:var(--muted);line-height:1.6;margin-top:8px;word-break:break-word}
+.syncdetail .fail{color:#d70015}
+#syncpanel{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:25;width:min(340px,calc(100vw - 28px));background:var(--canvas);border:1px solid var(--line,rgba(0,0,0,.1));border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.22);padding:14px 16px;display:none}
+#syncpanel.show{display:block}
+#syncpanel h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:8px}
+#syncpanel h4 .sp{flex:1}
+#syncpanel .syncdetail{margin-top:4px}
+#syncpanel .jobbar{margin-top:8px}
+#syncpanel .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+@media(max-width:699px){#syncpanel{left:14px;right:14px;width:auto}}
 .modal-wrap{position:fixed;inset:0;z-index:26;background:rgba(0,0,0,.36);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center}
 .modal-wrap.show{display:flex}
 .modal-card{background:var(--canvas);width:min(440px,100%);max-height:88dvh;overflow:auto;border-radius:22px 22px 0 0;padding:26px 24px calc(22px + env(safe-area-inset-bottom));animation:rise .3s cubic-bezier(.22,1,.36,1) both}
@@ -1682,10 +1692,11 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <p class="rep-note" id="repnote"></p>
 <div class="modal-actions"><button onclick="closeReplicate()">取消</button><button class="primary" id="repsubmit" onclick="submitReplicate(this)">开始出图</button></div>
 </div></div>
+<div id="syncpanel" role="status" aria-live="polite"></div>
 <div id="jobcenter" class="modal-wrap" role="dialog" aria-modal="true" aria-labelledby="jobtitle" onclick="if(event.target===this)closeJobCenter()">
 <div class="modal-card rep-card">
 <h3 id="jobtitle">任务中心</h3>
-<p class="rep-sub">复刻 / 变体等后台任务的进度在这里，出完会提醒你</p>
+<p class="rep-sub">复刻 / 变体 / 同步网盘等后台任务的进度在这里，刷新页面也不会丢</p>
 <div id="joblist"></div>
 <div class="modal-actions"><button onclick="closeJobCenter()">关闭</button></div>
 </div></div>
@@ -4456,7 +4467,10 @@ function pkgCard(p){
    <button onclick="downloadPkg('${p.id}',this,'all')">全部 ZIP</button>
    <button onclick="toggleDirect('${p.id}')">GitHub 直连原图</button>
    <button onclick="toggleSingle('${p.id}')">单张下载</button>
+   <button onclick="syncPkgQuark('${p.id}')">同步原图到网盘</button>
   </div>
+  <p class="note" id="pkgquark-${p.id}">夸克网盘：已同步 ${p.quark_synced||0}/${n} 张${(p.quark_synced||0)>=n?'（全部已同步，重复同步会跳过）':'（点「同步原图到网盘」手动同步，去元数据明文）'}</p>
+  <div id="pkgsync-${p.id}"></div>
   <div class="direct-panel" id="single-${p.id}" style="display:none">
    ${p.image_ids.map((id,i)=>`<div class="single-row"><img loading="lazy" src="thumb/${id}" alt=""><span>第 ${i+1} 张</span><span class="sp"></span>
     <button onclick="downloadSingle('${p.id}','${id}','original','',this)">原图</button>
@@ -4668,12 +4682,17 @@ async function toggleDirect(id){
   dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');
    directDrop(id,e.dataTransfer.files)});
  }catch(e){if(e!==0)box.innerHTML='<p class="note">直连状态查询失败：'+esc(e.message||e)+'</p>'}}
+async function syncPkgQuark(id){
+ const p=pkgs.find(v=>v.id===id);if(!p)return;
+ if(!confirmRejected(p.image_ids,'同步到网盘'))return;
+ openQuarkPicker(p.image_ids,{packageId:id})}
 async function syncPkgGithub(id,btn){
  btn.disabled=true;
  try{const r=await api('api/packages/'+id+'/sync-github',{method:'POST',
    headers:{'Content-Type':'application/json'},body:'{}'});
   const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
-  toast(d.queued?'已开始同步 '+d.queued+' 张到 GitHub，稍后刷新查看':'已全部在 GitHub');
+  toast(d.queued?'已开始同步 '+d.queued+' 张到 GitHub，进度看右下角/任务中心':'已全部在 GitHub');
+  if(d.queued){syncPanelDismissed=false;fetchJobs()}
   setTimeout(()=>{const b=$('direct-'+id);if(b){b.style.display='none';toggleDirect(id)}},4000);
  }catch(e){if(e!==0)toast('同步失败：'+(e.message||e))}
  finally{btn.disabled=false}}
@@ -4955,6 +4974,7 @@ function renderGithub(d){const el=$('ghstatus');if(!el)return;
  t+=' · 待回收（已删未释放）'+fmtBytes(d.pending_reclaim_bytes);
  if(d.reclaim_over_1gib)t+=' ⚠️ 已超 1GiB，建议重建仓库回收额度';
  if(d.migrating)t+=' · 迁移中…';
+ if(d.sync_job&&d.sync_job.sync)t+=' · GitHub 同步 '+syncSummaryText(d.sync_job);
  if(d.last_error)t+=' · 最近错误：'+d.last_error;
  el.textContent=t}
 async function loadGithub(){try{const r=await api('api/github/status');renderGithub(await r.json())}catch(e){}}
@@ -4987,6 +5007,7 @@ function renderFilebase(d){const el=$('fbstatus');if(!el)return;
  let t=d.configured?('已配置（Access Key '+d.access_masked+'）'):'尚未配置密钥，未启用第二备份';
  t+=' · 已同步 '+d.synced+' 个密文对象 · 图库加密原图 '+d.total+' 张';
  if(d.syncing)t+=' · 同步中…';
+ if(d.sync_job&&d.sync_job.sync)t+=' · 夸克同步 '+syncSummaryText(d.sync_job);
  if(d.last_run_at)t+=' · 上次同步 '+fmtDateTime(d.last_run_at);
  const r=d.last_result;
  if(r)t+=' · 上次结果：共 '+r.total+'，新传 '+r.uploaded+'，跳过 '+r.skipped+'，失败 '+r.failed;
@@ -5045,14 +5066,14 @@ async function testQuark(btn){const d=await qkPost('api/quark/test',{},btn,'测�
 async function clearQuarkSecret(){if(!confirm('清除已保存的 OpenList 密码和 Token？（已同步到夸克的图片不受影响）'))return;
  const d=await qkPost('api/quark/settings',{clear_secret:true},null);
  if(d&&d.ok){renderQuark(d);toast('密码 / Token 已清除')}}
-let qkPick={ids:[],path:'/',parent:'/',loading:false};
-async function openQuarkPicker(ids){
+let qkPick={ids:[],path:'/',parent:'/',loading:false,packageId:''};
+async function openQuarkPicker(ids,opts){
  if(!ids||!ids.length)return;
  let st=null;
  try{const r=await api('api/quark/status');st=await r.json()}catch(e){}
  if(!st||!st.configured){toast('尚未配置夸克备份，请先去设置里填 OpenList');goPage('settings','quark');return}
  qkPick={ids:[...ids],path:st.last_target_dir||st.remote_dir||'/',
-  parent:'/',loading:false};
+  parent:'/',loading:false,packageId:(opts&&opts.packageId)||''};
  $('qkpicksub').textContent='把 '+ids.length+' 张明文原图（已清理元数据）同步到夸克，选择存放位置';
  $('qkdate').checked=st.last_date_subfolder!==false;
  $('qksetdef').checked=false;setField('qknewname','');
@@ -5108,13 +5129,15 @@ async function qkPickMkdir(){
 async function qkPickConfirm(btn){
  const d=await qkPost('api/quark/sync',{image_ids:qkPick.ids,
   target_dir:qkPick.path,date_subfolder:$('qkdate').checked,
+  package_id:qkPick.packageId||'',
   set_default:$('qksetdef').checked},btn,'启动中…');
  if(!d)return;
  if(d.configured===false){closeQuarkPicker();
   toast('尚未配置夸克备份，请先去设置里填 OpenList');
   goPage('settings','quark');return}
  if(d.ok){closeQuarkPicker();qkSyncWatch=!!d.started;renderQuark(d);
-  toast(d.started?'已开始同步到夸克，完成后会提示结果':'夸克同步已在进行中，请等它完成');
+  toast(d.started?'已开始同步到夸克，进度看右下角/任务中心':'夸克同步已在进行中，进度看右下角/任务中心');
+  syncPanelDismissed=false;fetchJobs();
   if(d.started&&!qkPoll)qkPoll=setInterval(loadQuark,4000)}}
 async function syncQuarkSelected(btn){if(selected.size)openQuarkPicker([...selected])}
 function syncQuarkCurrent(btn){const i=shown[cur];if(i)openQuarkPicker([i.id])}
@@ -5533,7 +5556,49 @@ addEventListener('scroll',()=>{
 
 /* ---- background jobs: job center + replicate/variant ---- */
 let jobsCache=[],jobsTimer=null,jobSeenStatus={},jobsFirstLoad=true;
-const JOB_TYPE_LABEL={replicate:'复刻出图',variant:'变体出图',edit:'AI 编辑',tag:'AI 打标',semantic:'语义索引'};
+const JOB_TYPE_LABEL={replicate:'复刻出图',variant:'变体出图',edit:'AI 编辑',tag:'AI 打标',semantic:'语义索引',quark_sync:'同步到夸克',github_sync:'同步到 GitHub'};
+let syncPanelDismissed=false;
+function isSyncJob(j){return j.type==='quark_sync'||j.type==='github_sync'}
+function fmtEta(sec){if(sec===null||sec===undefined)return'';
+ if(sec<60)return '约 '+Math.max(1,sec)+' 秒';
+ if(sec<3600)return '约 '+Math.round(sec/60)+' 分钟';
+ return '约 '+(sec/3600).toFixed(1)+' 小时'}
+function syncSummaryText(j){const s=j.sync||{};
+ let t=(s.percent??j.progress??0)+'%（'+(s.processed||0)+'/'+(s.total||0)+'）';
+ if(s.uploaded)t+=' 新传 '+s.uploaded;
+ if(s.skipped)t+=' 跳过 '+s.skipped;
+ if(s.failed)t+=' 失败 '+s.failed;
+ return t}
+function syncDetailHtml(j){const s=j.sync;if(!s)return'';
+ const active=j.status==='queued'||j.status==='running';
+ let h='<div class="syncdetail">'+syncSummaryText(j);
+ if(s.bytes_total)h+=' · '+fmtBytes(s.bytes_done||0)+' / '+fmtBytes(s.bytes_total);
+ if(active&&s.current)h+='<br>正在同步：'+esc(s.current);
+ if(active&&s.speed_bps)h+=' · '+fmtBytes(s.speed_bps)+'/s';
+ if(active&&s.eta_seconds)h+=' · 还需 '+fmtEta(s.eta_seconds);
+ if(s.target_dir)h+='<br>目标：'+esc(s.target_dir);
+ const fails=(s.results||[]).filter(r=>r.status==='failed');
+ if(fails.length)h+='<br><span class="fail">失败：'+fails.slice(0,3).map(r=>esc(r.name)+(r.error?'（'+esc(r.error)+'）':'')).join('；')+(fails.length>3?' 等 '+fails.length+' 张':'')+'</span>';
+ return h+'</div>'}
+function renderSyncPanel(){
+ const el=$('syncpanel');if(!el)return;
+ const active=jobsCache.filter(j=>isSyncJob(j)&&(j.status==='queued'||j.status==='running'));
+ const pkgJobs={};
+ for(const j of jobsCache){if(isSyncJob(j)&&j.sync&&j.sync.package_id&&!pkgJobs[j.sync.package_id])pkgJobs[j.sync.package_id]=j}
+ document.querySelectorAll('[id^="pkgsync-"]').forEach(box=>{
+  const j=pkgJobs[box.id.slice(8)];
+  box.innerHTML=j?('<div class="jobbar"><div class="jobfill" style="width:'+Math.max(0,Math.min(100,(j.sync&&j.sync.percent)||j.progress||0))+'%"></div></div>'+syncDetailHtml(j)):''});
+ if(!active.length||syncPanelDismissed){el.classList.remove('show');el.innerHTML='';return}
+ const j=active[0],s=j.sync||{};
+ el.innerHTML='<h4>'+esc(JOB_TYPE_LABEL[j.type]||'同步')+'<span class="sp"></span>'
+  +'<span class="jobstatus">'+(s.percent??j.progress??0)+'%</span></h4>'
+  +'<div class="jobbar"><div class="jobfill" style="width:'+Math.max(0,Math.min(100,s.percent??j.progress??0))+'%"></div></div>'
+  +syncDetailHtml(j)
+  +'<div class="row"><button class="ghost" onclick="dismissSyncPanel()">收起</button>'
+  +'<button class="ghost" onclick="openJobCenter()">任务中心</button>'
+  +'<button onclick="cancelJob(\''+j.id+'\',this)">取消同步</button></div>';
+ el.classList.add('show')}
+function dismissSyncPanel(){syncPanelDismissed=true;renderSyncPanel()}
 const JOB_STATUS_LABEL={queued:'排队中',running:'进行中',done:'已完成',failed:'失败',cancelled:'已取消'};
 function jobsActive(){return jobsCache.some(j=>j.status==='queued'||j.status==='running')}
 function syncJobsBadge(){const b=$('jobsbadge');if(!b)return;
@@ -5545,10 +5610,11 @@ async function fetchJobs(){
   const d=await r.json();const next=d.jobs||[];
   for(const j of next){const prev=jobSeenStatus[j.id];
    if(!jobsFirstLoad&&prev&&(prev==='queued'||prev==='running')){
-    if(j.status==='done'){toast('✓ '+(j.label||JOB_TYPE_LABEL[j.type]||'任务')+'，在图库里能看到新图');load()}
-    else if(j.status==='failed')toast('任务失败：'+(j.error||'未知错误'))}
+    if(j.status==='done'&&isSyncJob(j)){toast('✓ '+(JOB_TYPE_LABEL[j.type]||'同步')+'完成：'+syncSummaryText(j));if(curPage==='packages')loadPkgs()}
+    else if(j.status==='done'){toast('✓ '+(j.label||JOB_TYPE_LABEL[j.type]||'任务')+'，在图库里能看到新图');load()}
+    else if(j.status==='failed')toast((isSyncJob(j)?'同步失败：':'任务失败：')+(j.error||syncSummaryText(j)||'未知错误'))}
    jobSeenStatus[j.id]=j.status}
-  jobsFirstLoad=false;jobsCache=next;syncJobsBadge();
+  jobsFirstLoad=false;jobsCache=next;syncJobsBadge();renderSyncPanel();
   if($('jobcenter').classList.contains('show'))renderJobList();
   if(jobsActive()&&!jobsTimer)
    jobsTimer=setInterval(fetchJobs,2000);
@@ -5568,11 +5634,12 @@ function jobRowHtml(j){
    <span class="jobstatus st-${esc(j.status)}">${JOB_STATUS_LABEL[j.status]||esc(j.status)}</span>
    <small>${esc(j.label||'')} · ${fmtDateTime(j.created_at)}${j.error?' · '+esc(j.error):''}</small>
   </div></div>
-  ${active?`<div class="jobbar"><div class="jobfill" style="width:${Math.max(0,Math.min(100,j.progress||0))}%"></div></div>`:''}
+  ${(active||isSyncJob(j))?`<div class="jobbar"><div class="jobfill" style="width:${Math.max(0,Math.min(100,j.progress||0))}%"></div></div>`:''}
+  ${isSyncJob(j)?syncDetailHtml(j):''}
   ${results?`<div class="jobresults">${results}</div>`:''}
   <div class="jobrow-actions">
    ${active?`<button onclick="cancelJob('${j.id}',this)">取消</button>`:''}
-   ${(j.status==='failed'||j.status==='cancelled')?`<button class="primary" onclick="retryJob('${j.id}',this)">重试</button>`:''}
+   ${((j.status==='failed'||j.status==='cancelled')||(isSyncJob(j)&&j.sync&&j.sync.failed&&!active))?`<button class="primary" onclick="retryJob('${j.id}',this)">${isSyncJob(j)?'重试失败文件':'重试'}</button>`:''}
    ${(j.type==='edit'&&j.status==='done'&&j.source_image_id&&(j.result_image_ids||[]).length)?`<button class="primary" onclick="compareJobEdit('${j.source_image_id}','${j.result_image_ids[0]}')">前后对比</button>`:''}
   </div></div>`}
 async function compareJobEdit(srcId,resultId){
