@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.14"
+BUILD = "2026-12-18.15"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -58,6 +58,24 @@ API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
 PREFERENCES_FILE = os.path.join(BASE, "preferences.json")
 FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
 EMBEDDINGS_FILE = os.path.join(BASE, "embeddings.json")
+
+# Gallery dates (ingest date, Quark date subfolders) follow the
+# user's timezone, not the server's: altare runs UTC, so images
+# ingested 00:00-08:00 CST were filed under the previous day and a
+# 16-image sync split 8/8 across two date folders (2026-12-18 bug).
+try:
+    from zoneinfo import ZoneInfo
+    GALLERY_TZ = ZoneInfo(os.environ.get("GALLERY_TIMEZONE",
+                                         "Asia/Shanghai"))
+except Exception:
+    import datetime as _dt
+    GALLERY_TZ = _dt.timezone(_dt.timedelta(hours=8))
+
+def gallery_date(ts=None):
+    """YYYY-MM-DD in the gallery timezone for an epoch timestamp."""
+    import datetime as _dt
+    return _dt.datetime.fromtimestamp(
+        ts or time.time(), GALLERY_TZ).strftime("%Y-%m-%d")
 JOBS_FILE = os.path.join(BASE, "jobs.json")
 QUOTA_BYTES = 15 * 1024**3
 TRASH_KEEP_DAYS = 30
@@ -769,7 +787,8 @@ class SyncProgress:
         self.current = str(name or "")[:200]
         self.push()
 
-    def record(self, iid, name, status, nbytes=0, error=""):
+    def record(self, iid, name, status, nbytes=0, error="",
+               reason="", remote_path=""):
         if status == "uploaded":
             self.uploaded += 1
         elif status == "skipped":
@@ -781,7 +800,9 @@ class SyncProgress:
         self.results.append(
             {"id": iid, "name": str(name or "")[:200],
              "status": status, "bytes": int(nbytes or 0),
-             "error": str(error or "")[:300]})
+             "error": str(error or "")[:300],
+             "reason": str(reason or "")[:200],
+             "remote_path": str(remote_path or "")[:500]})
         self.push()
 
     def finish(self, cancelled=False, fatal=""):
@@ -1849,16 +1870,26 @@ def qk_ensure_dir(path, cfg=None):
             if "exist" not in str(e).lower() and "已存在" not in str(e):
                 raise
 
+def _qk_remote_hash_matches(info, blob):
+    """True only when OpenList reports a content hash for the remote
+    object and it matches blob (sha256/sha1/md5 in hashinfo).
+    Same name + same size is NOT proof of same content."""
+    hi = (info or {}).get("hashinfo") or {}
+    if not isinstance(hi, dict):
+        return False
+    for algo in ("sha256", "sha1", "md5"):
+        want = str(hi.get(algo) or "").lower()
+        if want and hashlib.new(algo, blob).hexdigest() == want:
+            return True
+    return False
+
 def qk_upload_blob(remote_path, blob, cfg=None):
-    """Upload one plaintext, metadata-stripped original unless a same-size object is
-    already there. Returns 'uploaded' or 'skipped'; verifies the
-    remote size after upload. Caller ensures the parent directory."""
+    """Upload one plaintext, metadata-stripped original and verify
+    the remote size afterwards. Always uploads: the skip decision
+    (verified same content in the exact destination) is the
+    caller's, never a same-name/same-size guess here."""
     cfg = cfg or qk_settings()
     remote_path = qk_sanitize_remote_path(remote_path, default="/")
-    info = qk_fs_get(remote_path, cfg=cfg)
-    if info is not None and not info.get("is_dir") \
-            and int(info.get("size") or -1) == len(blob):
-        return "skipped"
     last = None
     for attempt in range(3):
         try:
@@ -1885,10 +1916,15 @@ def qk_remote_path(item, cfg=None, target_dir=None, date_subfolder=True):
     cfg = cfg or qk_settings()
     base = qk_sanitize_remote_path(target_dir or cfg["remote_dir"],
                                    default="/")
-    date = _qk_safe_segment(item.get("date") or "", "")
-    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
-        date = time.strftime("%Y-%m-%d",
-                             time.localtime(item.get("uploaded_at") or time.time()))
+    # Date folder = image ingest date in the gallery timezone.
+    # item["date"] was stamped in server time (UTC on altare), so
+    # early-morning CST images landed in yesterday's folder.
+    if item.get("uploaded_at"):
+        date = gallery_date(item["uploaded_at"])
+    else:
+        date = _qk_safe_segment(item.get("date") or "", "")
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+            date = gallery_date()
     ext = os.path.splitext(item.get("relpath") or "")[1].lower()
     name = _qk_safe_segment(item.get("original_name") or "",
                             item["id"] + (ext or ".png"))
@@ -2008,32 +2044,64 @@ def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
                     remote = qk_remote_path(item, cfg, dest,
                                             date_subfolder)
                     rec = state["synced"].get(iid) or {}
+                    recorded = ""
                     if rec.get("sha256") == sha and rec.get("remote_path"):
                         # reuse the recorded path only when it is in
                         # the same destination folder; choosing a
                         # new location copies there instead
-                        recorded = qk_sanitize_remote_path(
+                        cand = qk_sanitize_remote_path(
                             rec["remote_path"], default="/")
-                        if (recorded.rsplit("/", 1)[0] or "/") == \
+                        if (cand.rsplit("/", 1)[0] or "/") == \
                                 (remote.rsplit("/", 1)[0] or "/"):
-                            remote = recorded
-                    else:
-                        # same name, different content: keep both
-                        info = qk_fs_get(remote, cfg=cfg)
-                        if info is not None and not info.get("is_dir") \
-                                and (int(info.get("size") or -1) != len(data)
-                                     or (rec.get("sha256")
-                                         and rec["sha256"] != sha)):
-                            stem, ext = os.path.splitext(remote)
-                            remote = "%s-%s%s" % (stem, iid[:8], ext)
+                            recorded = cand
+                            remote = cand
                     parent = remote.rsplit("/", 1)[0] or "/"
                     if parent not in ensured:
                         qk_ensure_dir(parent, cfg=cfg)
                         ensured.add(parent)
-                    outcome = qk_upload_blob(remote, data, cfg=cfg)
+                    # Skip ONLY on verified same content in the exact
+                    # destination: remote hash match, or our own sync
+                    # record (same sha, same path) + size still there.
+                    # Same name with anything else = a different image
+                    # squatting on the name: rename, never skip/overwrite.
+                    outcome = reason = ""
+                    info = qk_fs_get(remote, cfg=cfg)
+                    if info is not None and not info.get("is_dir"):
+                        if _qk_remote_hash_matches(info, data):
+                            outcome, reason = "skipped", "已在目标文件夹（内容一致）"
+                        elif recorded and remote == recorded and \
+                                int(info.get("size") or -1) == len(data):
+                            outcome, reason = "skipped", "已同步过（记录核实）"
+                        else:
+                            stem, ext = os.path.splitext(remote)
+                            base_remote = "%s-%s%s" % (stem, iid[:8], ext)
+                            remote, n = base_remote, 2
+                            while True:
+                                alt = qk_fs_get(remote, cfg=cfg)
+                                if alt is None or alt.get("is_dir"):
+                                    break
+                                if _qk_remote_hash_matches(alt, data) or \
+                                        (recorded and remote == recorded
+                                         and int(alt.get("size") or -1)
+                                         == len(data)):
+                                    outcome, reason = ("skipped",
+                                        "已在目标文件夹（改名副本，内容一致）")
+                                    break
+                                stem2, ext2 = os.path.splitext(base_remote)
+                                remote = "%s-%d%s" % (stem2, n, ext2)
+                                n += 1
+                            if not outcome:
+                                reason = "同名不同图，已改名上传"
+                    if not outcome:
+                        parent = remote.rsplit("/", 1)[0] or "/"
+                        if parent not in ensured:
+                            qk_ensure_dir(parent, cfg=cfg)
+                            ensured.add(parent)
+                        outcome = qk_upload_blob(remote, data, cfg=cfg)
                     result[outcome] += 1
                     prog.record(iid, item.get("original_name") or iid,
-                                outcome, len(data))
+                                outcome, len(data), reason=reason,
+                                remote_path=remote)
                     _qk_record(iid, remote, len(data), sha)
                     state = _qk_load_state()
                 except Exception as e:
@@ -2066,6 +2134,23 @@ def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
             QK_LOCK.release()
     threading.Thread(target=run, daemon=True).start()
     return job_id
+
+def annotate_sync_state(items):
+    """Copies of items with per-image sync badges for the UI:
+    quark_sync {remote_path, at} from the sync record (only ever
+    written on verified upload/skip), github_sync bool from the
+    LFS oid. Historical records backfill the badge automatically."""
+    synced = (_qk_load_state().get("synced") or {})
+    out = []
+    for i in items:
+        i = dict(i)
+        rec = synced.get(i.get("id")) or {}
+        i["quark_sync"] = ({"remote_path": rec.get("remote_path", ""),
+                            "at": rec.get("at")}
+                           if rec.get("remote_path") else None)
+        i["github_sync"] = bool((i.get("lfs") or {}).get("oid"))
+        out.append(i)
+    return out
 
 def qk_status():
     cfg = qk_settings()
@@ -4444,7 +4529,7 @@ def ingest_image(orig, data, fields):
     category = fields.get("category", "") or classify(prompt, orig)
     tags = [t.strip() for t in re.split(r"[,，]", fields.get("tags", ""))
             if t.strip()]
-    date = time.strftime("%Y-%m-%d")
+    date = gallery_date()
     ext = os.path.splitext(orig)[1].lower() or ".png"
     if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"): ext = ".png"
     iid = secrets.token_hex(8)
@@ -5752,6 +5837,8 @@ class H(BaseHTTPRequestHandler):
                 item.get("evaluation", ""), str) else "",
             "note": item.get("note", "") if isinstance(
                 item.get("note", ""), str) else "",
+            "quark_sync": (annotate_sync_state([item])[0]["quark_sync"]),
+            "github_sync": bool((item.get("lfs") or {}).get("oid")),
             "ai_tagged_at": item.get("ai_tagged_at"),
             "ai_note_suggestion": item.get("ai_note_suggestion"),
             "date": item.get("date", ""),
@@ -7324,7 +7411,7 @@ class H(BaseHTTPRequestHandler):
             with INDEX_LOCK:
                 items = sorted((i for i in load_json(INDEX, []) if not i.get("deleted_at")),
                                key=lambda i: i["uploaded_at"], reverse=True)
-            return self.send_json({"items": items})
+            return self.send_json({"items": annotate_sync_state(items)})
         if path == "/api/images/changes":
             # lightweight live-refresh poll: client sends its newest
             # uploaded_at watermark + known total, server returns only
@@ -7347,7 +7434,7 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({
                 "total": len(items),
                 "latest": items[0]["uploaded_at"] if items else 0,
-                "items": new})
+                "items": annotate_sync_state(new)})
         if path == "/api/sync/jobs":
             if not self.read_auth_ok():
                 return self.send_json({"error": "unauthorized"}, 401)
