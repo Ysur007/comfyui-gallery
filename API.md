@@ -835,8 +835,10 @@ note_suggestion, category_suggestion}`。AI 标签与现有标签合并去重，
 `query`/`image_id` 需且只能填一个，`limit` 1–200。返回
 `{ok, results: [{item, score}]}`，按余弦相似度降序，`score` 为 -1~1。
 前提：网页设置里已打开语义搜索开关、填了 Embedding 模型名并重建过索引；
-未开启/未配置返回 422 并说明原因。索引文本为提示词+标签+备注+分类+模型名，
-通过你配置的服务商 `/embeddings` 接口生成向量（只发送文本）。
+未开启/未配置返回 422 并说明原因。索引文本为提示词+标签+评价+备注+分类+模型名，
+通过独立的语义服务地址（`semantic_base_url`，留空跟随 AI 服务商地址；
+本地部署可用 `deploy/semantic-embed/` 的 bge-small-zh ONNX 服务，
+127.0.0.1 无需 Key）的 `/embeddings` 接口生成向量（只发送文本）。
 
 ### GET /semantic/status
 

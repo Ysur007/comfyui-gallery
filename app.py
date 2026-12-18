@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.7"
+BUILD = "2026-12-18.8"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -2573,7 +2573,10 @@ def ai_settings():
             "ai_auto_tag": cfg.get("ai_auto_tag") is True,
             "semantic_enabled": cfg.get("semantic_enabled") is True,
             "embedding_model": cfg.get("embedding_model")
-            if isinstance(cfg.get("embedding_model"), str) else ""}
+            if isinstance(cfg.get("embedding_model"), str) else "",
+            "semantic_base_url": cfg.get("semantic_base_url")
+            if isinstance(cfg.get("semantic_base_url"), str) else "",
+            "semantic_api_key": cfg.get("semantic_api_key") or ""}
 
 # ---- ComfyUI sources (notebook addresses; they change, there can be many) ----
 # The puller may run on another host; it fetches this list each cycle with the upload token and reports per-source status back.
@@ -2741,13 +2744,21 @@ def save_ai_settings(base_url, model, api_key, style=None, extra=None):
            "style": style if isinstance(style, dict) else cur["style"],
            "ai_auto_tag": cur["ai_auto_tag"],
            "semantic_enabled": cur["semantic_enabled"],
-           "embedding_model": cur["embedding_model"]}
+           "embedding_model": cur["embedding_model"],
+           "semantic_base_url": cur["semantic_base_url"],
+           "semantic_api_key": cur["semantic_api_key"]}
     if isinstance(extra, dict):
         for k in ("ai_auto_tag", "semantic_enabled"):
             if isinstance(extra.get(k), bool):
                 cfg[k] = extra[k]
         if isinstance(extra.get("embedding_model"), str):
             cfg["embedding_model"] = extra["embedding_model"].strip()[:100]
+        if isinstance(extra.get("semantic_base_url"), str):
+            cfg["semantic_base_url"] = extra["semantic_base_url"].strip().rstrip("/")[:300]
+        if isinstance(extra.get("semantic_api_key"), str) and extra["semantic_api_key"].strip():
+            cfg["semantic_api_key"] = extra["semantic_api_key"].strip()[:300]
+        if extra.get("clear_semantic_key"):
+            cfg["semantic_api_key"] = ""
     tmp = AI_CONFIG + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(cfg, f, ensure_ascii=False)
@@ -3031,8 +3042,21 @@ def _run_tag_job(job_id):
     ids = (job.get("params") or {}).get("ids") or []
     _ai_tag_batch_worker(job_id, ids)
 
+LOCAL_SEMANTIC_BASE = "http://127.0.0.1:8199/v1"
+LOCAL_SEMANTIC_MODEL = "bge-small-zh-v1.5"
+
+def semantic_cfg(cfg=None):
+    """Semantic search has its OWN endpoint/key so a local embedding
+    service never hijacks AI tagging/copy (which keep base_url/api_key).
+    Empty semantic fields fall back to the shared provider for old setups."""
+    cfg = dict(cfg or ai_settings())
+    if (cfg.get("semantic_base_url") or "").strip():
+        cfg["base_url"] = cfg["semantic_base_url"].strip()
+        cfg["api_key"] = (cfg.get("semantic_api_key") or "").strip()
+    return cfg
+
 def semantic_provider(cfg=None):
-    return semantic_mod.OpenAIEmbeddingProvider(cfg or ai_settings())
+    return semantic_mod.OpenAIEmbeddingProvider(semantic_cfg(cfg))
 
 def semantic_status():
     cfg = ai_settings()
@@ -3056,8 +3080,8 @@ def semantic_status():
             "indexed": indexed, "total": len(items),
             "rebuild": job,
             "hint": ("" if provider.configured() else
-                     "尚未配置 Embedding 模型：到设置 → AI 文案里"
-                     "填写 API Key 和 Embedding 模型名")}
+                     "尚未配置语义搜索：到设置 → AI 设置里填语义服务"
+                     "地址和 Embedding 模型名，或点「使用本地语义服务」")}
 
 def semantic_index_items(items, job_id=None):
     """Embed + store vectors for items (chunked). Returns count."""
@@ -6977,6 +7001,8 @@ class H(BaseHTTPRequestHandler):
                                    "ai_auto_tag": cfg["ai_auto_tag"],
                                    "semantic_enabled": cfg["semantic_enabled"],
                                    "embedding_model": cfg["embedding_model"],
+                                   "semantic_base_url": cfg["semantic_base_url"],
+                                   "semantic_configured": bool(cfg["semantic_api_key"]),
                                    "configured": bool(key),
                                    "masked": ("••••" + key[-4:]) if len(key) >= 4 else ("••••" if key else "")})
         if path == "/api/semantic/status":
@@ -7912,7 +7938,7 @@ class H(BaseHTTPRequestHandler):
             if d.get("clear_key"): key = ""
             elif (d.get("api_key") or "").strip(): key = d["api_key"].strip()
             else: key = cur["api_key"]
-            if not re.match(r"^https?://", base):
+            if base and not re.match(r"^https?://", base):
                 return self.send_json({"error": "Base URL 需以 http(s):// 开头"}, 400)
             style = cur["style"]
             if isinstance(d.get("style"), dict):
@@ -7932,6 +7958,17 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json(
                         {"error": "embedding_model 格式不对"}, 400)
                 extra["embedding_model"] = d["embedding_model"]
+            if "semantic_base_url" in d:
+                if not isinstance(d["semantic_base_url"], str) or len(d["semantic_base_url"]) > 300:
+                    return self.send_json({"error": "semantic_base_url 格式不对"}, 400)
+                sb = d["semantic_base_url"].strip()
+                if sb and not re.match(r"^https?://", sb):
+                    return self.send_json({"error": "语义服务地址需以 http(s):// 开头"}, 400)
+                extra["semantic_base_url"] = sb
+            if isinstance(d.get("semantic_api_key"), str):
+                extra["semantic_api_key"] = d["semantic_api_key"]
+            if d.get("clear_semantic_key"):
+                extra["clear_semantic_key"] = True
             save_ai_settings(base, model, key, style, extra)
             return self.send_json({"ok": True, "configured": bool(key)})
         m = re.match(r"^/api/packages/([0-9a-f]+)/candidates$", path)
