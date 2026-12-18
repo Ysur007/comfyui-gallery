@@ -138,15 +138,24 @@ class EmbeddingStore:
         self.path = path
         self.lock = threading.Lock()
         self._data = None  # lazy cache; file is the source of truth
+        self._mtime = None
 
     def _load_locked(self):
-        if self._data is None:
+        # Reload when the file changed under us (another process rebuilt
+        # the index): a stale cache put_many would silently drop vectors.
+        try:
+            mtime = os.path.getmtime(self.path)
+        except OSError:
+            mtime = None
+        if self._data is None or mtime != self._mtime:
             try:
                 with open(self.path, encoding="utf-8") as f:
                     data = json.load(f)
                 self._data = data if isinstance(data, dict) else {}
             except Exception:
-                self._data = {}
+                if self._data is None:
+                    self._data = {}
+            self._mtime = mtime
         return self._data
 
     def _save_locked(self):
@@ -154,6 +163,10 @@ class EmbeddingStore:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self._data, f)
         os.replace(tmp, self.path)
+        try:
+            self._mtime = os.path.getmtime(self.path)
+        except OSError:
+            self._mtime = None
 
     def get(self, image_id):
         with self.lock:
