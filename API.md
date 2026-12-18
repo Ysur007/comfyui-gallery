@@ -195,6 +195,7 @@ curl https://gallery.example.com/api/v1/health
 | `has_note` | `1` 只看有备注，`0` 只看无备注 |
 | `category` | 分类名，如 `动漫` |
 | `favorite` | `1` 只看收藏 |
+| `rejected` | `1` 只看废图，`0` 隐藏废图 |
 | `group_id` | 收藏分组 id，只看该组图片；`none` = 已收藏但未分组；未知 id 返回 404 |
 | `min_rating` | 只看评分 ≥ 该值（0-5）；`sort=rating_desc` 按评分排序 |
 | `rating` | 只看评分恰好等于该值（0-5） |
@@ -268,7 +269,7 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`evaluation`（用户评价）与 `note`（备注，AI 打标写这里），均为字符串、至多 2000 字、可含换行、私有字段不出现在公开分享页；旧客户端传 `note` 即写新备注，评价请改传 `evaluation`。类型或取值不对返回 400。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`rejected`（废图标识，布尔，默认 false，不自动删除）、`evaluation`（用户评价）与 `note`（备注，AI 打标写这里），均为字符串、至多 2000 字、可含换行、私有字段不出现在公开分享页；旧客户端传 `note` 即写新备注，评价请改传 `evaluation`。类型或取值不对返回 400。
 
 **收藏分组规则（服务端强制）**：`group_ids` 非空时图片自动收藏（同一请求里即使带 `favorite: false` 也以分组为准）；`favorite: false` 会把图片移出**全部**分组（`group_ids` 清空）。
 

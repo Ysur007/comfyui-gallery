@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.5"
+BUILD = "2026-12-18.7"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3993,6 +3993,10 @@ def validate_image_patch(patch):
         if err:
             return None, err
         clean["group_ids"] = gids
+    if "rejected" in patch:
+        if not isinstance(patch["rejected"], bool):
+            return None, "rejected must be a boolean"
+        clean["rejected"] = patch["rejected"]
     if "rating" in patch:
         if valid_rating(patch["rating"]) is None:
             return None, "rating must be an integer 0-5"
@@ -4057,6 +4061,8 @@ def apply_image_patch(item, clean):
             item["group_ids"] = []
     if "rating" in clean:
         item["rating"] = clean["rating"]
+    if "rejected" in clean:
+        item["rejected"] = clean["rejected"]
     if "note" in clean:
         item["note"] = clean["note"]
     if "evaluation" in clean:
@@ -4126,7 +4132,7 @@ def ingest_image(orig, data, fields):
     item = {"id": iid, "original_name": orig, "relpath": rel,
             "category": category, "tags": tags, "prompt": prompt,
             "date": date, "size": len(data), "width": w, "height": h,
-            "uploaded_at": int(time.time()), "favorite": False, "rating": 0, "note": "", "evaluation": "",
+            "uploaded_at": int(time.time()), "favorite": False, "rating": 0, "rejected": False, "note": "", "evaluation": "",
             "group_ids": [],
             "sha256": digest, "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
@@ -4670,7 +4676,7 @@ def openapi_spec():
                         "rating_desc"], "default": "newest"})]]),
                     "post": op("Upload image (multipart)", "write")},
         "/images/{id}": {"get": op("Image detail"),
-                         "patch": op("Update tags/category/favorite/rating (0-5)/evaluation+note (each <=2000 chars, private)/"
+                         "patch": op("Update tags/category/favorite/rating (0-5)/evaluation+note (each <=2000 chars, private)/rejected (bool)/"
                          "group_ids (joining a group auto-"
                          "favorites; favorite=false clears "
                          "group_ids)", "write"),
@@ -4700,7 +4706,7 @@ def openapi_spec():
             "trashed ids are reported in 'missing', not an error",
             "write")},
         "/images/batch-patch": {"post": op(
-            "Batch update {ids, tags?/category?/favorite?/rating?/evaluation?/note?/"
+            "Batch update {ids, tags?/category?/favorite?/rating?/evaluation?/note?/rejected?/"
             "group_ids?}; "
             "validated like PATCH /images/{id}; missing ids "
             "reported in 'missing'", "write")},
@@ -5340,6 +5346,7 @@ class H(BaseHTTPRequestHandler):
             "favorite": bool(item.get("favorite")),
             "group_ids": group_ids_of(item),
             "rating": rating_of(item),
+            "rejected": bool(item.get("rejected")),
             "parent_id": item.get("parent_id"),
             "edit_of": item.get("edit_of"),
             "edit_tool": item.get("edit_tool"),
@@ -5523,6 +5530,13 @@ class H(BaseHTTPRequestHandler):
                     _want = q1(_f) in ("1", "true", "yes")
                     items = [i for i in items
                              if bool(str(i.get(_key) or "").strip()) == _want]
+            if q1("rejected"):
+                if q1("rejected") not in ("1", "true", "yes", "0", "false", "no"):
+                    return self.api_error(
+                        "bad_request", "rejected must be 1 or 0", 400)
+                _want = q1("rejected") in ("1", "true", "yes")
+                items = [i for i in items
+                         if bool(i.get("rejected")) == _want]
             if q1("favorite"):
                 if q1("favorite") not in ("1", "true", "yes"):
                     return self.api_error(
@@ -5703,7 +5717,7 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error("bad_request", "invalid JSON", 400)
             extra = {"delete": (),
                      "patch": ("tags", "category", "favorite",
-                               "rating", "group_ids", "evaluation", "note"),
+                               "rating", "group_ids", "evaluation", "note", "rejected"),
                      "zip": ("metadata",)}[
                          sub.rsplit("-", 1)[1]]
             ids, err = validate_batch_ids(body, extra)
@@ -5731,7 +5745,7 @@ class H(BaseHTTPRequestHandler):
                     return self.api_error(
                         "bad_request",
                         "at least one of tags/category/favorite/"
-                        "rating/group_ids/evaluation/note required", 400)
+                        "rating/group_ids/evaluation/note/rejected required", 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.api_error("bad_request", err, 400)
@@ -5948,6 +5962,7 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({
                 "total_images": len(items),
                 "favorites": sum(1 for i in items if i.get("favorite")),
+                "rejected": sum(1 for i in items if i.get("rejected")),
                 "categories": counts,
                 "storage": {"total_bytes": st["total"],
                             "quota_bytes": st["quota"],
@@ -7532,11 +7547,11 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/batch/patch":
                 # web batch favorite/rating (whitelist; same validation
                 # and apply rules as single PATCH / API batch-patch)
-                patch = {k: _bd[k] for k in ("favorite", "rating", "evaluation", "note")
+                patch = {k: _bd[k] for k in ("favorite", "rating", "evaluation", "note", "rejected")
                          if k in _bd}
                 if not patch:
                     return self.send_json(
-                        {"error": "favorite, rating, evaluation or note required"}, 400)
+                        {"error": "favorite, rating, evaluation, note or rejected required"}, 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.send_json({"error": err}, 400)
@@ -8336,6 +8351,12 @@ class H(BaseHTTPRequestHandler):
         clean = {}
         if "tags" in patch: clean["tags"] = patch["tags"]
         if "favorite" in patch: clean["favorite"] = bool(patch["favorite"])
+        if "rejected" in patch:
+            _nc, _nerr = validate_image_patch(
+                {"rejected": patch["rejected"]})
+            if _nerr:
+                return self.send_json({"error": _nerr}, 400)
+            clean["rejected"] = _nc["rejected"]
         if "rating" in patch: clean["rating"] = patch["rating"]
         if "note" in patch:
             _nc, _nerr = validate_image_patch({"note": patch["note"]})
