@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.4"
+BUILD = "2026-12-18.5"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3510,24 +3510,34 @@ def split_png_halves(png_bytes):
         im.load()
         return split_image_halves(im)
 
-def _package_image_entries(item, name):
-    """(entries, error) for one package image: 原图 + 水印 + 分割 halves
-    as (arcname, bytes) pairs. Runs in a worker thread; PNG encoding
-    releases the GIL in zlib so threads genuinely parallelize."""
+PKG_KINDS = ("all", "original", "watermark", "split")
+PKG_KIND_LABEL = {"all": "全部", "original": "原图",
+                  "watermark": "水印图", "split": "分割图"}
+
+def _package_image_entries(item, name, kind="all"):
+    """(entries, error) for one package image as (arcname, bytes):
+    kind=all 原图+水印+分割 halves; original/watermark/split only
+    that type (separate downloads, no wasted encoding). Worker
+    thread; PNG encoding releases the GIL in zlib."""
     try: fp = ensure_original_path(item)
     except Exception: fp = None
     if not fp or not os.path.isfile(fp):
         return None, (item.get("original_name") or item["id"])
-    with open(fp, "rb") as f: raw = f.read()
-    entries = [("原图/" + name, strip_export_metadata(raw))]
+    entries = []
+    if kind in ("all", "original"):
+        with open(fp, "rb") as f: raw = f.read()
+        entries.append(("原图/" + name, strip_export_metadata(raw)))
+        if kind == "original":
+            return entries, None
     im = watermark_image(fp)
     if im is None:
         return None, name + "（水印生成失败）"
     stem = os.path.splitext(name)[0]
     try:
-        entries.append(("水印/" + stem + ".png",
-                        strip_export_metadata(encode_png(im))))
-        halves = split_image_halves(im)
+        if kind in ("all", "watermark"):
+            entries.append(("水印/" + stem + ".png",
+                            strip_export_metadata(encode_png(im))))
+        halves = split_image_halves(im) if kind in ("all", "split") else None
     except Exception:
         if is_16_9(item.get("width"), item.get("height")):
             return None, name + "（16:9 分割失败）"
@@ -3537,7 +3547,32 @@ def _package_image_entries(item, name):
         entries.append(("分割/" + stem + "_2_右.png", halves[1]))
     return entries, None
 
-def build_package_zip_to(pkg, items, dest, progress=None):
+def package_single_file(item, kind, side=""):
+    """(filename, bytes, mime) for one image of one type, or
+    (None, error, None). kind=original|watermark|split; split needs
+    side=left|right (default left). Metadata stripped as in ZIP."""
+    name = item.get("original_name") or (item["id"] + ".png")
+    entries, err = _package_image_entries(item, name, kind)
+    if err or not entries:
+        return None, err or "这张图没有该类型的图片", None
+    if kind == "split":
+        want = "_2_右" if side in ("right", "2") else "_1_左"
+        entries = [e for e in entries if want in e[0]] or entries[:1]
+    arc, data = entries[0]
+    fname = os.path.basename(arc)
+    stem, ext = os.path.splitext(fname)
+    if kind == "watermark":
+        fname = stem + "_watermark" + ext
+    elif kind == "split":
+        fname = stem.replace("_1_左", "_split_left").replace(
+            "_2_右", "_split_right") + ext
+    mime = "image/png" if fname.lower().endswith(".png") else \
+        "image/jpeg" if fname.lower().endswith((".jpg", ".jpeg")) else \
+        "image/webp" if fname.lower().endswith(".webp") else \
+        "application/octet-stream"
+    return fname, data, mime
+
+def build_package_zip_to(pkg, items, dest, progress=None, kind="all"):
     """Build the Douyin ZIP into dest: per image the original (pixels
     untouched, ComfyUI/EXIF metadata stripped) + a lossless
     watermarked PNG (also metadata-free), plus the copy txt. ~16:9
@@ -3560,7 +3595,7 @@ def build_package_zip_to(pkg, items, dest, progress=None):
     failed = []; done = 0
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED) as z:
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-            futs = {ex.submit(_package_image_entries, i, n): n
+            futs = {ex.submit(_package_image_entries, i, n, kind): n
                     for i, n in zip(items, names)}
             for fut in concurrent.futures.as_completed(futs):
                 entries, err = fut.result()
@@ -3570,6 +3605,9 @@ def build_package_zip_to(pkg, items, dest, progress=None):
                     failed.append(err); continue
                 for arc, data in entries:
                     z.writestr(arc, data)
+        if kind == "split" and not any(
+                is_16_9(i.get("width"), i.get("height")) for i in items):
+            raise PackageBuildError("这个发布包没有 16:9 分割图")
         if failed:
             raise PackageBuildError(
                 "有 %d 张原图拉取失败（%s），未生成不完整的 ZIP，请稍后重试"
@@ -3588,8 +3626,9 @@ PKG_BUILD_LOCK = threading.Lock()
 PKG_BUILDS = {}          # cache key -> state dict
 PKG_CACHE_MAX_BYTES = 2 * 1024**3
 
-def package_cache_key(pkg, items):
+def package_cache_key(pkg, items, kind="all"):
     h = hashlib.sha256()
+    h.update((kind + "|").encode())
     h.update(json.dumps([pkg.get("image_ids"), pkg.get("title"),
                          pkg.get("body"), pkg.get("hashtags")],
                         ensure_ascii=False).encode())
@@ -3619,11 +3658,11 @@ def _evict_pkg_cache(keep_key):
             try: os.remove(p)
             except OSError: pass
 
-def package_build_state(pkg, items, start=False):
+def package_build_state(pkg, items, start=False, kind="all"):
     """State dict for this package's ZIP: {state: idle|building|ready|
     error, done, total, size, error}. With start=True, kicks off the
     background build if needed (deduplicated across callers)."""
-    key = package_cache_key(pkg, items)
+    key = package_cache_key(pkg, items, kind)
     path = _pkg_cache_path(key)
     with PKG_BUILD_LOCK:
         st = PKG_BUILDS.get(key)
@@ -3648,7 +3687,7 @@ def package_build_state(pkg, items, start=False):
             with PKG_BUILD_LOCK:
                 st["done"] = done; st["total"] = total
         try:
-            build_package_zip_to(pkg, items, tmp, progress=prog)
+            build_package_zip_to(pkg, items, tmp, progress=prog, kind=kind)
             os.replace(tmp, path)
             with PKG_BUILD_LOCK:
                 st.update(state="ready", done=len(items),
@@ -4693,7 +4732,14 @@ def openapi_spec():
             "Regenerate package copy {ai?: bool}; default template, "
             "ai=true uses the gallery's configured AI (key never "
             "exposed), failure 422", "write")},
-        "/packages/{id}/download": {"get": op("Download package ZIP")},
+        "/packages/{id}/download": {"get": op(
+            "Download package ZIP; ?kind=all (default, originals+"
+            "watermark+split+copy) | original | watermark | split "
+            "(each separate ZIP with copy txt; split 422 when the "
+            "package has no ~16:9 images)")},
+        "/packages/{id}/files/{image_id}/download": {"get": op(
+            "Download one package image: ?kind=original (metadata "
+            "stripped) | watermark | split&side=left|right")},
         "/packages/{id}/files/{image_id}/direct": {"get": op(
             "302 redirect to short-lived signed GitHub LFS URL for "
             "the encrypted original (.enc, AES-256-GCM; decrypt "
@@ -5055,7 +5101,8 @@ class H(BaseHTTPRequestHandler):
         if download_name:
             self.send_header(
                 "Content-Disposition",
-                'attachment; filename="%s"' % download_name)
+                "attachment; filename*=UTF-8''" +
+                urllib.parse.quote(download_name))
         for k, v in (extra_headers or {}).items():
             self.send_header(k, v)
         self.end_headers(); self.wfile.write(data)
@@ -5070,12 +5117,12 @@ class H(BaseHTTPRequestHandler):
         return pkg, items, len(pkg["image_ids"]) - len(items)
 
     def serve_package_download(self, pkg, items, fname,
-                               cache_control="no-store"):
+                               cache_control="no-store", kind="all"):
         """Stream the package ZIP, building it in the background if
         needed. Headers go out immediately and bytes follow the cache
         file as the build appends, so no proxy read timeout can kill
         a slow build; a ready cache is served as a plain file."""
-        st = package_build_state(pkg, items, start=True)
+        st = package_build_state(pkg, items, start=True, kind=kind)
         if st["state"] == "ready":
             return self.serve_file(st["_path"], "application/zip", fname,
                                    cache_control=cache_control)
@@ -5091,7 +5138,7 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         pos = 0
         while True:
-            st = package_build_state(pkg, items)
+            st = package_build_state(pkg, items, kind=kind)
             src = st["_path"] if st["state"] == "ready" else tmp
             try:
                 with open(src, "rb") as f:
@@ -5335,6 +5382,10 @@ class H(BaseHTTPRequestHandler):
                 "scheduled_date": pkg.get("scheduled_date", ""),
                 "download_url": "%s/api/v1/packages/%s/download"
                                 % (self.api_base_url(), pkg["id"]),
+                "downloads": {
+                    k: "%s/api/v1/packages/%s/download?kind=%s"
+                       % (self.api_base_url(), pkg["id"], k)
+                    for k in PKG_KINDS},
                 "files": [dict(f, direct_url=(
                     "%s/api/v1/packages/%s/files/%s/direct"
                     % (self.api_base_url(), pkg["id"], f["image_id"])
@@ -5971,9 +6022,32 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error(
                     "gone", "%d image(s) in package no longer exist" % gone,
                     422)
-            fname = "douyin_%s.zip" % time.strftime(
-                "%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
-            return self.serve_package_download(pkg, items, fname)
+            kind = q1("kind", "all") or "all"
+            if kind not in PKG_KINDS:
+                return self.api_error(
+                    "bad_request", "kind must be all|original|watermark|split", 400)
+            if kind == "split" and not package_split_count(
+                    pkg, {i["id"]: i for i in items}):
+                return self.api_error(
+                    "no_split", "package has no 16:9 split images", 422)
+            fname = "douyin_%s_%s.zip" % (
+                time.strftime("%Y%m%d_%H%M",
+                              time.localtime(pkg["created_at"])), kind)
+            return self.serve_package_download(pkg, items, fname, kind=kind)
+        m = re.match(r"^/packages/([0-9a-f]+)/files/([0-9a-f]+)/download$", sub)
+        if m and method == "GET":
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            item = next((i for i in items if i["id"] == m.group(2)), None)
+            if not pkg or not item:
+                return self.api_error("not_found", "package/image not found", 404)
+            kind = q1("kind", "original") or "original"
+            if kind not in ("original", "watermark", "split"):
+                return self.api_error(
+                    "bad_request", "kind must be original|watermark|split", 400)
+            fname, data, mime = package_single_file(item, kind, q1("side"))
+            if fname is None:
+                return self.api_error("no_file", data, 422)
+            return self.serve_bytes(data, mime, fname)
         m = re.match(r"^/packages/([0-9a-f]+)/files/([0-9a-f]+)/direct$", sub)
         if m and method == "GET":
             pkg, items, _gone = self.resolve_package(m.group(1))
@@ -6936,8 +7010,28 @@ class H(BaseHTTPRequestHandler):
             if gone:
                 return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
                                        "（可能已删除），无法打包下载" % gone}, 422)
-            st = package_build_state(pkg, items)
+            kind = (urllib.parse.parse_qs(u.query).get("kind")
+                    or ["all"])[0]
+            if kind not in PKG_KINDS:
+                return self.send_json({"error": "kind 不对"}, 400)
+            st = package_build_state(pkg, items, kind=kind)
             return self.send_json(package_build_public(st))
+        m = re.match(r"^/api/packages/([0-9a-f]+)/files/([0-9a-f]+)/download$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            item = next((i for i in items if i["id"] == m.group(2)), None)
+            if not pkg or not item:
+                return self.send_json({"error": "not found"}, 404)
+            q = urllib.parse.parse_qs(u.query)
+            kind = (q.get("kind") or ["original"])[0]
+            if kind not in ("original", "watermark", "split"):
+                return self.send_json({"error": "kind 不对"}, 400)
+            fname, data, mime = package_single_file(
+                item, kind, (q.get("side") or [""])[0])
+            if fname is None:
+                return self.send_json({"error": data}, 422)
+            return self.serve_bytes(data, mime, fname)
         m = re.match(r"^/api/packages/([0-9a-f]+)/download$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
@@ -6950,9 +7044,19 @@ class H(BaseHTTPRequestHandler):
             if gone:
                 return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
                                        "（可能已删除），无法打包下载" % gone}, 422)
+            kind = (urllib.parse.parse_qs(u.query).get("kind")
+                    or ["all"])[0]
+            if kind not in PKG_KINDS:
+                return self.send_json({"error": "kind 不对"}, 400)
+            if kind == "split" and not package_split_count(
+                    pkg, {i["id"]: i for i in items}):
+                return self.send_json(
+                    {"error": "这个发布包没有 16:9 分割图"}, 422)
             drop_legacy_package_zip(pkg["id"])
-            fname = "douyin_%s.zip" % time.strftime("%Y%m%d_%H%M", time.localtime(pkg["created_at"]))
-            return self.serve_package_download(pkg, items, fname)
+            fname = "douyin_%s_%s.zip" % (
+                time.strftime("%Y%m%d_%H%M",
+                              time.localtime(pkg["created_at"])), kind)
+            return self.serve_package_download(pkg, items, fname, kind=kind)
         m = re.match(r"^/api/packages/([0-9a-f]+)/direct-manifest$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
@@ -7086,7 +7190,15 @@ class H(BaseHTTPRequestHandler):
                 share.get("package_id"))
             if not pkg or not items or gone:
                 return self.send_json({"error": "gone"}, 410)
-            st = package_build_state(pkg, items, start=True)
+            kind = (urllib.parse.parse_qs(u.query).get("kind")
+                    or ["all"])[0]
+            if kind not in PKG_KINDS:
+                return self.send_json({"error": "kind 不对"}, 400)
+            if kind == "split" and not package_split_count(
+                    pkg, {i["id"]: i for i in items}):
+                return self.send_json(
+                    {"error": "这个发布包没有 16:9 分割图"}, 422)
+            st = package_build_state(pkg, items, start=True, kind=kind)
             return self.send_json(package_build_public(st))
         job_write_path = bool(re.match(
             r"^/api/(jobs(/[^/]+/(cancel|retry))?|images/[^/]+/"

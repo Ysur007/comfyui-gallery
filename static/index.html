@@ -419,6 +419,29 @@ button.ghost.danger:hover{background:rgba(215,0,21,.06)}
 .badge.sched{background:#e8f1fc;color:#0055b3}
 .pkg-sched{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13.5px;color:var(--muted)}
 .pkg-sched input[type=date]{min-height:40px;padding:7px 13px}
+.pkg-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.pkg-head .sub{margin:0}
+.pkg .thumbs img{width:84px;height:84px;object-fit:cover;flex:none}
+.pkg .body{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pkg-dl{margin-top:14px;padding:14px;border:1px solid var(--hairline,#e5e5ea);border-radius:14px}
+.pkg-dl h4{margin:0 0 4px;font-size:14px;font-weight:600}
+.pkg-dl .note{font-size:12.5px;color:var(--muted);margin:0 0 10px;line-height:1.5}
+.pkg-dl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pkg-dl-grid button{min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:8px 4px}
+.pkg-dl-grid button small{font-size:11.5px;opacity:.75;font-weight:400}
+.pkg-dl-grid button:disabled{opacity:.45}
+.pkg-dl-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.pkg-dl-row button{flex:1;min-height:44px;white-space:nowrap}
+.pkg-more{margin-top:10px}
+.pkg-more summary{cursor:pointer;color:var(--accent);font-size:14px;padding:8px 4px;list-style:none}
+.pkg-more summary::-webkit-details-marker{display:none}
+.pkg-more .row{flex-wrap:wrap;gap:6px;margin-top:4px}
+.single-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--hairline,#eee);flex-wrap:wrap}
+.single-row img{width:44px;height:44px;object-fit:cover;border-radius:8px;flex:none}
+.single-row .sp{flex:1}
+.single-row button{min-height:40px;padding:7px 11px;font-size:13px}
+@media(max-width:640px){.pkg .thumbs img{width:68px;height:68px}
+ .pkg-dl-grid button{font-size:13.5px}.pkg-dl-row button{flex:1 1 30%}}
 /* ---- copy candidates (3 styles per package) ---- */
 .cand-list{margin-top:16px;border-top:1px solid var(--hairline);padding-top:16px}
 .cand-note{font-size:13px;color:var(--muted);line-height:1.55;margin:0 0 12px;word-break:break-word}
@@ -4203,29 +4226,52 @@ function pkgCard(p){
  const today=new Date();today.setHours(0,0,0,0);
  const sched=p.scheduled_date||'';
  const overdue=p.status!=='published'&&sched&&new Date(sched+'T00:00:00')<today;
+ const n=p.image_ids.length,split=p.split_count||0;
  return `<div class="pkg ${overdue?'overdue':''}" id="pkg-${p.id}">
- <div class="thumbs">${p.image_ids.map(id=>`<img loading="lazy" src="thumb/${id}" alt="">`).join('')}</div>
- <div class="sub">${fmtDateTime(p.created_at)} · ${p.image_ids.length} 张图 ·
+ <div class="pkg-head">
  <span class="badge ${p.status==='published'?'done':overdue?'over':sched?'sched':''}">${p.status==='published'?'已发布':overdue?'⚠ 已过期未发布':sched?'计划 '+sched:'待发布'}</span>
- ${p.source==='template'?' · 模板文案':p.source==='edited'?' · 已编辑':' · AI 文案'}${p.split_count?' · 含 16:9 分割 '+p.split_count+' 张（左右共 '+(p.split_count*2)+' 张）':''}${p.missing?' · ⚠ '+p.missing+' 张原图已删':''}
- ${p.published_at?' · 发布于 '+fmtDateTime(p.published_at):''}</div>
+ <span class="sub">${fmtDateTime(p.created_at)} · ${n} 张图${split?' · 16:9 分割 '+split+' 张':''} · ${p.source==='template'?'模板文案':p.source==='edited'?'已编辑文案':'AI 文案'}${p.missing?' · ⚠ '+p.missing+' 张原图已删':''}${p.published_at?' · 发布于 '+fmtDateTime(p.published_at):''}</span>
+ </div>
+ <div class="thumbs">${p.image_ids.map(id=>`<img loading="lazy" src="thumb/${id}" alt="">`).join('')}</div>
  <h3>${esc(p.title)}</h3><div class="body">${esc(p.body)}</div>
  <div class="tags">${esc((p.hashtags||[]).join(' '))}</div>
- <div class="pkg-sched"><span>计划发布日期</span>
- <input type="date" value="${esc(sched)}" onchange="schedulePkg('${p.id}',this.value)" aria-label="计划发布日期">
- ${sched?`<button class="ghost" onclick="schedulePkg('${p.id}','')">清除排期</button>`:''}</div>
+ <div class="pkg-dl">
+  <h4>分开下载</h4>
+  <p class="note">每份 ZIP 都带文案.txt；原图已清除元数据。走服务器带宽，直连下载不走带宽。</p>
+  <div class="pkg-dl-grid">
+   <button class="primary" onclick="downloadPkg('${p.id}',this,'original')">原图 ZIP<small>${n} 张</small></button>
+   <button class="primary" onclick="downloadPkg('${p.id}',this,'watermark')">水印 ZIP<small>${n} 张</small></button>
+   <button class="primary" onclick="downloadPkg('${p.id}',this,'split')" ${split?'':'disabled title="没有 16:9 分割图"'}>分割 ZIP<small>${split?split*2+' 张左右半':'无 16:9 图'}</small></button>
+  </div>
+  <div class="pkg-dl-row">
+   <button onclick="downloadPkg('${p.id}',this,'all')">全部 ZIP</button>
+   <button onclick="toggleDirect('${p.id}')">GitHub 直连原图</button>
+   <button onclick="toggleSingle('${p.id}')">单张下载</button>
+  </div>
+  <div class="direct-panel" id="single-${p.id}" style="display:none">
+   ${p.image_ids.map((id,i)=>`<div class="single-row"><img loading="lazy" src="thumb/${id}" alt=""><span>第 ${i+1} 张</span><span class="sp"></span>
+    <button onclick="downloadSingle('${p.id}','${id}','original','',this)">原图</button>
+    <button onclick="downloadSingle('${p.id}','${id}','watermark','',this)">水印</button>
+    <button onclick="downloadSingle('${p.id}','${id}','split','left',this)">分割左</button>
+    <button onclick="downloadSingle('${p.id}','${id}','split','right',this)">分割右</button></div>`).join('')}
+  </div>
+  <div class="direct-panel" id="direct-${p.id}" style="display:none"></div>
+ </div>
  <div class="row pkg-actions">
- <button class="primary" onclick="downloadPkg('${p.id}',this)">下载 ZIP</button>
- <button onclick="toggleDirect('${p.id}')">GitHub 直连原图</button>
  <button onclick="copyPkg('${p.id}')">复制文案</button>
  <button onclick="openPkgShare('${p.id}')">分享</button>
- <span class="spacer"></span>
- <button class="ghost" onclick="editPkg('${p.id}')">编辑文案</button>
- <button class="ghost" onclick="regenPkg('${p.id}',this)">重新生成文案</button>
- <button class="ghost cand-gen" onclick="genCandidates('${p.id}',this)">生成 3 篇候选</button>
- <button class="ghost" onclick="togglePublished('${p.id}')">${p.status==='published'?'改回待发布':'标记已发布'}</button>
- <button class="ghost danger" onclick="deletePkg('${p.id}')">删除</button></div>
- <div class="direct-panel" id="direct-${p.id}" style="display:none"></div>
+ <button onclick="togglePublished('${p.id}')">${p.status==='published'?'改回待发布':'标记已发布'}</button>
+ </div>
+ <details class="pkg-more"><summary>更多操作 ▾</summary>
+  <div class="pkg-sched"><span>计划发布日期</span>
+  <input type="date" value="${esc(sched)}" onchange="schedulePkg('${p.id}',this.value)" aria-label="计划发布日期">
+  ${sched?`<button class="ghost" onclick="schedulePkg('${p.id}','')">清除排期</button>`:''}</div>
+  <div class="row">
+  <button class="ghost" onclick="editPkg('${p.id}')">编辑文案</button>
+  <button class="ghost" onclick="regenPkg('${p.id}',this)">重新生成文案</button>
+  <button class="ghost cand-gen" onclick="genCandidates('${p.id}',this)">生成 3 篇候选</button>
+  <button class="ghost danger" onclick="deletePkg('${p.id}')">删除发布包</button></div>
+ </details>
  <div id="edit-${p.id}" style="display:none">
  <input type="text" id="et-${p.id}" value="${esc(p.title)}" placeholder="标题" autocomplete="off">
  <textarea id="eb-${p.id}" rows="4" placeholder="正文" autocomplete="off">${esc(p.body)}</textarea>
@@ -4234,6 +4280,22 @@ function pkgCard(p){
  <button onclick="document.getElementById('edit-${p.id}').style.display='none'">取消</button></div></div>
  <div id="cands-${p.id}">${candSection(p.id)}</div>
  </div>`}
+function toggleSingle(id){const b=$('single-'+id);if(b)b.style.display=b.style.display==='none'?'block':'none'}
+async function downloadSingle(id,imageId,kind,side,btn){
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('api/packages/'+id+'/files/'+imageId+'/download?kind='+kind+(side?'&side='+side:''));
+  if(!r.ok){const d=await r.json().catch(()=>({}));
+   toast('下载失败：'+(d.error||r.status));return}
+  const blob=await r.blob();
+  const cd=r.headers.get('Content-Disposition')||'';
+  const m=cd.match(/filename\*=UTF-8''([^;]+)/)||cd.match(/filename="([^"]+)"/);
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=m?decodeURIComponent(m[1]):'image.png';document.body.appendChild(a);a.click();
+  a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast('✓ 已开始下载')
+ }catch(e){if(e!==0)toast('下载失败：网络错误，请重试')}
+ finally{if(btn)btn.disabled=false}}
 function candSection(id){const d=pkgCandidates[id];if(!d)return'';
  if(d.error)return `<div class="cand-list"><p class="cand-note err">生成候选失败：${esc(d.error)}，可再点「生成 3 篇候选」重试。</p></div>`;
  const srcLabel=d.source==='ai'?'AI 生成':'模板兜底';
@@ -4325,12 +4387,14 @@ async function loadPkgs(){const r=await api('api/packages');pkgs=(await r.json()
  $('pkgs').innerHTML=order.filter(k=>groups[k]).map(k=>
   `<div class="pkg-cal"><h3>${k}<span class="n">${groups[k].length} 个</span></h3></div>`
   +groups[k].map(pkgCard).join('')).join('')}
-async function downloadPkg(id,btn){if(pkgBusy)return;pkgBusy=true;
+const PKG_KIND_LABEL={all:'全部',original:'原图',watermark:'水印图',split:'分割图'};
+async function downloadPkg(id,btn,kind){kind=kind||'all';
+ if(pkgBusy)return;pkgBusy=true;
  if(btn){btn.disabled=true;btn.dataset.label=btn.textContent;
   btn.innerHTML='<span class="spin"></span>打包中…'}
- toastLoading('正在打包发布包（原图+水印版，16:9 含左右分割）…','图多时需要几分钟，打包好自动开始下载…');
+ toastLoading('正在打包'+PKG_KIND_LABEL[kind]+'…','图多时需要几分钟，打包好自动开始下载…');
  try{
-  let r=await api('api/packages/'+id+'/prepare',{method:'POST',
+  let r=await api('api/packages/'+id+'/prepare?kind='+kind,{method:'POST',
    headers:{'Content-Type':'application/json'},body:'{}'});
   let d=await r.json().catch(()=>({}));
   if(!r.ok){toast('下载失败：'+(d.error||r.status));return}
@@ -4338,14 +4402,14 @@ async function downloadPkg(id,btn){if(pkgBusy)return;pkgBusy=true;
    if(btn&&btn.isConnected)btn.innerHTML=
     '<span class="spin"></span>打包中 '+d.done+'/'+d.total+' 张…';
    await new Promise(res=>setTimeout(res,2000));
-   r=await api('api/packages/'+id+'/prepare');
+   r=await api('api/packages/'+id+'/prepare?kind='+kind);
    d=await r.json().catch(()=>({}));
    if(!r.ok){toast('下载失败：'+(d.error||r.status));return}}
   if(d.state==='error'){toast('打包失败：'+(d.error||'请重试'));return}
   const a=document.createElement('a');
-  a.href='api/packages/'+id+'/download';a.download='';
+  a.href='api/packages/'+id+'/download?kind='+kind;a.download='';
   document.body.appendChild(a);a.click();a.remove();
-  toast('✓ 打包完成，开始下载（'+(d.size?(d.size/1048576).toFixed(0)+' MB':'')+'）')
+  toast('✓ '+PKG_KIND_LABEL[kind]+'打包完成，开始下载（'+(d.size?(d.size/1048576).toFixed(0)+' MB':'')+'）')
  }catch(e){if(e!==0)toast('下载失败：网络错误，请重试')}
  finally{pkgBusy=false;hideToast();
   if(btn&&btn.isConnected){btn.disabled=false;
@@ -4366,7 +4430,7 @@ async function toggleDirect(id){
   const d=await r.json();if(!r.ok)throw new Error(d.error||r.status);
   directManifests[id]=d;
   const gh=d.files.filter(f=>f.source==='github').length;
-  box.innerHTML=`<p class="note">原图共 ${fmtBytes(d.total_size)} · ${gh}/${d.files.length} 张已在 GitHub（加密存储），直连下载不走服务器带宽，浏览器本地解密并清除元数据。含水印/分割的完整包仍用「下载 ZIP」（走服务器）。</p>`
+  box.innerHTML=`<p class="note">原图共 ${fmtBytes(d.total_size)} · ${gh}/${d.files.length} 张已在 GitHub（加密存储），直连下载不走服务器带宽，浏览器本地解密并清除元数据。水印/分割用上方「分开下载」（走服务器）。</p>`
    +d.files.map(f=>`<div class="direct-row"><span class="direct-name">${esc(f.name)}</span>
      <span class="badge ${f.source==='github'?'done':''}">${f.source==='github'?'直连 GitHub':'走服务器'}</span>
      <span class="note">${fmtBytes(f.size)}</span>
