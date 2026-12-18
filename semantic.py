@@ -14,7 +14,7 @@ Vectors live in a sidecar embeddings.json:
     {image_id: {"vector": [...], "model": "...", "updated_at": ts}}
 Writes are atomic (tmp + os.replace). Cosine search is plain Python,
 which is fine for thousands of images. The indexed text per image is
-prompt + tags + note + category + model name, so tagging an image
+prompt + tags + evaluation + note + category + model name, so tagging an image
 also makes it findable semantically after (re)indexing.
 """
 import json
@@ -103,6 +103,7 @@ def image_text(item):
     gen = item.get("gen") or {}
     parts = [item.get("prompt") or "",
              " ".join(item.get("tags") or []),
+             item.get("evaluation") or "",
              item.get("note") or "",
              item.get("category") or "",
              gen.get("model") or "",
