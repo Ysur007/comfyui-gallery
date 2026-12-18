@@ -419,6 +419,28 @@ button.ghost.danger:hover{background:rgba(215,0,21,.06)}
 .badge.sched{background:#e8f1fc;color:#0055b3}
 .pkg-sched{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13.5px;color:var(--muted)}
 .pkg-sched input[type=date]{min-height:40px;padding:7px 13px}
+/* custom dropdowns replacing native filter selects */
+.dd{position:relative;flex:none}
+.dd select{display:none!important}
+.dd-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:9px 13px;border-radius:999px;background:var(--canvas);border:1px solid var(--hairline);font-size:13.5px;max-width:170px;cursor:pointer;color:var(--ink)}
+.dd-btn .dd-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-btn .dd-chev{flex:none;opacity:.55;font-size:11px;transition:transform .18s}
+.dd.open .dd-btn .dd-chev{transform:rotate(180deg)}
+.dd-btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.dd-panel{position:absolute;top:calc(100% + 8px);left:0;z-index:120;min-width:230px;max-width:min(340px,88vw);background:var(--canvas);border:1px solid var(--hairline);border-radius:16px;box-shadow:0 18px 44px rgba(0,0,0,.20);padding:8px;display:none}
+.dd-panel.show{display:block;animation:rise .18s cubic-bezier(.22,1,.36,1) both;z-index:300}
+.dd-search{width:100%;box-sizing:border-box;margin-bottom:6px;min-height:40px}
+.dd-list{max-height:300px;overflow-y:auto;scrollbar-width:thin}
+.dd-opt{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;text-align:left;background:none;border:none;border-radius:10px;padding:10px 11px;font-size:14px;cursor:pointer;color:var(--ink);min-height:42px}
+.dd-opt:hover,.dd-opt.focus{background:rgba(0,113,227,.09)}
+.dd-opt .dd-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-opt .dd-count{flex:none;font-size:11.5px;color:var(--muted);background:rgba(120,120,128,.14);border-radius:999px;padding:1px 8px}
+.dd-opt .dd-check{flex:none;width:16px;color:var(--accent);font-weight:700}
+.dd-opt.sel{font-weight:600}
+.dd-empty{padding:14px;color:var(--muted);font-size:13.5px;text-align:center}
+@media(max-width:699px){.dd-btn{max-width:138px;font-size:13px;padding:8px 11px}
+ .dd-panel{position:fixed;left:12px;right:12px;top:auto;bottom:calc(12px + env(safe-area-inset-bottom));max-width:none;min-width:0;border-radius:20px;padding:12px;z-index:300}
+ .dd-list{max-height:46vh}.dd-opt{min-height:48px}}
 .pkg-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .pkg-head .sub{margin:0}
 .pkg .thumbs img{width:84px;height:84px;object-fit:cover;flex:none}
@@ -2044,7 +2066,7 @@ async function load(){const seq=++loadSeq;
  await loadFavGroups();
  const firstLoad=!homeStateRestored;
  restoreHomeState();
- buildFilters();render();syncWatermark();
+ enhanceDropdowns();buildFilters();render();syncWatermark();
  pruneSelected();
  if(firstLoad&&curPage==='home'&&homeScrollY>0&&!location.hash.includes('#/img/'))
   requestAnimationFrame(()=>window.scrollTo(0,homeScrollY));
@@ -2055,6 +2077,95 @@ async function load(){const seq=++loadSeq;
  try{const fr=await api('api/prompt-favs');promptFavs=(await fr.json()).favorites||[]}catch(e){}}
 document.addEventListener('click',e=>{const b=e.target.closest?e.target.closest('#cats [data-cat]'):null;
  if(b){cat=b.dataset.cat;buildFilters();render();saveHomeState()}});
+/* ---- custom dropdowns: native selects stay as source of truth
+   (hidden), a capsule button + panel mirrors them. Filter logic,
+   restore and render() are untouched. ---- */
+const DD_IDS=['date','sort','model','lora','orient','resmin','daterange','minrating','evalfilter','notefilter'];
+let ddOpenId=null;
+function ddParseOpt(o){const m=String(o.textContent).match(/^(.*?)\s*\((\d+)\)\s*$/);
+ return{value:o.value,label:m?m[1]:o.textContent,count:m?m[2]:''}}
+function ddSync(id){const sel=$(id);if(!sel)return;
+ const wrap=sel.closest('.dd');if(!wrap)return;
+ const btn=wrap.querySelector('.dd-btn');
+ const cur=[...sel.options].find(o=>o.value===sel.value)||sel.options[0];
+ const label=cur?ddParseOpt(cur).label:'';
+ btn.querySelector('.dd-label').textContent=label;
+ btn.title=(sel.getAttribute('aria-label')||'')+'：'+label;
+ btn.classList.toggle('active',!!sel.value&&!(id==='sort'&&sel.value==='new'))}
+function syncDropdowns(){DD_IDS.forEach(ddSync)}
+function ddPanel(id){return document.getElementById('dd-panel-'+id)}
+function ddClose(){if(!ddOpenId)return;
+ const id=ddOpenId,sel=$(id);ddOpenId=null;
+ const panel=ddPanel(id);if(panel)panel.classList.remove('show');
+ if(sel&&sel.closest('.dd')){sel.closest('.dd').classList.remove('open');
+  sel.closest('.dd').querySelector('.dd-btn').setAttribute('aria-expanded','false')}}
+function ddRenderList(id,filter){
+ const sel=$(id),wrap=sel.closest('.dd'),list=ddPanel(id).querySelector('.dd-list');
+ const q=(filter||'').trim().toLowerCase();
+ const opts=[...sel.options].map(ddParseOpt)
+  .filter(o=>!q||o.label.toLowerCase().includes(q)||o.value.toLowerCase().includes(q));
+ list.innerHTML=opts.length?opts.map(o=>
+  `<button type="button" role="option" aria-selected="${o.value===sel.value}" class="dd-opt ${o.value===sel.value?'sel':''}" data-v="${esc(o.value)}" title="${esc(o.label)}"><span class="dd-check">${o.value===sel.value?'✓':''}</span><span class="dd-name">${esc(o.label)}</span>${o.count?`<span class="dd-count">${o.count}</span>`:''}</button>`).join('')
+  :'<div class="dd-empty">没有匹配的选项</div>';
+ list.querySelectorAll('.dd-opt').forEach(b=>b.addEventListener('click',()=>{
+  sel.value=b.dataset.v;ddClose();ddSync(id);
+  sel.dispatchEvent(new Event('change',{bubbles:true}));
+  wrap.querySelector('.dd-btn').focus()}));
+ const selBtn=list.querySelector('.dd-opt.sel');
+ if(selBtn)selBtn.scrollIntoView({block:'nearest'})}
+function ddToggle(id){
+ if(ddOpenId===id){ddClose();return}
+ ddClose();ddOpenId=id;
+ const sel=$(id),wrap=sel.closest('.dd'),panel=ddPanel(id);
+ wrap.classList.add('open');panel.classList.add('show');
+ if(matchMedia('(min-width:700px)').matches){
+  const r=wrap.querySelector('.dd-btn').getBoundingClientRect();
+  panel.style.position='fixed';panel.style.top=(r.bottom+8)+'px';
+  panel.style.left=Math.max(8,Math.min(r.left,innerWidth-348))+'px';
+  panel.style.right='auto';panel.style.bottom='auto'}
+ else{panel.style.position='';panel.style.top='';panel.style.left='';
+  panel.style.right='';panel.style.bottom=''}
+ wrap.querySelector('.dd-btn').setAttribute('aria-expanded','true');
+ const search=panel.querySelector('.dd-search');
+ const searchable=sel.options.length>12||['model','lora','date'].includes(id);
+ search.style.display=searchable?'block':'none';search.value='';
+ ddRenderList(id,'');
+ if(searchable&&matchMedia('(min-width:700px)').matches)search.focus()}
+function enhanceDropdowns(){
+ DD_IDS.forEach(id=>{const sel=$(id);if(!sel||sel.closest('.dd'))return;
+  const wrap=document.createElement('span');wrap.className='dd';
+  sel.parentNode.insertBefore(wrap,sel);wrap.appendChild(sel);
+  const btn=document.createElement('button');btn.type='button';btn.className='dd-btn';
+  btn.setAttribute('aria-haspopup','listbox');btn.setAttribute('aria-expanded','false');
+  btn.setAttribute('aria-label',sel.getAttribute('aria-label')||id);
+  btn.innerHTML='<span class="dd-label"></span><span class="dd-chev">▾</span>';
+  btn.addEventListener('click',e=>{e.stopPropagation();ddToggle(id)});
+  wrap.appendChild(btn);
+  const panel=document.createElement('div');panel.className='dd-panel';
+  panel.id='dd-panel-'+id;
+  panel.innerHTML='<input class="dd-search" type="search" name="dd-search-'+id+'" autocomplete="off" placeholder="搜索选项…" aria-label="搜索选项"><div class="dd-list" role="listbox"></div>';
+  document.body.appendChild(panel);
+  const search=panel.querySelector('.dd-search');let deb=null;
+  search.addEventListener('input',()=>{clearTimeout(deb);
+   deb=setTimeout(()=>ddRenderList(id,search.value),120)});
+  search.addEventListener('keydown',e=>{if(e.key==='Escape'){ddClose();btn.focus()}});
+  panel.addEventListener('keydown',e=>{
+   const opts=[...panel.querySelectorAll('.dd-opt')];if(!opts.length)return;
+   const cur=opts.indexOf(document.activeElement);
+   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();
+    const n=e.key==='ArrowDown'?Math.min(opts.length-1,cur+1):Math.max(0,cur-1);
+    opts[n].focus()}
+   else if(e.key==='Escape'){ddClose();btn.focus()}});
+  btn.addEventListener('keydown',e=>{
+   if(e.key==='ArrowDown'){e.preventDefault();
+    if(ddOpenId!==id)ddToggle(id);
+    const f=panel.querySelector('.dd-opt.sel')||panel.querySelector('.dd-opt');
+    if(f)f.focus()}});
+  ddSync(id)});
+ document.addEventListener('click',e=>{
+  if(ddOpenId&&!e.target.closest('.dd')&&!e.target.closest('.dd-panel'))ddClose()});
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&ddOpenId)ddClose()})}
 function buildFilters(){
  const cats=['',...new Set(items.map(i=>i.category))];
  if(cat&&!cats.includes(cat))cat='';
@@ -2072,7 +2183,7 @@ function buildFilters(){
  const curDate=$('date').value;
  const dates=[...new Set(items.map(i=>i.date))].sort().reverse();
  $('date').innerHTML='<option value="">全部日期</option>'+dates.map(d=>`<option ${d===curDate?'selected':''}>${esc(d)}</option>`).join('');
- $('date').value=dates.includes(curDate)?curDate:''}
+ $('date').value=dates.includes(curDate)?curDate:'';syncDropdowns()}
 /* current filter predicate, shared by render() and live-refresh so new
    images are only inserted when they match what the user is looking at */
 
