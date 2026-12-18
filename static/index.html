@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.13">
+<meta name="gallery-build" content="2026-12-18.14">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -78,10 +78,19 @@ button.danger{color:#d70015}
 .empty p{color:var(--muted);margin:0;font-size:15px}
 #drop{border:1.5px dashed rgba(0,0,0,.18);border-radius:18px;padding:22px;text-align:center;color:var(--muted);margin:16px auto 0;max-width:1408px;background:transparent;transition:border-color .18s,background .18s}
 #drop.over{border-color:var(--accent);background:rgba(0,102,204,.05);color:var(--accent)}
-#batchbar{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;background:rgba(29,29,31,.92);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);color:#fff;padding:10px 12px;border-radius:999px;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;max-width:94vw;box-shadow:rgba(0,0,0,.22) 3px 5px 30px}
+#batchbar{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;background:rgba(29,29,31,.92);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);color:#fff;padding:7px 10px;border-radius:999px;gap:5px;flex-wrap:nowrap;justify-content:center;align-items:center;max-width:96vw;box-shadow:rgba(0,0,0,.22) 3px 5px 30px}
+#batchmore{position:fixed;right:max(12px,calc(50vw - 360px));bottom:calc(86px + env(safe-area-inset-bottom));z-index:9;width:min(380px,92vw);max-height:min(62dvh,520px);overflow-y:auto;background:rgba(39,39,41,.96);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);border-radius:20px;padding:8px 14px 14px;display:none;color:#f5f5f7;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+#batchmore.show{display:block}
+#batchmore h4{margin:12px 4px 6px;font-size:12px;font-weight:600;color:rgba(245,245,247,.55);letter-spacing:.06em}
+#batchmore .mrow{display:flex;flex-wrap:wrap;gap:6px}
+#batchmore button{min-height:40px;padding:8px 13px;font-size:13.5px;background:rgba(255,255,255,.1);color:#f5f5f7;border-color:transparent}
+#batchmore button:hover{background:rgba(255,255,255,.2)}
+#batchmore button:disabled{opacity:.45}
+@media (max-width:640px){#batchbar{left:8px;right:8px;transform:none;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}#batchbar::-webkit-scrollbar{display:none}#batchbar button{flex:none;padding:8px 11px}#batchmore{position:fixed;left:8px;right:8px;width:auto;bottom:calc(86px + env(safe-area-inset-bottom));z-index:9}}
 body.selecting #batchbar{display:flex}
-body.selecting #grid{padding-bottom:120px}
-#batchbar button{background:rgba(255,255,255,.14);color:#fff;border-color:transparent;min-height:40px;padding:8px 14px}
+body.selecting #grid{padding-bottom:96px}
+#batchbar button{background:rgba(255,255,255,.14);color:#fff;border-color:transparent;min-height:38px;padding:7px 13px;white-space:nowrap;font-size:13.5px}
+#batchbar button.danger{color:#ff6961;background:rgba(255,69,58,.16)}
 #batchbar button:hover{background:rgba(255,255,255,.24)}
 #batchbar button.primary{background:var(--accent)}
 #selcount{font-size:14px;padding:0 6px;white-space:nowrap}
@@ -1389,24 +1398,32 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <div class="row" id="favgroupbar" aria-label="收藏分组"></div></div></header>
 <div id="refreshbar" role="status"></div>
 <div id="batchbar"><span id="selcount"></span>
-<button class="primary" id="batchpkg" onclick="makePackage([...selected],this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-package"/></svg><span>生成抖音发布包</span></button>
-<button id="batchquark" onclick="syncQuarkSelected(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-cloud"/></svg><span>同步到夸克</span></button>
-<button id="batchcompare" onclick="compareSelected()" disabled title="恰好选中 2 张时可对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>对比两张</span></button>
-<button id="batchaitag" onclick="batchAiTag(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
+<button class="primary" id="batchpkg" onclick="makePackage([...selected],this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-package"/></svg><span>生成发布包</span></button>
 <button id="batchshare" onclick="openBatchShare()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-share"/></svg><span>分享</span></button>
-<button id="batchgroup" onclick="openGroupPickerBatch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>加入分组</span></button>
-<button onclick="batchRejected(true)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-reject"/></svg><span>标废图</span></button>
-<button onclick="batchRejected(false)"><span>取消废图</span></button>
-<button onclick="batchPatch({favorite:true},'已收藏')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
-<button onclick="batchRate()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>评分</span></button>
-<button onclick="batchField('evaluation')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-pencil"/></svg><span>评价</span></button>
-<button onclick="batchField('note')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-pencil"/></svg><span>备注</span></button>
-<button onclick="batchZip()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-download"/></svg><span>打包下载</span></button>
-<button onclick="batchZip(true)" title="ZIP 内图片去掉提示词/EXIF 等元数据"><svg class="ic ic-s" aria-hidden="true"><use href="#i-shield"/></svg><span>打包下载（去元数据）</span></button>
-<button onclick="selectAll()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-check"/></svg><span>全选当前</span></button>
+<button id="batchquark" onclick="syncQuarkSelected(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-cloud"/></svg><span>同步夸克</span></button>
+<button id="batchzip" onclick="batchZip()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-download"/></svg><span>下载</span></button>
+<button id="batchmorebtn" class="batch-keep" aria-haspopup="true" aria-expanded="false" onclick="toggleBatchMore(event)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-dots"/></svg><span>更多</span></button>
 <span class="sep"></span>
 <button class="danger" onclick="batchDelete()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-trash"/></svg><span>删除</span></button>
-<button onclick="toggleSelect()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-x"/></svg><span>取消</span></button></div>
+<button class="batch-keep" onclick="toggleSelect()" aria-label="取消多选"><svg class="ic ic-s" aria-hidden="true"><use href="#i-x"/></svg><span>取消</span></button>
+</div><div id="batchmore" role="menu" aria-label="更多批量操作">
+<h4>编辑</h4><div class="mrow">
+<button id="batchaitag" onclick="closeBatchMore();batchAiTag(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
+<button onclick="closeBatchMore();batchPatch({favorite:true},'已收藏')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
+<button onclick="closeBatchMore();batchRate()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>评分</span></button>
+<button onclick="closeBatchMore();batchField('evaluation')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-pencil"/></svg><span>评价</span></button>
+<button onclick="closeBatchMore();batchField('note')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-pencil"/></svg><span>备注</span></button>
+<button id="batchreject" onclick="closeBatchMore();batchRejectedToggle()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-reject"/></svg><span>标废图</span></button>
+</div>
+<h4>整理</h4><div class="mrow">
+<button id="batchgroup" onclick="closeBatchMore();openGroupPickerBatch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>加入分组</span></button>
+<button id="batchcompare" onclick="closeBatchMore();compareSelected()" disabled title="恰好选中 2 张时可对比"><svg class="ic ic-s" aria-hidden="true"><use href="#i-compare"/></svg><span>对比两张</span></button>
+<button class="batch-keep" onclick="closeBatchMore();selectAll()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-check"/></svg><span>全选当前</span></button>
+</div>
+<h4>下载</h4><div class="mrow">
+<button onclick="closeBatchMore();batchZip(true)" title="ZIP 内图片去掉提示词/EXIF 等元数据"><svg class="ic ic-s" aria-hidden="true"><use href="#i-shield"/></svg><span>打包下载（去元数据）</span></button>
+</div>
+</div>
 <div id="activefilter"></div>
 <div id="storewarn"></div>
 <div id="drop">拖拽图片到这里上传（自动解析提示词并分类）</div>
@@ -3356,7 +3373,7 @@ function syncCardSel(id){const c=document.querySelector(`.card[data-id="${id}"]`
  const on=selected.has(id);c.classList.toggle('sel',on);
  const ck=c.querySelector('.check');
  if(ck){ck.setAttribute('aria-pressed',on);ck.querySelector('span').innerHTML=on?icon('check','ic ic-s'):''}}
-function setSelecting(on){selecting=on;
+function setSelecting(on){if(!on)closeBatchMore();selecting=on;
  document.body.classList.toggle('selecting',on);
  $('selbtn').classList.toggle('on',on);
  const sw=$('selswitch');if(sw){sw.classList.toggle('on',on);sw.setAttribute('aria-checked',on)}
@@ -3417,12 +3434,29 @@ function reconcileCur(){if(!lbIsOpen()||!curId)return;
  if(x>=0){if(x!==cur){cur=x;$('lbcount').textContent=(x+1)+' / '+shown.length}}
  else{/* current image filtered out: keep detail, count shows position lost */
   $('lbcount').textContent='— / '+shown.length}}
+function toggleBatchMore(e){if(e)e.stopPropagation();
+ const m=$('batchmore');const open=m.classList.toggle('show');
+ $('batchmorebtn').setAttribute('aria-expanded',open?'true':'false')}
+function closeBatchMore(){const m=$('batchmore');if(!m)return;
+ m.classList.remove('show');const b=$('batchmorebtn');
+ if(b)b.setAttribute('aria-expanded','false')}
+document.addEventListener('pointerdown',e=>{
+ const m=$('batchmore');
+ if(m&&m.classList.contains('show')&&!e.target.closest('#batchbar,#batchmore'))closeBatchMore()});
+function batchRejectedToggle(){
+ const sel=items.filter(i=>selected.has(i.id));
+ const allRej=sel.length&&sel.every(i=>i.rejected);
+ batchRejected(!allRej)}
 function updateSelCount(){reconcileCur();
+ const _sel=items.filter(i=>selected.has(i.id));
+ const _rb=$('batchreject');
+ if(_rb)_rb.querySelector('span').textContent=
+  (_sel.length&&_sel.every(i=>i.rejected))?'取消废图':'标废图';
  const shownIds=new Set(shown.map(i=>i.id));
  const hidden=[...selected].filter(id=>!shownIds.has(id)).length;
  $('selcount').textContent='已选 '+selected.size+' 张'+(hidden?'（含当前筛选外 '+hidden+' 张）':'');
  const bc=$('batchcompare');if(bc)bc.disabled=selected.size!==2;
- document.querySelectorAll('#batchbar button').forEach(b=>{
+ document.querySelectorAll('#batchbar button,#batchmore button').forEach(b=>{
   if(b.id==='selcount')return;
   if(!selected.size&&!b.classList.contains('batch-keep'))b.disabled=true;
   else if(b.id!=='batchcompare')b.disabled=false})}
@@ -3487,7 +3521,7 @@ async function toggleRejected(i){if(!i)return;
  const target=!i.rejected;i.rejected=target;syncRejUi(i);
  const lbOpen=$('lb').style.display==='block';
  if(lbOpen)lbGridDirty=true;
- else if($('rejfilter')&&$('rejfilter').value)render();
+ else if($('rejfilter')&&$('rejfilter').value)render();updateSelCount();
  toastAction(target?'已标为废图（不删除）':'已取消废图标记','撤销',
   ()=>toggleRejected(i));
  try{const r=await api('api/images/'+i.id,{method:'PATCH',
@@ -3501,7 +3535,7 @@ async function batchRejected(target){if(!selected.size)return;
   return i?!!i.rejected:false});
  ids.forEach(id=>{const i=items.find(v=>v.id===id);
   if(i){i.rejected=target;syncRejUi(i)}});
- if($('rejfilter')&&$('rejfilter').value)render();
+ if($('rejfilter')&&$('rejfilter').value)render();updateSelCount();
  toastAction((target?'已标废图 ':'已取消废图 ')+ids.length+' 张','撤销',async()=>{
   try{await api('api/batch/patch',{method:'POST',
     headers:{'Content-Type':'application/json'},
@@ -4077,6 +4111,28 @@ function closeLbMenu(fromPop){const m=$('lbmenu');if(!m)return;
  if(m.classList.contains('show')){m.classList.remove('show');
   $('lbmorebtn').setAttribute('aria-expanded','false');
   if(!fromPop)popLayerEntry('lbmenu')}}
+/* Click/tap outside an open detail panel (info / more) closes it and
+   swallows that tap, so it doesn't also zoom, swipe or hit a toolbar
+   action underneath. Clicks inside the panel, or on its own toggle
+   button, behave normally. Esc/back layer order is unchanged. */
+let lbOutsideSwallowUntil=0;
+document.addEventListener('pointerdown',e=>{
+ const lb=$('lb');if(!lb||lb.style.display!=='block')return;
+ if(!lb.contains(e.target))return;
+ lbOutsideSwallowUntil=0; /* a fresh tap is not the swallowed one */
+ const infoOpen=$('lbinfo').classList.contains('show');
+ const menuOpen=$('lbmenu').classList.contains('show');
+ if(!infoOpen&&!menuOpen)return;
+ if(e.target.closest('#lbinfo,#lbmenu,#lbinfobtn,#lbmorebtn'))return;
+ if(infoOpen)toggleLbInfo(false);
+ if(menuOpen)closeLbMenu();
+ lbOutsideSwallowUntil=Date.now()+450;
+ e.preventDefault();e.stopPropagation();
+},true);
+document.addEventListener('click',e=>{
+ if(Date.now()<lbOutsideSwallowUntil&&$('lb').contains(e.target)){
+  lbOutsideSwallowUntil=0;
+  e.preventDefault();e.stopPropagation()}},true);
 function syncCardMeta(i){if(!i)return;
  const c=document.querySelector('#grid .card[data-id="'+i.id+'"]');if(!c)return;
  const st=c.querySelector('.star');
