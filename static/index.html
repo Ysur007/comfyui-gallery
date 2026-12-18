@@ -1010,7 +1010,12 @@ html[data-theme="dark"] #refreshbtn:hover{background:rgba(41,151,255,.14)}
 #grid.rows .card.narrow .star .ic{width:15px;height:15px}
 .card .check{opacity:0;pointer-events:none}
 body.selecting .card .check,.card.sel .check{opacity:1;pointer-events:auto}
-@media(hover:hover){.card:hover .check,.check:focus-visible{opacity:.85;pointer-events:auto}}
+/* Desktop: check stays faintly visible at rest. Hiding it until hover
+   breaks when live-refresh re-renders the grid under a still mouse:
+   the hovered node is replaced and :hover never re-fires until the
+   mouse moves, so the button seemed to vanish on its own. */
+@media(hover:hover){.card .check{opacity:.55;pointer-events:auto}
+.card:hover .check,.check:hover,.check:focus-visible{opacity:1;pointer-events:auto}}
 .check span{background:rgba(20,20,22,.35);border-color:rgba(255,255,255,.85)}
 #grid.rows .card img{object-position:50% 22%}
 #grid.rows .meta{padding:14px 9px 6px;background:linear-gradient(transparent,rgba(0,0,0,.42))}
