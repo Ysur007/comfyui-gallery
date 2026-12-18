@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-19.1"
+BUILD = "2026-12-19.2"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3722,6 +3722,12 @@ def ai_candidates(items):
     except Exception:
         raise RuntimeError("AI 返回的候选文案解析失败（不足 3 篇）")
 
+PACKAGE_NOTICE = (
+    "发布提示\n\n"
+    "包内每张图片已写入 AI 生成内容隐式标识，作者：Sorrel。\n"
+    "在抖音发布时，请同时勾选「AI 生成内容」显式声明。\n"
+    "禁止商用，禁止二改；转载须标明出处（作者：Sorrel）。\n")
+
 def copy_text(pkg):
     return ("【标题】\n%s\n\n【正文】\n%s\n\n【话题标签】\n%s\n"
             % (pkg.get("title", ""), pkg.get("body", ""), " ".join(pkg.get("hashtags", []))))
@@ -3927,13 +3933,129 @@ def clean_download_name(name):
     stem, ext = os.path.splitext(name or "image")
     return "%s_clean%s" % (stem or "image", ext)
 
+# ---- AI implicit label (GB 45438-2025 / TC260) + author rights ----
+# Exports drop ComfyUI prompt/workflow/EXIF, then carry exactly one
+# compliant implicit label: XMP TC260:AIGC JSON (Label 1 = AI
+# generated) plus dc:creator / dc:rights / xmpRights usage terms.
+EXPORT_META_VERSION = "aigc1"
+EXPORT_AUTHOR = "Sorrel"
+EXPORT_NOTE = "作者 Sorrel，禁止商用，禁止二改，转载请标明出处。偷图商用的人小弟短 10 厘米。本图由豆包 AI 生成🤪"
+EXPORT_RIGHTS = ("\u00a9 Sorrel. \u7981\u6b62\u5546\u7528\uff0c\u7981\u6b62\u4e8c\u6539\uff1b"
+                 "\u8f6c\u8f7d\u987b\u6807\u660e\u51fa\u5904\uff08\u4f5c\u8005\uff1aSorrel\uff09\u3002"
+                 " No commercial use, no derivative works; "
+                 "reposts must credit the author (Sorrel).")
+
+def _export_xmp(produce_id):
+    aigc = json.dumps({"AIGC": {
+        "Label": "1", "ContentProducer": EXPORT_AUTHOR,
+        "ProduceID": produce_id, "ReservedCode1": "",
+        "ContentPropagator": EXPORT_AUTHOR,
+        "PropagateID": produce_id, "ReservedCode2": ""}},
+        ensure_ascii=False, separators=(",", ":"))
+    esc = lambda t: (t.replace("&", "&amp;").replace("<", "&lt;")
+                     .replace(">", "&gt;"))
+    return (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        '<rdf:Description rdf:about=""'
+        ' xmlns:dc="http://purl.org/dc/elements/1.1/"'
+        ' xmlns:xmpRights="http://ns.adobe.com/xap/1.0/rights/"'
+        ' xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"'
+        ' xmlns:TC260="http://www.tc260.org.cn/ns/AIGC/1.0/">'
+        '<dc:creator><rdf:Seq><rdf:li>' + esc(EXPORT_AUTHOR) +
+        '</rdf:li></rdf:Seq></dc:creator>'
+        '<dc:rights><rdf:Alt><rdf:li xml:lang="x-default">' +
+        esc(EXPORT_RIGHTS) + '</rdf:li></rdf:Alt></dc:rights>'
+        '<xmpRights:Marked>True</xmpRights:Marked>'
+        '<xmpRights:UsageTerms><rdf:Alt>'
+        '<rdf:li xml:lang="x-default">' + esc(EXPORT_RIGHTS) +
+        '</rdf:li></rdf:Alt></xmpRights:UsageTerms>'
+        '<photoshop:Credit>' + esc(EXPORT_AUTHOR) +
+        '</photoshop:Credit>'
+        '<dc:description><rdf:Alt>'
+        '<rdf:li xml:lang="x-default">' + esc(EXPORT_NOTE) +
+        '</rdf:li></rdf:Alt></dc:description>'
+        '<TC260:AIGC>' + esc(aigc) + '</TC260:AIGC>'
+        '</rdf:Description></rdf:RDF></x:xmpmeta>').encode("utf-8")
+
+def _png_chunk(typ, payload):
+    return (struct.pack(">I", len(payload)) + typ + payload +
+            struct.pack(">I", zlib.crc32(typ + payload) & 0xffffffff))
+
+def _inject_png_xmp(data, xmp):
+    # iTXt right after IHDR (first chunk, 8 sig + 25 bytes)
+    if len(data) < 33 or data[12:16] != b"IHDR": return data
+    payload = b"XML:com.adobe.xmp\x00\x00\x00\x00\x00" + xmp
+    return data[:33] + _png_chunk(b"iTXt", payload) + data[33:]
+
+def _inject_jpeg_xmp(data, xmp):
+    payload = b"http://ns.adobe.com/xap/1.0/\x00" + xmp
+    if len(payload) + 2 > 0xFFFF: return data
+    seg = b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload
+    return data[:2] + seg + data[2:]
+
+def _webp_canvas(data):
+    """(w, h) from a simple VP8/VP8L chunk, else None."""
+    pos = 12
+    while pos + 8 <= len(data):
+        typ = data[pos:pos+4]
+        ln = struct.unpack("<I", data[pos+4:pos+8])[0]
+        body = data[pos+8:pos+8+ln]
+        if typ == b"VP8L" and len(body) >= 5 and body[0] == 0x2f:
+            bits = struct.unpack("<I", body[1:5])[0]
+            return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+        if typ == b"VP8 " and len(body) >= 10 and \
+                body[3:6] == b"\x9d\x01\x2a":
+            w = struct.unpack("<H", body[6:8])[0] & 0x3FFF
+            h = struct.unpack("<H", body[8:10])[0] & 0x3FFF
+            return w, h
+        pos += 8 + ln + (ln & 1)
+    return None
+
+def _inject_webp_xmp(data, xmp):
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP": return data
+    chunks = []; pos = 12; has_vp8x = False
+    while pos + 8 <= len(data):
+        typ = data[pos:pos+4]
+        ln = struct.unpack("<I", data[pos+4:pos+8])[0]
+        end = pos + 8 + ln + (ln & 1)
+        if end > len(data): return data
+        chunk = bytearray(data[pos:end])
+        if typ == b"VP8X" and ln >= 1:
+            has_vp8x = True
+            chunk[8] |= 0x04  # XMP feature flag
+        chunks.append(bytes(chunk)); pos = end
+    if not has_vp8x:
+        canvas = _webp_canvas(data)
+        if not canvas: return data
+        w, h = canvas
+        vp8x = (bytes([0x04, 0, 0, 0]) +
+                (w - 1).to_bytes(3, "little") +
+                (h - 1).to_bytes(3, "little"))
+        chunks.insert(0, b"VP8X" + struct.pack("<I", len(vp8x)) + vp8x)
+    chunks.append(b"XMP " + struct.pack("<I", len(xmp)) + xmp +
+                  (b"\x00" if len(xmp) & 1 else b""))
+    body = b"WEBP" + b"".join(chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
 def strip_export_metadata(data):
-    """Remove ComfyUI prompt/workflow text, EXIF and similar metadata
-    from an exported copy, losslessly (container-level only)."""
-    if data[:8] == b"\x89PNG\r\n\x1a\n": return _strip_png(data)
-    if data[:2] == b"\xff\xd8": return _strip_jpeg(data)
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP": return _strip_webp(data)
-    return data
+    """Exported copy: ComfyUI prompt/workflow, EXIF and similar
+    metadata removed losslessly (container-level only, pixels
+    verbatim), then the AI implicit label + author/rights XMP is
+    written. Non-image data (e.g. MP4) passes through unchanged."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        clean, inject = _strip_png(data), _inject_png_xmp
+    elif data[:2] == b"\xff\xd8":
+        clean, inject = _strip_jpeg(data), _inject_jpeg_xmp
+    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        clean, inject = _strip_webp(data), _inject_webp_xmp
+    else:
+        return data
+    produce_id = hashlib.sha256(clean).hexdigest()[:32]
+    try:
+        return inject(clean, _export_xmp(produce_id))
+    except Exception:
+        return clean
 
 
 # 16:9 detection tolerance: relative ratio error within 2%. Covers exact
@@ -3981,9 +4103,9 @@ PKG_ENTRY_CACHE_MAX = 1024**3
 
 def _entry_cache_key(item, tag):
     h = hashlib.sha256()
-    h.update(("%s|%s|%s|%s|%s" % (item.get("id"), item.get("size"),
+    h.update(("%s|%s|%s|%s|%s|%s" % (item.get("id"), item.get("size"),
              item.get("uploaded_at"), item.get("sha256") or "",
-             WM_TEXT)).encode())
+             WM_TEXT, EXPORT_META_VERSION)).encode())
     return h.hexdigest()[:24] + "-" + tag + ".png"
 
 def _entry_cache_get(item, tag):
@@ -4144,6 +4266,7 @@ def build_package_zip_to(pkg, items, dest, progress=None, kind="all"):
                 "有 %d 张原图拉取失败（%s），未生成不完整的 ZIP，请稍后重试"
                 % (len(failed), "、".join(failed[:3])))
         z.writestr("文案.txt", copy_text(pkg))
+        z.writestr("发布提示.txt", PACKAGE_NOTICE)
 
 # ---- package ZIP build cache / dedupe / progress ----
 # Building a multi-image 4K package takes minutes on a small sandbox,
@@ -4159,7 +4282,7 @@ PKG_CACHE_MAX_BYTES = 2 * 1024**3
 
 def package_cache_key(pkg, items, kind="all"):
     h = hashlib.sha256()
-    h.update((kind + "|").encode())
+    h.update((kind + "|" + EXPORT_META_VERSION + "|").encode())
     h.update(json.dumps([pkg.get("image_ids"), pkg.get("title"),
                          pkg.get("body"), pkg.get("hashtags")],
                         ensure_ascii=False).encode())
