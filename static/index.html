@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.9">
+<meta name="gallery-build" content="2026-12-18.10">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -97,6 +97,7 @@ body.selecting #grid{padding-bottom:120px}
 #lbbar{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px;max-width:96vw;background:rgba(39,39,41,.72);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-radius:999px;z-index:3}
 #lbbar button{background:transparent;color:#f5f5f7;border-color:transparent;min-height:40px;padding:8px 13px;font-size:13.5px}
 #lbbar button:hover{background:rgba(255,255,255,.16)}
+#lbsel.on{background:var(--accent);color:#fff}
 #lbbar select{background:rgba(255,255,255,.12);color:#f5f5f7;border-color:transparent;min-height:40px;padding:8px 12px;font-size:13.5px}
 #lbinfo{position:absolute;top:14px;right:14px;width:min(350px,88vw);max-height:calc(100% - 110px);overflow:auto;background:rgba(39,39,41,.86);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-radius:18px;padding:20px;font-size:13.5px;line-height:1.65;z-index:2;display:none;color:#e8e8ed;animation:rise .25s cubic-bezier(.22,1,.36,1) both}
 #lbinfo.show{display:block}
@@ -1009,7 +1010,12 @@ html[data-theme="dark"] #refreshbtn:hover{background:rgba(41,151,255,.14)}
 #grid.rows .card.narrow .star .ic{width:15px;height:15px}
 .card .check{opacity:0;pointer-events:none}
 body.selecting .card .check,.card.sel .check{opacity:1;pointer-events:auto}
-@media(hover:hover){.card:hover .check,.check:focus-visible{opacity:.85;pointer-events:auto}}
+/* Desktop: check stays faintly visible at rest. Hiding it until hover
+   breaks when live-refresh re-renders the grid under a still mouse:
+   the hovered node is replaced and :hover never re-fires until the
+   mouse moves, so the button seemed to vanish on its own. */
+@media(hover:hover){.card .check{opacity:.55;pointer-events:auto}
+.card:hover .check,.check:hover,.check:focus-visible{opacity:1;pointer-events:auto}}
 .check span{background:rgba(20,20,22,.35);border-color:rgba(255,255,255,.85)}
 #grid.rows .card img{object-position:50% 22%}
 #grid.rows .meta{padding:14px 9px 6px;background:linear-gradient(transparent,rgba(0,0,0,.42))}
@@ -1079,11 +1085,21 @@ body.selecting .card .check,.card.sel .check{opacity:1;pointer-events:auto}
  #login{margin:12vh 16px 0;padding:38px 26px 30px}
 }
 
-/* ---- note + detail toolbar/zoom (2026-12-16.7) ---- */
-.cardnote,.cardeval{position:absolute;top:8px;right:48px;z-index:2;width:26px;height:26px;
- display:flex;align-items:center;justify-content:center;border-radius:50%;
- background:rgba(0,0,0,.45);color:#fff;font-size:12px;font-weight:600;pointer-events:none}
-.cardeval{right:80px;background:rgba(255,159,10,.85)}
+/* ---- eval/note badges: one quiet pill family under the star ---- */
+.cardbadges{position:absolute;top:52px;right:8px;z-index:2;display:flex;gap:4px;pointer-events:none}
+#grid.rows .cardbadges{top:44px;right:6px}
+.cardnote,.cardeval{display:inline-flex;align-items:center;gap:4px;height:20px;
+ padding:0 7px;border-radius:999px;background:rgba(20,20,22,.55);color:#fff;
+ font-size:11px;font-weight:600;line-height:1;border:1px solid rgba(255,255,255,.35);
+ -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.cardnote::before,.cardeval::before{content:"";width:6px;height:6px;border-radius:50%;flex:none}
+.cardeval::before{background:#ff9f0a}
+.cardnote::before{background:#64d2ff}
+.card.narrow .cardbadges{top:36px;right:4px}
+.card.narrow .cardnote,.card.narrow .cardeval{height:16px;padding:0 5px;font-size:0;gap:0}
+.cardrej{height:20px!important;min-width:0!important;font-size:11px!important;
+ background:rgba(20,20,22,.55)!important;border:1px solid rgba(255,255,255,.35);
+ -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .lbnote-text{white-space:pre-wrap;word-break:break-word;color:#f5f5f7;
  background:rgba(255,255,255,.07);border-radius:12px;padding:12px;margin:0 0 8px}
 .lbfield-input{width:100%;box-sizing:border-box;resize:vertical;min-height:96px;
@@ -1569,6 +1585,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button id="lbfav" onclick="toggleFav(shown[cur])"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <span id="lbrating" role="group" aria-label="星级评分"></span>
 <button id="lbinfobtn" aria-controls="lbinfo" aria-pressed="false" onclick="toggleLbInfo()"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span>信息</span><span class="notedot" title="有评价/备注"></span></button>
+<button id="lbsel" aria-pressed="false" title="勾选这张图，可翻页继续选，退出详情后列表保持多选" onclick="toggleDetailSelect()"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>选择</span></button>
 <button id="lbdl" onclick="dl()"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span>下载</span></button>
 <button id="lbmorebtn" aria-haspopup="true" aria-expanded="false" onclick="toggleLbMenu()"><svg class="ic" aria-hidden="true"><use href="#i-dots"/></svg><span>更多</span></button>
 </div>
@@ -2830,7 +2847,7 @@ function cardHtml(i,x,w,h){const tiny=w&&w<120;
  <img loading="lazy" decoding="async" src="${src}"${w?'':ar} alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${evalOf(i).trim()?`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`:''}${noteOf(i).trim()?`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${(evalOf(i).trim()||noteOf(i).trim())?`<span class="cardbadges">${evalOf(i).trim()?`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`:''}${noteOf(i).trim()?`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`:''}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -3336,10 +3353,18 @@ function setSelecting(on){selecting=on;
 /* shared toggle for checkbox + card tap in select mode; deselecting the
    last image exits select mode so the batch bar doesn't linger empty */
 function toggleSelected(id){selected.has(id)?selected.delete(id):selected.add(id);
- syncCardSel(id);updateSelCount();
+ syncCardSel(id);updateSelCount();syncLbSel();
  if(selecting&&!selected.size)setSelecting(false)}
 function toggleCheck(x){if(!selecting)setSelecting(true);
  toggleSelected(shown[x].id)}
+function syncLbSel(){const b=$('lbsel');if(!b)return;const i=shown[cur];
+ const on=!!(i&&selected.has(i.id));
+ b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');
+ b.innerHTML=icon('check')+'<span>'+(selected.size?('已选 '+selected.size+' 张'):'选择')+'</span>'}
+function toggleDetailSelect(){const i=shown[cur];if(!i)return;
+ if(!selecting)setSelecting(true);
+ toggleSelected(i.id);syncLbSel();
+ if(selected.size)toast('已选 '+selected.size+' 张，翻页可继续勾选，退出后列表保持多选')}
 let lpTimer=null,lpFired=false;
 function cardKey(e,x){if(e.key==='Enter'){e.preventDefault();cardClick(e,x)}
  else if(e.key===' '){e.preventDefault();
@@ -3365,8 +3390,9 @@ document.addEventListener('pointerdown',e=>{
 document.addEventListener('contextmenu',e=>{
  if(e.target.closest&&e.target.closest('#grid .card'))e.preventDefault()});
 function cardClick(e,x){if(lpFired){lpFired=false;return}
- if(selecting)toggleSelected(shown[x].id);
- else openLb(x)}
+ /* Multi-select: tapping the image body still opens detail (keep
+    picking there); only the check circle toggles selection. */
+ openLb(x)}
 function toggleSelect(){if(selecting){const was=[...selected];
   selected.clear();was.forEach(syncCardSel);setSelecting(false)}
  else setSelecting(true)}
@@ -4056,7 +4082,10 @@ function syncCardMeta(i){if(!i)return;
   let nd=c.querySelector('.'+cls);
   if(val.trim()&&!nd){nd=document.createElement('span');
    nd.className=cls;nd.textContent=letter;
-   const m=c.querySelector('.meta');if(m)c.insertBefore(nd,m)}
+   let wrap=c.querySelector('.cardbadges');
+   if(!wrap){wrap=document.createElement('span');wrap.className='cardbadges';
+    const m=c.querySelector('.meta');if(m)c.insertBefore(wrap,m);else c.appendChild(wrap)}
+   wrap.appendChild(nd)}
   else if(!val.trim()&&nd){nd.remove();nd=null}
   if(nd)nd.title='有'+label+'：'+val.slice(0,60)}}
 function syncLbNoteDot(){const i=shown[cur],b=$('lbinfobtn');
@@ -4095,7 +4124,7 @@ function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;syncRej
  $('lbcount').textContent=(x+1)+' / '+shown.length;
  $('lbbar').scrollLeft=0;updateLbBarFade();
  img.alt=i.original_name||'图片详情';
- syncLbFav();syncLbGroupBtn();syncLbRating();syncLbNoteDot();renderLbInfo(i);
+ syncLbFav();syncLbGroupBtn();syncLbRating();syncLbNoteDot();syncLbSel();renderLbInfo(i);
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(!i)return;const b=$('lbfav');b.classList.toggle('on',!!i.favorite);b.setAttribute('aria-pressed',i.favorite?'true':'false');b.innerHTML=icon('star')+'<span>'+(i.favorite?'已收藏':'收藏')+'</span>'}
 function closeLb(fromPop){if(!lbIsOpen()&&!layerOpen('lb'))return;
