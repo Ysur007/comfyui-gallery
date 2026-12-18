@@ -2,7 +2,7 @@
 """ComfyUI image gallery. Stdlib + optional Pillow for thumbnails.
 Listens on GALLERY_HOST:GALLERY_PORT (default 127.0.0.1:8090),
 typically behind a reverse proxy. Run setup.py once before first start."""
-import base64, copy, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
+import base64, copy, shutil, subprocess, concurrent.futures, hashlib, html, hmac, io, ipaddress, json, os, re, secrets, struct, tempfile, threading, time, urllib.parse, urllib.request, urllib.error, zipfile, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http import cookies
 
@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.15"
+BUILD = "2026-12-19.1"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -2501,14 +2501,135 @@ def share_gone_html():
 def thumb_path(iid):
     return os.path.join(THUMBS, iid + ".jpg")
 
+def is_video_bytes(data):
+    return bool(data) and len(data) > 12 and data[4:8] == b"ftyp"
+
+def is_video_item(item):
+    return bool(item) and (item.get("kind") == "video" or
+                           str(item.get("relpath", "")).lower().endswith(".mp4"))
+
+def mp4_meta(src):
+    """(width, height, duration_seconds) from MP4 boxes, stdlib only.
+    src: bytes or file path. Any field may be None."""
+    try:
+        if isinstance(src, (bytes, bytearray)):
+            data = bytes(src)
+        else:
+            with open(src, "rb") as f:
+                data = f.read(64 * 1024 * 1024)
+    except Exception:
+        return None, None, None
+    width = height = None
+    duration = None
+    def boxes(buf, start, end):
+        i = start
+        while i + 8 <= end:
+            size = struct.unpack(">I", buf[i:i + 4])[0]
+            typ = buf[i + 4:i + 8]
+            hdr = 8
+            if size == 1 and i + 16 <= end:
+                size = struct.unpack(">Q", buf[i + 8:i + 16])[0]; hdr = 16
+            elif size == 0:
+                size = end - i
+            if size < hdr or i + size > end + 8:
+                break
+            yield typ, i + hdr, min(i + size, end)
+            i += size
+    def walk(buf, start, end, depth=0):
+        nonlocal width, height, duration
+        if depth > 6:
+            return
+        for typ, a, b in boxes(buf, start, end):
+            if typ == b"mvhd" and b - a >= 20:
+                ver = buf[a]
+                try:
+                    if ver == 1 and b - a >= 32:
+                        scale = struct.unpack(">I", buf[a + 20:a + 24])[0]
+                        dur = struct.unpack(">Q", buf[a + 24:a + 32])[0]
+                    else:
+                        scale = struct.unpack(">I", buf[a + 12:a + 16])[0]
+                        dur = struct.unpack(">I", buf[a + 16:a + 20])[0]
+                    if scale:
+                        duration = round(dur / scale, 3)
+                except Exception:
+                    pass
+            elif typ == b"tkhd" and b - a >= 8:
+                try:
+                    w = struct.unpack(">I", buf[b - 8:b - 4])[0] >> 16
+                    h = struct.unpack(">I", buf[b - 4:b])[0] >> 16
+                    if w and h and (width is None or w * h > width * height):
+                        width, height = w, h
+                except Exception:
+                    pass
+            elif typ in (b"moov", b"trak", b"mdia", b"minf", b"stbl"):
+                walk(buf, a, b, depth + 1)
+    try:
+        walk(data, 0, len(data))
+    except Exception:
+        pass
+    return width, height, duration
+
+def _video_frame(src_path, max_edge):
+    """First-frame PIL image via ffmpeg if available, else None."""
+    ff = shutil.which("ffmpeg") or next(
+        (c for c in (os.path.join(BASE, "bin", "ffmpeg"),
+                     os.path.join(BASE, "bin", "ffmpeg.exe"))
+         if os.path.isfile(c)), None)
+    if not ff or Image is None or not src_path or not os.path.isfile(src_path):
+        return None
+    try:
+        out = subprocess.run(
+            [ff, "-v", "error", "-ss", "0.5", "-i", src_path,
+             "-frames:v", "1", "-vf",
+             "scale='min(%d,iw)':-2" % max_edge,
+             "-f", "image2pipe", "-vcodec", "mjpeg", "-"],
+            capture_output=True, timeout=60)
+        if out.returncode == 0 and out.stdout:
+            return Image.open(io.BytesIO(out.stdout)).convert("RGB")
+    except Exception:
+        pass
+    return None
+
+def _video_placeholder(w, h, max_edge):
+    """Light placeholder with a play triangle when no ffmpeg frame."""
+    if Image is None:
+        return None
+    w = w or 1280; h = h or 720
+    scale = min(1.0, max_edge / max(w, h))
+    pw, ph = max(64, int(w * scale)), max(64, int(h * scale))
+    im = Image.new("RGB", (pw, ph), (232, 232, 237))
+    try:
+        d = ImageDraw.Draw(im)
+        r = max(18, min(pw, ph) // 5)
+        cx, cy = pw // 2, ph // 2
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(60, 60, 67))
+        t = r * 0.55
+        d.polygon([(cx - t * 0.6, cy - t), (cx - t * 0.6, cy + t),
+                   (cx + t, cy)], fill=(255, 255, 255))
+    except Exception:
+        pass
+    return im
+
+def _src_is_video(src):
+    if isinstance(src, (bytes, bytearray)):
+        return is_video_bytes(src)
+    return str(src).lower().endswith(".mp4")
+
 def make_thumb(src, iid):
     """src: bytes or file path. Returns True if thumbnail exists afterwards."""
     tp = thumb_path(iid)
     if os.path.isfile(tp): return True
     if Image is None: return False
     try:
-        im = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
-        im = im.convert("RGB")
+        if _src_is_video(src):
+            im = _video_frame(src if isinstance(src, str) else None, 480)
+            if im is None:
+                w, h, _d = mp4_meta(src)
+                im = _video_placeholder(w, h, 480)
+            if im is None: return False
+        else:
+            im = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
+            im = im.convert("RGB")
         im.thumbnail((480, 480), Image.LANCZOS)
         tmp = tp + ".tmp"
         im.save(tmp, "JPEG", quality=80)
@@ -2531,8 +2652,15 @@ def make_preview(src, iid):
     if existing: return existing
     if Image is None: return None
     try:
-        im = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
-        im = im.convert("RGB")
+        if _src_is_video(src):
+            im = _video_frame(src if isinstance(src, str) else None, 1600)
+            if im is None:
+                w, h, _d = mp4_meta(src)
+                im = _video_placeholder(w, h, 1600)
+            if im is None: return None
+        else:
+            im = Image.open(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
+            im = im.convert("RGB")
         im.thumbnail((1600, 1600), Image.LANCZOS)
         for ext, fmt, kw in ((".webp", "WEBP", {"quality": 82, "method": 4}),
                              (".jpg", "JPEG", {"quality": 85})):
@@ -3911,6 +4039,8 @@ def _package_image_entries(item, name, kind="all"):
         entries.append(("原图/" + name, strip_export_metadata(raw)))
         if kind == "original":
             return entries, None
+    if is_video_item(item):
+        return entries, None
     stem = os.path.splitext(name)[0]
     # Reuse cached watermark/split PNGs: a watermark ZIP after an
     # "all" ZIP (or a repeat download) then skips re-encoding every
@@ -4246,7 +4376,7 @@ def parse_multipart(body, content_type):
     return fields, files
 
 CTYPE = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-         ".webp": "image/webp", ".gif": "image/gif"}
+         ".webp": "image/webp", ".gif": "image/gif", ".mp4": "video/mp4"}
 
 # CSP: the frontend is one inline <style>/<script> page with inline
 # onclick handlers, hence 'unsafe-inline' for script/style; everything
@@ -4525,28 +4655,36 @@ def ingest_image(orig, data, fields):
         if restored: save_index(items)
     if dup:
         return dup, True, restored
-    prompt = fields.get("prompt", "") or extract_prompt(data)
+    video = is_video_bytes(data) or orig.lower().endswith(".mp4")
+    prompt = fields.get("prompt", "") or ("" if video else extract_prompt(data))
     category = fields.get("category", "") or classify(prompt, orig)
     tags = [t.strip() for t in re.split(r"[,，]", fields.get("tags", ""))
             if t.strip()]
     date = gallery_date()
     ext = os.path.splitext(orig)[1].lower() or ".png"
-    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"): ext = ".png"
+    if video: ext = ".mp4"
+    elif ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"): ext = ".png"
     iid = secrets.token_hex(8)
     rel = "/".join((category, date, iid + ext))
     fp = os.path.join(DATA, rel)
     os.makedirs(os.path.dirname(fp), exist_ok=True)
     with open(fp, "wb") as f: f.write(data)
-    make_thumb(data, iid)
+    make_thumb(fp if video else data, iid)
     threading.Thread(target=make_preview, args=(fp, iid),
                      daemon=True).start()
-    w, h = image_size(data)
+    if video:
+        w, h, duration = mp4_meta(data)
+    else:
+        w, h = image_size(data); duration = None
     item = {"id": iid, "original_name": orig, "relpath": rel,
             "category": category, "tags": tags, "prompt": prompt,
             "date": date, "size": len(data), "width": w, "height": h,
             "uploaded_at": int(time.time()), "favorite": False, "rating": 0, "rejected": False, "note": "", "evaluation": "",
             "group_ids": [],
-            "sha256": digest, "gen": extract_gen_meta(data)}
+            "sha256": digest,
+            "kind": "video" if video else "image",
+            "duration": duration,
+            "gen": {} if video else extract_gen_meta(data)}
     with INDEX_LOCK:
         items = load_json(INDEX, [])
         dup = next((i for i in items if i.get("sha256") == digest), None)
@@ -5817,6 +5955,8 @@ class H(BaseHTTPRequestHandler):
         base = self.api_base_url()
         return {
             "id": item["id"], "filename": item.get("original_name", ""),
+            "kind": "video" if is_video_item(item) else "image",
+            "duration": item.get("duration"),
             "category": item.get("category", ""),
             "tags": item.get("tags", []),
             "width": item.get("width"), "height": item.get("height"),
@@ -6425,9 +6565,10 @@ class H(BaseHTTPRequestHandler):
                     data, ctype,
                     download_name=clean_download_name(
                         item.get("original_name") or item["id"]))
+            inline = is_video_item(item) and q1("download", "") != "1"
             return self.serve_file(
                 fp, ctype,
-                download_name=item.get("original_name"),
+                download_name=None if inline else item.get("original_name"),
                 cache_control="no-store")
         if sub == "/categories" and method == "GET":
             counts = {}

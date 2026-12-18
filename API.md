@@ -256,10 +256,12 @@ curl -H "Authorization: Bearer $KEY" -OJ \
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `file` | 是 | 图片文件（png/jpg/webp/gif） |
+| `file` | 是 | 图片或 MP4 视频文件（png/jpg/webp/gif/mp4） |
 | `tags` | 否 | 逗号分隔标签 |
 | `category` | 否 | 分类，缺省按提示词自动分类 |
 | `prompt` | 否 | 提示词，缺省从 PNG 元数据解析 |
+
+视频条目带 `kind: "video"` 与 `duration`（秒），宽高自动解析；`variant=thumb/preview` 返回首帧图（无 ffmpeg 时为占位图），`variant=original` 默认内联播放（支持 Range，加 `download=1` 则附件下载）。
 
 按内容哈希去重：重复上传返回 `200` 且 `"duplicate": true`（若原图在回收站会
 自动恢复，`restored_from_trash: true`）；新图返回 `201`。

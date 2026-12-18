@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.15">
+<meta name="gallery-build" content="2026-12-19.1">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -431,6 +431,10 @@ button.ghost.danger:hover{background:rgba(215,0,21,.06)}
 .pkg-sched input[type=date]{min-height:40px;padding:7px 13px}
 .card.rejected img{filter:saturate(.35) brightness(.82)}
 .cardrej{position:absolute;top:8px;left:48px;z-index:2;min-width:26px;height:26px;padding:0 6px;border-radius:999px;background:rgba(60,60,67,.88);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.cardvideo{position:absolute;right:8px;bottom:44px;z-index:2;display:flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(29,29,31,.78);color:#fff;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none}
+.cardvideo svg{width:11px;height:11px;fill:#fff}
+#grid.masonry .cardvideo,#grid.rows .cardvideo{bottom:38px}
+#lbvideo{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 #lbrej.on{background:rgba(255,69,58,.35);color:#ffb3ae}
 /* custom dropdowns replacing native filter selects */
 .dd{position:relative;flex:none}
@@ -1433,7 +1437,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <div id="activefilter"></div>
 <div id="storewarn"></div>
 <div id="drop">拖拽图片到这里上传（自动解析提示词并分类）</div>
-<input id="file" type="file" accept="image/*" multiple style="display:none">
+<input id="file" type="file" accept="image/*,video/mp4,.mp4" multiple style="display:none">
 <div id="grid" role="status" aria-label="正在加载图片" aria-busy="true"><div class="skel" aria-hidden="true" style="height:220px"></div><div class="skel" aria-hidden="true" style="height:300px"></div><div class="skel" aria-hidden="true" style="height:180px"></div><div class="skel" aria-hidden="true" style="height:260px"></div><div class="skel" aria-hidden="true" style="height:340px"></div><div class="skel" aria-hidden="true" style="height:200px"></div><div class="skel" aria-hidden="true" style="height:280px"></div><div class="skel" aria-hidden="true" style="height:240px"></div><div class="skel" aria-hidden="true" style="height:190px"></div><div class="skel" aria-hidden="true" style="height:320px"></div><div class="skel" aria-hidden="true" style="height:230px"></div><div class="skel" aria-hidden="true" style="height:270px"></div></div>
 <div id="loadmore"><p class="lm-note" id="loadmorenote"></p><button onclick="expandRender()">加载更多</button></div>
 </div><section class="page" id="page-prompts"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>提示词库</h2><p>复用、收藏你用过的提示词</p></div></div></div><div class="page-body"><div id="promptlib"></div>
@@ -1606,7 +1610,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <div class="modal-actions"><button class="primary" onclick="closeShortcuts()">知道了</button></div>
 </div></div>
 <div id="lb" role="dialog" aria-modal="true" aria-label="图片详情">
-<div id="lbstage"><img id="lbimg" draggable="false"></div>
+<div id="lbstage"><img id="lbimg" draggable="false"><video id="lbvideo" controls autoplay muted loop playsinline preload="auto"></video></div>
 <div id="lbcount"></div>
 <button id="lbzoom" title="重置缩放" onclick="fitTransform()"></button>
 <div id="lbload"><span class="spin"></span><span id="lbloadtext">加载中…</span></div>
@@ -2884,6 +2888,9 @@ function syncBadgesHtml(i){const parts=[];
  if(evalOf(i).trim())parts.push(`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`);
  if(noteOf(i).trim())parts.push(`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`);
  return parts.length?`<span class="cardbadges">${parts.join('')}</span>`:''}
+function isVideo(i){return i&&(i.kind==='video'||/\.mp4$/i.test(i.original_name||''))}
+function fmtDuration(i){const d=i&&i.duration;if(!d&&d!==0)return'';const t=Math.round(d);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
+function videoBadge(i){return isVideo(i)?`<span class="cardvideo" title="视频"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z"/></svg>${fmtDuration(i)}</span>`:''}
 function cardHtml(i,x,w,h){const tiny=w&&w<120;
  const src=w&&w>=300?`preview/${i.id}`:`thumb/${i.id}`;
  const ar=i.width&&i.height?` style="aspect-ratio:${i.width}/${i.height}"`:'';
@@ -2891,7 +2898,7 @@ function cardHtml(i,x,w,h){const tiny=w&&w<120;
  <img loading="lazy" decoding="async" src="${src}"${w?'':ar} alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${syncBadgesHtml(i)}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${videoBadge(i)}${syncBadgesHtml(i)}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -4195,6 +4202,17 @@ function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;syncRej
  const seq=++lbSeq;lbOrigBusy=false;lbLevel='thumb';
  lbW=i.width||0;lbH=i.height||0;
  $('lb').style.display='block';document.body.classList.add('lb-open'); /* stage must have size before fitting */
+ const vid=$('lbvideo');
+ if(isVideo(i)){img.style.display='none';vid.style.display='block';
+  vid.poster='thumb/'+i.id;vid.src='img/'+i.id;
+  vid.play&&vid.play().catch(()=>{});
+  lbLoading('加载视频…');vid.oncanplay=()=>{if(seq===lbSeq)lbLoaded()};
+  $('lbcount').textContent=(x+1)+' / '+shown.length;
+  $('lbbar').scrollLeft=0;updateLbBarFade();
+  syncLbFav();syncLbGroupBtn();syncLbRating();syncLbNoteDot();syncLbSel();renderLbInfo(i);
+  return}
+ vid.pause&&vid.pause();vid.removeAttribute('src');vid.load&&vid.load();
+ vid.style.display='none';img.style.display='';
  img.style.width=lbW?lbW+'px':'auto';img.style.height='auto';
  /* Fit NOW from index dims: waiting for thumb onload races the preview
     swap (lbLevel flips to 'preview', thumb onload then skips fitting),
@@ -4217,6 +4235,7 @@ function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;syncRej
  $('lb').style.display='block'}
 function syncLbFav(){const i=shown[cur];if(!i)return;const b=$('lbfav');b.classList.toggle('on',!!i.favorite);b.setAttribute('aria-pressed',i.favorite?'true':'false');b.innerHTML=icon('star')+'<span>'+(i.favorite?'已收藏':'收藏')+'</span>'}
 function closeLb(fromPop){if(!lbIsOpen()&&!layerOpen('lb'))return;
+ const _v=$('lbvideo');if(_v){_v.pause&&_v.pause();_v.removeAttribute('src');_v.load&&_v.load();_v.style.display='none'}
  stopPlay();lbSeq++;lbLoaded();closeLbPanels();
  /* Prepare the grid WHILE the black detail still covers it, and only
     rebuild when something actually changed membership/order. The old
@@ -4417,8 +4436,8 @@ function updateLbBarFade(){const bar=$('lbbar');if(!bar)return;
  window.addEventListener('resize',updateLbBarFade)})();
 /* gestures: wheel zoom, drag pan, pinch, swipe, double-tap/click */
 (function(){const st=$('lbstage');const pointers=new Map();let lastDist=0,lastTap=0,lastTapX=0,lastTapY=0,lastTapId=null,moved=0,startX=0,startY=0,lastX=0,lastY=0,wasPinch=false,startT=0;
- st.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.15:1/1.15)},{passive:false});
- st.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;
+ st.addEventListener('wheel',e=>{if(e.target.id==='lbvideo')return;e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.15:1/1.15)},{passive:false});
+ st.addEventListener('pointerdown',e=>{if(e.target.id==='lbvideo')return;if(e.pointerType==='mouse'&&e.button!==0)return;
   try{st.setPointerCapture(e.pointerId)}catch(_){}
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===1){moved=0;wasPinch=false;startT=Date.now();startX=lastX=e.clientX;startY=lastY=e.clientY}
