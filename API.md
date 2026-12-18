@@ -679,11 +679,11 @@ curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"
 |---|---|
 | `image_ids` | 必填，非空列表，一次最多 500 张（重复 id 自动去重） |
 | `target_dir` | 目标文件夹，省略用默认目录；不存在会自动创建（同步时才建） |
-| `date_subfolder` | 布尔，默认 `true`：在目标下再按入库日期分子目录 |
+| `date_subfolder` | 布尔，默认 `true`：在目标下再按图片入库日期（北京时间，与服务器时区无关）分子目录；跨日期的图片会拆到多个子目录 |
 
 已有同步在跑时返回 `200 {"started": false, ...}` 不重复启动。
 不存在/已删的 id 不整单报错，计入结果的 `failed`/`errors`。
-同名不同内容不覆盖删除：自动加 `-<id前8位>` 后缀另存一份。
+同名不同内容不覆盖、不跳过：自动加 `-<id前8位>` 后缀另存一份（仍冲突再加序号）。跳过只发生在内容核实一致时（远程哈希一致，或同步记录同 sha 同路径且大小仍在）；逐文件结果带 `reason`（跳过/改名原因）与 `remote_path`。图片对象带 `quark_sync`（`{remote_path, at}` 或 `null`）与 `github_sync`（布尔）同步标识字段。
 API 同步不会改默认目录（网页选择器的「设为默认」是网页端操作，
 API 每次传 `target_dir` 即可）。
 

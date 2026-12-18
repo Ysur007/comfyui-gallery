@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.14">
+<meta name="gallery-build" content="2026-12-18.15">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -1116,6 +1116,11 @@ body.selecting .card .check,.card.sel .check{opacity:1;pointer-events:auto}
 .cardnote::before{background:#64d2ff}
 .card.narrow .cardbadges{top:36px;right:4px}
 .card.narrow .cardnote,.card.narrow .cardeval{height:16px;padding:0 5px;font-size:0;gap:0}
+.cardsync{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border-radius:999px;background:rgba(20,20,22,.55);color:#fff;font-size:11px;font-weight:600;line-height:1;border:1px solid rgba(255,255,255,.35);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.cardsync .ic{width:12px;height:12px;color:#30d158}
+.cardsync.gh .ic{color:#64d2ff}
+.card.narrow .cardsync{height:16px;padding:0 5px;font-size:0;gap:0}
+.card.narrow .cardsync .ic{width:11px;height:11px}
 .cardrej{height:20px!important;min-width:0!important;font-size:11px!important;
  background:rgba(20,20,22,.55)!important;border:1px solid rgba(255,255,255,.35);
  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -1390,6 +1395,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <select id="evalfilter" aria-label="评价筛选" onchange="render()"><option value="">全部评价</option><option value="has">有评价</option><option value="none">无评价</option></select>
 <select id="notefilter" aria-label="备注筛选" onchange="render()"><option value="">全部备注</option><option value="has">有备注</option><option value="none">无备注</option></select>
 <select id="rejfilter" aria-label="废图筛选" onchange="render()"><option value="">全部（含废图）</option><option value="hide">隐藏废图</option><option value="only">只看废图</option></select>
+<select id="syncfilter" aria-label="网盘同步筛选" onchange="render()"><option value="">全部同步状态</option><option value="quark">已同步网盘</option><option value="noquark">未同步网盘</option><option value="github">已同步 GitHub</option></select>
 <button id="favonly" class="chip" onclick="toggleFavOnly()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-layers"/></svg><span>分组视图</span></button>
 </div></div>
@@ -1550,7 +1556,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <div class="qknew"><input id="qknewname" placeholder="新建文件夹名称" maxlength="100" aria-label="新建文件夹名称" onkeydown="if(event.key==='Enter')qkPickMkdir()" autocomplete="off">
 <button onclick="qkPickMkdir()">新建文件夹</button></div>
 <div class="qkopts">
-<label><input type="checkbox" id="qkdate" checked onchange="qkPickPreview()"> 按日期分子文件夹</label>
+<label><input type="checkbox" id="qkdate" checked onchange="qkPickPreview()"> 按图片日期（北京时间）分子文件夹</label>
 <label><input type="checkbox" id="qksetdef"> 设为默认位置</label>
 </div>
 <div class="qkpreview" id="qkpreview"></div>
@@ -1982,7 +1988,7 @@ function saveHomeState(){try{sessionStorage.setItem('gallery-home-state',JSON.st
  daterange:$('daterange')?$('daterange').value:'',
  minrating:$('minrating')?$('minrating').value:'',
  notefilter:$('notefilter')?$('notefilter').value:'',
- evalfilter:$('evalfilter')?$('evalfilter').value:'',rejfilter:$('rejfilter')?$('rejfilter').value:'',
+ evalfilter:$('evalfilter')?$('evalfilter').value:'',rejfilter:$('rejfilter')?$('rejfilter').value:'',syncfilter:$('syncfilter')?$('syncfilter').value:'',
  scrollY:curPage==='home'?window.scrollY:homeScrollY,renderLimit}))}catch(e){}}
 function restoreHomeState(){if(homeStateRestored)return;homeStateRestored=true;
  let st=null;try{st=JSON.parse(sessionStorage.getItem('gallery-home-state')||'null')}catch(e){}
@@ -1992,7 +1998,7 @@ function restoreHomeState(){if(homeStateRestored)return;homeStateRestored=true;
  const set=(id,v)=>{const el=$(id);if(el&&v!=null)el.value=v};
  set('q',st.q);if(st.q)$('q').dataset.userEdited='1';set('date',st.date);set('model',st.model);set('lora',st.lora);
  set('sort',st.sort);set('orient',st.orient);set('resmin',st.resmin);
- set('daterange',st.daterange);set('minrating',st.minrating);set('notefilter',st.notefilter);set('evalfilter',st.evalfilter);set('rejfilter',st.rejfilter);
+ set('daterange',st.daterange);set('minrating',st.minrating);set('notefilter',st.notefilter);set('evalfilter',st.evalfilter);set('rejfilter',st.rejfilter);set('syncfilter',st.syncfilter);
  const fb=$('favonly');if(fb)fb.classList.toggle('on',favOnly);
  const gb=$('groupbtn');if(gb)gb.classList.toggle('on',groupView);
  if(st.renderLimit>0)renderLimit=st.renderLimit;
@@ -2135,7 +2141,7 @@ document.addEventListener('click',e=>{const b=e.target.closest?e.target.closest(
 /* ---- custom dropdowns: native selects stay as source of truth
    (hidden), a capsule button + panel mirrors them. Filter logic,
    restore and render() are untouched. ---- */
-const DD_IDS=['date','sort','model','lora','orient','resmin','daterange','minrating','evalfilter','notefilter','rejfilter'];
+const DD_IDS=['date','sort','model','lora','orient','resmin','daterange','minrating','evalfilter','notefilter','rejfilter','syncfilter'];
 let ddOpenId=null;
 function ddParseOpt(o){const m=String(o.textContent).match(/^(.*?)\s*\((\d+)\)\s*$/);
  return{value:o.value,label:m?m[1]:o.textContent,count:m?m[2]:''}}
@@ -2274,11 +2280,14 @@ function matchesAdvanced(i,f){
  if(f.evaluation==='none'&&evalOf(i).trim())return false;
  if(f.rejected==='hide'&&i.rejected)return false;
  if(f.rejected==='only'&&!i.rejected)return false;
+ if(f.sync==='quark'&&!i.quark_sync)return false;
+ if(f.sync==='noquark'&&i.quark_sync)return false;
+ if(f.sync==='github'&&!i.github_sync)return false;
  return true}
 function advancedFilterValues(){return{orient:$('orient').value,
  resmin:$('resmin').value,daterange:$('daterange').value,
  minrating:$('minrating').value,note:$('notefilter')?$('notefilter').value:'',
- evaluation:$('evalfilter')?$('evalfilter').value:'',rejected:$('rejfilter')?$('rejfilter').value:''}}
+ evaluation:$('evalfilter')?$('evalfilter').value:'',rejected:$('rejfilter')?$('rejfilter').value:'',sync:$('syncfilter')?$('syncfilter').value:''}}
 function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  const q=$('q').value.trim();if(q)out.push('搜索：'+q);
  if(cat)out.push('分类：'+cat);
@@ -2300,15 +2309,16 @@ function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  if(f.note)out.push(f.note==='has'?'有备注':'无备注');
  if(f.evaluation)out.push(f.evaluation==='has'?'有评价':'无评价');
  if(f.rejected)out.push(f.rejected==='only'?'只看废图（'+items.filter(i=>i.rejected).length+' 张）':'隐藏废图');
+ if(f.sync)out.push({quark:'已同步网盘（'+items.filter(i=>i.quark_sync).length+' 张）',noquark:'未同步网盘',github:'已同步 GitHub'}[f.sync]);
  return out}
 function clearAdvancedFilters(){promptFilter='';tagFilter='';
- ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter'].forEach(id=>$(id).value='');
+ ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter','syncfilter'].forEach(id=>$(id).value='');
  syncDropdowns();render()}
 function clearAllFilters(){cancelSearchDebounce();promptFilter='';tagFilter='';cat='';
  semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
  favOnly=false;favGroupFilter='all';groupView=false;activeGroup=null;
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter','model','lora']
+ ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter','syncfilter','model','lora']
   .forEach(id=>$(id).value='');
  const fb=$('favonly');if(fb)fb.classList.remove('on');
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -2868,6 +2878,12 @@ window.addEventListener('resize',()=>{
   requestAnimationFrame(()=>grid.classList.remove('noanim'));
  },160)});
 syncLayoutBtn();
+function syncBadgesHtml(i){const parts=[];
+ if(i.quark_sync)parts.push(`<span class="cardsync" title="已同步到夸克网盘：${esc(i.quark_sync.remote_path||'')}">${icon('cloud','ic ic-s')}已上传</span>`);
+ if(i.github_sync)parts.push(`<span class="cardsync gh" title="已同步到 GitHub（加密原图）">${icon('upload','ic ic-s')}GH</span>`);
+ if(evalOf(i).trim())parts.push(`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`);
+ if(noteOf(i).trim())parts.push(`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`);
+ return parts.length?`<span class="cardbadges">${parts.join('')}</span>`:''}
 function cardHtml(i,x,w,h){const tiny=w&&w<120;
  const src=w&&w>=300?`preview/${i.id}`:`thumb/${i.id}`;
  const ar=i.width&&i.height?` style="aspect-ratio:${i.width}/${i.height}"`:'';
@@ -2875,7 +2891,7 @@ function cardHtml(i,x,w,h){const tiny=w&&w<120;
  <img loading="lazy" decoding="async" src="${src}"${w?'':ar} alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${(evalOf(i).trim()||noteOf(i).trim())?`<span class="cardbadges">${evalOf(i).trim()?`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`:''}${noteOf(i).trim()?`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`:''}</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${syncBadgesHtml(i)}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -4004,6 +4020,11 @@ async function saveField(f){const i=shown[cur],ta=$('lb'+f+'-input');
   toast(next.trim()?'✓ '+m.label+'已保存':'已清空'+m.label)}
  catch(e){btn.disabled=false;btn.textContent='保存'+m.label;
   toast(m.label+'保存失败，请重试')}}
+function syncInfoHtml(i){const rows=[];
+ if(i.quark_sync)rows.push(`<div class="lbkv wide"><span class="k">夸克网盘</span><span class="v">✓ 已同步${i.quark_sync.at?' · '+esc(fmtDateTime(i.quark_sync.at,true)):''}<br>${esc(i.quark_sync.remote_path||'')}</span></div>`);
+ else rows.push(`<div class="lbkv wide"><span class="k">夸克网盘</span><span class="v">未同步</span></div>`);
+ rows.push(`<div class="lbkv wide"><span class="k">GitHub</span><span class="v">${i.github_sync?'✓ 已同步（加密原图）':'未同步'}</span></div>`);
+ return `<section class="lbsec"><h4>同步状态</h4><div class="lbgrid">${rows.join('')}</div></section>`}
 function renderLbInfo(i){
  if(!i)return;
  const g=genOf(i),r=ratingOf(i);
@@ -4038,6 +4059,7 @@ function renderLbInfo(i){
   `<div class="lbname">${esc(i.original_name||i.id)}</div>`+
   `<section class="lbsec"><h4>概览</h4><div class="lbchips">${overview}</div></section>`+
   (genItems?`<section class="lbsec"><h4>生成参数</h4><div class="lbgrid">${genItems}</div></section>`:'')+
+  syncInfoHtml(i)+
   `<section class="lbsec"><h4>评价</h4><div id="lbevaluation">${fieldHtml(i,'evaluation')}</div></section>`+
   `<section class="lbsec"><h4>备注</h4><div id="lbnote">${fieldHtml(i,'note')}</div></section>`+aiInfoHtml(i)+
   `<section class="lbsec"><h4>提示词</h4>`+
@@ -5147,8 +5169,15 @@ function qkCrumbs(){
  $('qkup').disabled=qkPick.path==='/'}
 function qkPickPreview(){
  const d=$('qkdate').checked;
+ let extra='';
+ if(d){const dist={};
+  for(const id of qkPick.ids){const it=items.find(v=>v.id===id);
+   const day=it&&it.uploaded_at?new Date(it.uploaded_at*1000).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}):(it&&it.date||'未知日期');
+   dist[day]=(dist[day]||0)+1}
+  const parts=Object.keys(dist).sort().map(k=>k+'：'+dist[k]+' 张');
+  extra='<br>按图片日期拆分到：<b>'+esc(parts.join('，'))+'</b>'+(parts.length>1?'（跨日期的图片会进不同子文件夹）':'')}
  $('qkpreview').innerHTML='将同步 <b>'+qkPick.ids.length+'</b> 张到 <b>'+
-  esc(qkPick.path.replace(/\/$/,'')+(d?'/<日期>':''))+'</b>'}
+  esc(qkPick.path.replace(/\/$/,'')+(d?'/<图片日期>':''))+'</b>'+extra}
 async function qkPickLoad(path){
  if(qkPick.loading)return;qkPick.loading=true;
  qkPick.path=path||'/';qkCrumbs();qkPickPreview();
@@ -5635,6 +5664,10 @@ function syncDetailHtml(j){const s=j.sync;if(!s)return'';
  if(s.target_dir)h+='<br>目标：'+esc(s.target_dir);
  const fails=(s.results||[]).filter(r=>r.status==='failed');
  if(fails.length)h+='<br><span class="fail">失败：'+fails.slice(0,3).map(r=>esc(r.name)+(r.error?'（'+esc(r.error)+'）':'')).join('；')+(fails.length>3?' 等 '+fails.length+' 张':'')+'</span>';
+ const skips=(s.results||[]).filter(r=>r.status==='skipped');
+ if(skips.length&&!active)h+='<br>跳过原因：'+skips.slice(0,3).map(r=>esc(r.name)+'（'+esc(r.reason||'已在目标')+'）').join('；')+(skips.length>3?' 等 '+skips.length+' 张':'');
+ const renamed=(s.results||[]).filter(r=>r.reason&&r.reason.includes('改名'));
+ if(renamed.length&&!active)h+='<br>改名上传：'+renamed.slice(0,3).map(r=>esc(r.name)+' → '+esc((r.remote_path||'').split('/').pop())).join('；');
  return h+'</div>'}
 function renderSyncPanel(){
  const el=$('syncpanel');if(!el)return;
@@ -5666,7 +5699,7 @@ async function fetchJobs(){
   const d=await r.json();const next=d.jobs||[];
   for(const j of next){const prev=jobSeenStatus[j.id];
    if(!jobsFirstLoad&&prev&&(prev==='queued'||prev==='running')){
-    if(j.status==='done'&&isSyncJob(j)){toast('✓ '+(JOB_TYPE_LABEL[j.type]||'同步')+'完成：'+syncSummaryText(j));if(curPage==='packages')loadPkgs()}
+    if(j.status==='done'&&isSyncJob(j)){toast('✓ '+(JOB_TYPE_LABEL[j.type]||'同步')+'完成：'+syncSummaryText(j));load();if(curPage==='packages')loadPkgs()}
     else if(j.status==='done'){toast('✓ '+(j.label||JOB_TYPE_LABEL[j.type]||'任务')+'，在图库里能看到新图');load()}
     else if(j.status==='failed')toast((isSyncJob(j)?'同步失败：':'任务失败：')+(j.error||syncSummaryText(j)||'未知错误'))}
    jobSeenStatus[j.id]=j.status}
