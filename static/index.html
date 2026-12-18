@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.11">
+<meta name="gallery-build" content="2026-12-18.12">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -4607,7 +4607,19 @@ async function downloadPkg(id,btn,kind){kind=kind||'all';
    headers:{'Content-Type':'application/json'},body:'{}'});
   let d=await r.json().catch(()=>({}));
   if(!r.ok){toast('下载失败：'+(d.error||r.status));return}
+  const t0=Date.now();let idleRetry=0;
   while(d.state==='building'||d.state==='idle'){
+   if(d.state==='idle'){
+    // build never started (kind mismatch etc.): re-kick once, then
+    // surface an error instead of polling 0/N forever
+    if(++idleRetry>1){toast('打包没有启动，请重新点击下载');return}
+    r=await api('api/packages/'+id+'/prepare?kind='+kind,{method:'POST',
+     headers:{'Content-Type':'application/json'},body:'{}'});
+    d=await r.json().catch(()=>({}));
+    if(!r.ok){toast('下载失败：'+(d.error||r.status));return}
+    continue}
+   if(Date.now()-t0>15*60*1000){
+    toast('打包超时（已等 15 分钟），可重新点击继续等待同一任务');return}
    if(btn&&btn.isConnected)btn.innerHTML=
     '<span class="spin"></span>打包中 '+d.done+'/'+d.total+' 张…';
    await new Promise(res=>setTimeout(res,2000));
