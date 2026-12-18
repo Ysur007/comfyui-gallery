@@ -140,6 +140,7 @@ Key 泄露或不用了，在设置页吊销即刻失效。
   "favorite": false,
   "group_ids": [],
   "rating": 0,
+  "evaluation": "",
   "note": "",
   "ai_tagged_at": null,
   "ai_note_suggestion": null,
@@ -160,9 +161,12 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 明细 `[{name, strength_model, strength_clip}]`，权重未知（连线引用/旧图无本地
 原图）时为 `null`。rgthree Power Lora Loader 中 `on=false` 的条目不计入。
 `ai_tagged_at` 是上次 AI 打标的 Unix 秒（没打过为 `null`）；
-`ai_note_suggestion` 是 AI 生成但尚未被采用的备注建议（无则 `null`），
-用 `PATCH /images/{id}` 传 `{"note": "<建议>", "ai_note_suggestion": null}`
-采用、传 `{"ai_note_suggestion": null}` 忽略。
+`evaluation` 是用户自己写的评价（2026-12-18.3 前的旧备注已自动迁移到这里），
+`note` 是新备注，AI 打标生成的内容只写 `note`、不写 `evaluation`；两者都是
+私有字段，不出现在公开分享页。`ai_note_suggestion` 是 AI 生成但尚未被采用的
+备注建议（无则 `null`），采用时把建议写入/追加到 `note` 并传
+`{"note": "<合并后的备注>", "ai_note_suggestion": null}`（网页端采用会自动
+追加、不覆盖已有备注）、传 `{"ai_note_suggestion": null}` 忽略。
 `urls` 里的链接同样需要带 Key 才能访问（不是公开直链）。
 `original` 为原图（服务端自动从加密的 GitHub LFS 拉取解密）；
 `original_clean` 为去掉元数据的原图（见下）；
@@ -185,7 +189,9 @@ curl https://gallery.example.com/api/v1/health
 |---|---|
 | `page` | 页码，从 1 开始，默认 1 |
 | `page_size` | 每页条数，默认 50，最大 200 |
-| `q` | 关键词，匹配提示词/文件名/标签/模型名 |
+| `q` | 关键词，匹配提示词/文件名/标签/评价/备注/模型名 |
+| `has_evaluation` | `1` 只看有评价，`0` 只看无评价 |
+| `has_note` | `1` 只看有备注，`0` 只看无备注 |
 | `category` | 分类名，如 `动漫` |
 | `favorite` | `1` 只看收藏 |
 | `group_id` | 收藏分组 id，只看该组图片；`none` = 已收藏但未分组；未知 id 返回 404 |
@@ -261,7 +267,7 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`note`（图片备注，字符串，至多 2000 字，可含换行；私有字段，不出现在公开分享页）。类型或取值不对返回 400。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`evaluation`（用户评价）与 `note`（备注，AI 打标写这里），均为字符串、至多 2000 字、可含换行、私有字段不出现在公开分享页；旧客户端传 `note` 即写新备注，评价请改传 `evaluation`。类型或取值不对返回 400。
 
 **收藏分组规则（服务端强制）**：`group_ids` 非空时图片自动收藏（同一请求里即使带 `favorite: false` 也以分组为准）；`favorite: false` 会把图片移出**全部**分组（`group_ids` 清空）。
 
@@ -289,7 +295,7 @@ JSON 体 `{"ids": ["id1", "id2"]}`，批量移入回收站。单次至多 1000 �
 
 ### POST /images/batch-patch（读写）
 
-JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4, "group_ids": [...], "note": "备注"}`，
+JSON 体 `{"ids": [...], "tags": [...], "category": "...", "favorite": true, "rating": 4, "group_ids": [...], "evaluation": "评价", "note": "备注"}`，
 把同一组字段批量应用到多张图。字段校验与 `PATCH /images/{id}` 完全一致；
 至少要带一个可改字段，否则 400。`category` 变更会像单图 PATCH 一样移动
 原图文件。不存在/已在回收站的 id 列入 `missing`，其余照常处理：
@@ -806,7 +812,7 @@ while True:
 用网页「设置 → AI 文案」里配置的视觉模型给一张图打标：缩略图只发送到
 你配置的服务商。返回 `{ok, item, added_tags, note_filled,
 note_suggestion, category_suggestion}`。AI 标签与现有标签合并去重，
-**永不删除用户标签**；备注为空时直接填入 AI 备注，否则 AI 备注存为
+**永不删除用户标签**；备注（`note`）为空时直接填入 AI 备注，否则 AI 备注存为（评价 `evaluation` 永不被 AI 改动）
 `ai_note_suggestion` 待采用/忽略；分类只给建议、不自动改（改分类会移动
 原图文件）。未配置服务商或服务商报错返回 422（错误信息不含 Key）。
 

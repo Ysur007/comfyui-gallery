@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.2"
+BUILD = "2026-12-18.3"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -93,6 +93,24 @@ def save_index(items):
     tmp = INDEX + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f: json.dump(items, f, ensure_ascii=False)
     os.replace(tmp, INDEX)
+
+def migrate_evaluation(items):
+    """旧备注 -> 评价 + 新备注 (2026-12-18.3). An item without an
+    "evaluation" key predates the split: its note was the user's own
+    备注， which becomes 评价， and the new 备注 starts empty (AI tagging
+    writes there). Items that already carry "evaluation" (even empty)
+    are migrated/new and left untouched, so this is idempotent and
+    never overwrites either field. Caller holds INDEX_LOCK and saves
+    when True is returned."""
+    changed = False
+    for i in items:
+        if not isinstance(i, dict) or "evaluation" in i:
+            continue
+        old = i.get("note")
+        i["evaluation"] = old if isinstance(old, str) else ""
+        i["note"] = ""
+        changed = True
+    return changed
 
 def save_private_json(path, obj):
     """Atomic write with mode 600 (secrets / session state)."""
@@ -2090,7 +2108,7 @@ def package_share_page_html(token, pkg, items, allow_download):
 
 def collection_share_page_html(token, items, allow_download):
     """Public multi-image share: masonry previews + tap-to-view detail.
-    No prompt/model/filename/note metadata is ever rendered here."""
+    No prompt/model/filename/evaluation/note metadata is rendered here."""
     t = urllib.parse.quote(token, safe="")
     cards = "".join(
         '<figure><img loading="lazy" src="%s/preview/%d" alt="分享图片 %d" '
@@ -3950,6 +3968,14 @@ def validate_image_patch(patch):
         if len(note) > 2000:
             return None, "note must be at most 2000 chars"
         clean["note"] = note
+    if "evaluation" in patch:
+        ev = patch["evaluation"]
+        if not isinstance(ev, str):
+            return None, "evaluation must be a string"
+        ev = "".join(c for c in ev if c in "\n\t" or ord(c) >= 32)
+        if len(ev) > 2000:
+            return None, "evaluation must be at most 2000 chars"
+        clean["evaluation"] = ev
     if "ai_note_suggestion" in patch:
         sug = patch["ai_note_suggestion"]
         if sug is not None and not isinstance(sug, str):
@@ -3994,6 +4020,8 @@ def apply_image_patch(item, clean):
         item["rating"] = clean["rating"]
     if "note" in clean:
         item["note"] = clean["note"]
+    if "evaluation" in clean:
+        item["evaluation"] = clean["evaluation"]
     if "ai_note_suggestion" in clean:
         item["ai_note_suggestion"] = clean["ai_note_suggestion"]
     newcat = clean.get("category")
@@ -4059,7 +4087,7 @@ def ingest_image(orig, data, fields):
     item = {"id": iid, "original_name": orig, "relpath": rel,
             "category": category, "tags": tags, "prompt": prompt,
             "date": date, "size": len(data), "width": w, "height": h,
-            "uploaded_at": int(time.time()), "favorite": False, "rating": 0, "note": "",
+            "uploaded_at": int(time.time()), "favorite": False, "rating": 0, "note": "", "evaluation": "",
             "group_ids": [],
             "sha256": digest, "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
@@ -4603,7 +4631,7 @@ def openapi_spec():
                         "rating_desc"], "default": "newest"})]]),
                     "post": op("Upload image (multipart)", "write")},
         "/images/{id}": {"get": op("Image detail"),
-                         "patch": op("Update tags/category/favorite/rating (0-5)/note (<=2000 chars)/"
+                         "patch": op("Update tags/category/favorite/rating (0-5)/evaluation+note (each <=2000 chars, private)/"
                          "group_ids (joining a group auto-"
                          "favorites; favorite=false clears "
                          "group_ids)", "write"),
@@ -4633,7 +4661,7 @@ def openapi_spec():
             "trashed ids are reported in 'missing', not an error",
             "write")},
         "/images/batch-patch": {"post": op(
-            "Batch update {ids, tags?/category?/favorite?/rating?/note?/"
+            "Batch update {ids, tags?/category?/favorite?/rating?/evaluation?/note?/"
             "group_ids?}; "
             "validated like PATCH /images/{id}; missing ids "
             "reported in 'missing'", "write")},
@@ -5268,6 +5296,8 @@ class H(BaseHTTPRequestHandler):
             "parent_id": item.get("parent_id"),
             "edit_of": item.get("edit_of"),
             "edit_tool": item.get("edit_tool"),
+            "evaluation": item.get("evaluation", "") if isinstance(
+                item.get("evaluation", ""), str) else "",
             "note": item.get("note", "") if isinstance(
                 item.get("note", ""), str) else "",
             "ai_tagged_at": item.get("ai_tagged_at"),
@@ -5427,10 +5457,21 @@ class H(BaseHTTPRequestHandler):
                     (i.get("prompt") or "") + " " +
                     (i.get("original_name") or "") + " " +
                     " ".join(i.get("tags") or []) + " " +
+                    (i.get("evaluation") or "") + " " +
+                    (i.get("note") or "") + " " +
                     ((i.get("gen") or {}).get("model") or "")).lower()]
             if q1("category"):
                 items = [i for i in items
                          if i.get("category") == q1("category")]
+            for _f in ("has_evaluation", "has_note"):
+                if q1(_f):
+                    if q1(_f) not in ("1", "true", "yes", "0", "false", "no"):
+                        return self.api_error(
+                            "bad_request", _f + " must be 1 or 0", 400)
+                    _key = "evaluation" if _f == "has_evaluation" else "note"
+                    _want = q1(_f) in ("1", "true", "yes")
+                    items = [i for i in items
+                             if bool(str(i.get(_key) or "").strip()) == _want]
             if q1("favorite"):
                 if q1("favorite") not in ("1", "true", "yes"):
                     return self.api_error(
@@ -5611,7 +5652,7 @@ class H(BaseHTTPRequestHandler):
                 return self.api_error("bad_request", "invalid JSON", 400)
             extra = {"delete": (),
                      "patch": ("tags", "category", "favorite",
-                               "rating", "group_ids", "note"),
+                               "rating", "group_ids", "evaluation", "note"),
                      "zip": ("metadata",)}[
                          sub.rsplit("-", 1)[1]]
             ids, err = validate_batch_ids(body, extra)
@@ -5639,7 +5680,7 @@ class H(BaseHTTPRequestHandler):
                     return self.api_error(
                         "bad_request",
                         "at least one of tags/category/favorite/"
-                        "rating/group_ids/note required", 400)
+                        "rating/group_ids/evaluation/note required", 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.api_error("bad_request", err, 400)
@@ -7379,11 +7420,11 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/batch/patch":
                 # web batch favorite/rating (whitelist; same validation
                 # and apply rules as single PATCH / API batch-patch)
-                patch = {k: _bd[k] for k in ("favorite", "rating", "note")
+                patch = {k: _bd[k] for k in ("favorite", "rating", "evaluation", "note")
                          if k in _bd}
                 if not patch:
                     return self.send_json(
-                        {"error": "favorite, rating or note required"}, 400)
+                        {"error": "favorite, rating, evaluation or note required"}, 400)
                 clean, err = validate_image_patch(patch)
                 if err:
                     return self.send_json({"error": err}, 400)
@@ -8189,6 +8230,12 @@ class H(BaseHTTPRequestHandler):
             if _nerr:
                 return self.send_json({"error": _nerr}, 400)
             clean["note"] = _nc["note"]
+        if "evaluation" in patch:
+            _nc, _nerr = validate_image_patch(
+                {"evaluation": patch["evaluation"]})
+            if _nerr:
+                return self.send_json({"error": _nerr}, 400)
+            clean["evaluation"] = _nc["evaluation"]
         if "ai_note_suggestion" in patch:
             _nc, _nerr = validate_image_patch(
                 {"ai_note_suggestion": patch["ai_note_suggestion"]})
@@ -8231,7 +8278,8 @@ def _startup_backfill():
             cleanup_expired_trash()
             sweep_legacy_package_zips()
             items = load_json(INDEX, [])
-            if ensure_hashes(items): save_index(items)
+            _mig = migrate_evaluation(items)
+            if ensure_hashes(items) or _mig: save_index(items)
         # gen-meta backfill reads image files: do it off-lock so requests
         # are not blocked, then merge by id under the lock
         todo = [i for i in load_json(INDEX, [])
@@ -8264,6 +8312,14 @@ def _startup_backfill():
         pass
 
 if __name__ == "__main__":
+    # 旧备注->评价 migration before serving, so no request can read
+    # or write an unmigrated item (idempotent; see migrate_evaluation)
+    try:
+        with INDEX_LOCK:
+            _items = load_json(INDEX, [])
+            if migrate_evaluation(_items): save_index(_items)
+    except Exception:
+        pass
     with _sessions_lock:
         _load_sessions(); _save_sessions(force=True)
     try:

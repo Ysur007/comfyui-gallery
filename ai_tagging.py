@@ -6,7 +6,7 @@ The vision call sends ONE downscaled thumbnail (base64 data URL) to
 {base_url}/chat/completions and expects a JSON reply:
     {"tags": ["..."], "note": "...", "category": "..."}
 Tags are merged into the image's existing tags (deduplicated, user
-tags are never removed). The note fills an empty user note, otherwise
+tags are never removed). The note (AI 备注） fills an empty note field, otherwise
 it is stored separately as ai_note_suggestion for adopt/ignore in the
 detail panel. This module never sees or returns the API key to any
 caller-facing payload; provider errors are scrubbed of the key.
