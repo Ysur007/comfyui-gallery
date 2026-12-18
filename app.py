@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.11"
+BUILD = "2026-12-18.12"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3534,6 +3534,50 @@ def split_png_halves(png_bytes):
         im.load()
         return split_image_halves(im)
 
+PKG_ENTRY_CACHE = os.path.join(PACKAGES, "entry-cache")
+PKG_ENTRY_CACHE_MAX = 1024**3
+
+def _entry_cache_key(item, tag):
+    h = hashlib.sha256()
+    h.update(("%s|%s|%s|%s|%s" % (item.get("id"), item.get("size"),
+             item.get("uploaded_at"), item.get("sha256") or "",
+             WM_TEXT)).encode())
+    return h.hexdigest()[:24] + "-" + tag + ".png"
+
+def _entry_cache_get(item, tag):
+    try:
+        p = os.path.join(PKG_ENTRY_CACHE, _entry_cache_key(item, tag))
+        with open(p, "rb") as f: data = f.read()
+        os.utime(p, None)
+        return data
+    except OSError:
+        return None
+
+def _entry_cache_put(item, tag, data):
+    try:
+        os.makedirs(PKG_ENTRY_CACHE, exist_ok=True)
+        p = os.path.join(PKG_ENTRY_CACHE, _entry_cache_key(item, tag))
+        tmp = p + ".tmp%d" % threading.get_ident()
+        with open(tmp, "wb") as f: f.write(data)
+        os.replace(tmp, p)
+        # opportunistic LRU eviction, only when clearly over budget
+        names = os.listdir(PKG_ENTRY_CACHE)
+        files = []
+        total = 0
+        for n in names:
+            fp = os.path.join(PKG_ENTRY_CACHE, n)
+            try:
+                sz = os.path.getsize(fp); total += sz
+                files.append((os.path.getmtime(fp), sz, fp))
+            except OSError: pass
+        if total > PKG_ENTRY_CACHE_MAX:
+            for _mt, sz, fp in sorted(files):
+                if total <= PKG_ENTRY_CACHE_MAX: break
+                try: os.remove(fp); total -= sz
+                except OSError: pass
+    except OSError:
+        pass
+
 PKG_KINDS = ("all", "original", "watermark", "split")
 PKG_KIND_LABEL = {"all": "全部", "original": "原图",
                   "watermark": "水印图", "split": "分割图"}
@@ -3553,15 +3597,34 @@ def _package_image_entries(item, name, kind="all"):
         entries.append(("原图/" + name, strip_export_metadata(raw)))
         if kind == "original":
             return entries, None
-    im = watermark_image(fp)
-    if im is None:
-        return None, name + "（水印生成失败）"
     stem = os.path.splitext(name)[0]
+    # Reuse cached watermark/split PNGs: a watermark ZIP after an
+    # "all" ZIP (or a repeat download) then skips re-encoding every
+    # 4K image, which is the slow part on a small sandbox.
+    wm = _entry_cache_get(item, "wm") if kind in ("all", "watermark") else None
+    halves = None
+    if kind in ("all", "split") and is_16_9(item.get("width"),
+                                            item.get("height")):
+        left = _entry_cache_get(item, "splitL")
+        right = _entry_cache_get(item, "splitR")
+        if left and right: halves = [left, right]
+    need_im = (kind in ("all", "watermark") and wm is None) or \
+        (kind in ("all", "split") and halves is None and
+         is_16_9(item.get("width"), item.get("height")))
+    im = watermark_image(fp) if need_im else None
+    if need_im and im is None:
+        return None, name + "（水印生成失败）"
     try:
         if kind in ("all", "watermark"):
-            entries.append(("水印/" + stem + ".png",
-                            strip_export_metadata(encode_png(im))))
-        halves = split_image_halves(im) if kind in ("all", "split") else None
+            if wm is None:
+                wm = strip_export_metadata(encode_png(im))
+                _entry_cache_put(item, "wm", wm)
+            entries.append(("水印/" + stem + ".png", wm))
+        if kind in ("all", "split") and halves is None and im is not None:
+            halves = split_image_halves(im)
+            if halves:
+                _entry_cache_put(item, "splitL", halves[0])
+                _entry_cache_put(item, "splitR", halves[1])
     except Exception:
         if is_16_9(item.get("width"), item.get("height")):
             return None, name + "（16:9 分割失败）"
@@ -3618,7 +3681,7 @@ def build_package_zip_to(pkg, items, dest, progress=None, kind="all"):
         names.append(name)
     failed = []; done = 0
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED) as z:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
             futs = {ex.submit(_package_image_entries, i, n, kind): n
                     for i, n in zip(items, names)}
             for fut in concurrent.futures.as_completed(futs):
@@ -3695,14 +3758,22 @@ def package_build_state(pkg, items, start=False, kind="all"):
                     "total": len(items), "size": os.path.getsize(path),
                     "error": None, "_key": key, "_path": path}
         if st and st["state"] == "building":
-            return dict(st, _key=key, _path=path)
+            th = st.get("_thread")
+            if th is not None and not th.is_alive():
+                # build thread died without recording an outcome;
+                # never leave pollers staring at building 0/N forever
+                st.update(state="error",
+                          error="打包进程意外中断，请重新点击下载")
+            else:
+                return dict(st, _key=key, _path=path)
         if not start:
             if st and st["state"] == "error":
                 return dict(st, _key=key, _path=path)
             return {"state": "idle", "done": 0, "total": len(items),
                     "size": 0, "error": None, "_key": key, "_path": path}
         st = {"state": "building", "done": 0, "total": len(items),
-              "size": 0, "error": None}
+              "size": 0, "error": None, "_thread": None,
+              "started_at": time.time()}
         PKG_BUILDS[key] = st
     def run():
         os.makedirs(PKG_CACHE, exist_ok=True)
@@ -3717,12 +3788,15 @@ def package_build_state(pkg, items, start=False, kind="all"):
                 st.update(state="ready", done=len(items),
                           size=os.path.getsize(path))
             _evict_pkg_cache(key)
-        except Exception as e:
+        except BaseException as e:
             try: os.remove(tmp)
             except OSError: pass
             with PKG_BUILD_LOCK:
-                st.update(state="error", error=str(e))
-    threading.Thread(target=run, daemon=True).start()
+                st.update(state="error",
+                          error=str(e) or "打包失败，请重试")
+    th = threading.Thread(target=run, daemon=True)
+    st["_thread"] = th
+    th.start()
     return dict(st, _key=key, _path=path)
 
 def package_build_public(st):
@@ -7407,7 +7481,16 @@ class H(BaseHTTPRequestHandler):
             if gone:
                 return self.send_json({"error": "发布包里有 %d 张图片已不在图库"
                                        "（可能已删除），无法打包下载" % gone}, 422)
-            st = package_build_state(pkg, items, start=True)
+            kind = (urllib.parse.parse_qs(
+                urllib.parse.urlparse(self.path).query).get("kind")
+                or ["all"])[0]
+            if kind not in PKG_KINDS:
+                return self.send_json({"error": "kind 不对"}, 400)
+            if kind == "split" and not package_split_count(
+                    pkg, {i["id"]: i for i in items}):
+                return self.send_json(
+                    {"error": "这个发布包没有 16:9 分割图"}, 422)
+            st = package_build_state(pkg, items, start=True, kind=kind)
             return self.send_json(package_build_public(st))
         if path == "/api/shares":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
