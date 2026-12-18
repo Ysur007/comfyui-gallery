@@ -5,10 +5,11 @@ Pluggable provider interface: an embedding provider is any object with
     embed(texts: list[str]) -> list[list[float]]
     model: str
 The bundled implementation talks to the configured OpenAI-compatible
-provider's /embeddings endpoint (same base_url/api_key as AI copy,
-model from the embedding_model setting). No local model is bundled:
-when no provider/embedding model is configured the feature is simply
-disabled with a setup hint.
+provider's /embeddings endpoint. Semantic search has its own
+semantic_base_url/semantic_api_key settings (falling back to the shared
+AI provider when unset), so a local embedding service on 127.0.0.1 can
+serve semantic search without touching AI tagging/copy. Loopback
+endpoints need no API key.
 
 Vectors live in a sidecar embeddings.json:
     {image_id: {"vector": [...], "model": "...", "updated_at": ts}}
@@ -53,15 +54,20 @@ class OpenAIEmbeddingProvider:
         self.cfg = cfg or {}
         self.model = (self.cfg.get("embedding_model") or "").strip()
 
+    def _loopback(self):
+        base = (self.cfg.get("base_url") or "").lower()
+        return ("://127.0.0.1" in base or "://localhost" in base
+                or "://[::1]" in base)
+
     def configured(self):
-        return bool(self.cfg.get("api_key") and self.cfg.get("base_url")
-                    and self.model)
+        return bool(self.cfg.get("base_url") and self.model
+                    and (self.cfg.get("api_key") or self._loopback()))
 
     def embed(self, texts, timeout=60):
         if not self.configured():
             raise SemanticError(
-                "尚未配置语义搜索：请到设置 → AI 文案里填写 API Key "
-                "和 Embedding 模型名，并打开语义搜索开关")
+                "尚未配置语义搜索：请到设置 → AI 设置里填写语义服务"
+                "地址和 Embedding 模型名，并打开语义搜索开关")
         out = []
         for i in range(0, len(texts), EMBED_BATCH):
             chunk = [str(t)[:MAX_TEXT_LEN] or " " for t in texts[i:i + EMBED_BATCH]]
@@ -71,7 +77,8 @@ class OpenAIEmbeddingProvider:
                 data=json.dumps(payload).encode(),
                 headers={"Content-Type": "application/json",
                          "User-Agent": "OpenAI/Python 1.0 (sorrel-gallery)",
-                         "Authorization": "Bearer " + self.cfg["api_key"]},
+                         **({"Authorization": "Bearer " + self.cfg["api_key"]}
+                            if self.cfg.get("api_key") else {})},
                 method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:

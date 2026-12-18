@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-18.4">
+<meta name="gallery-build" content="2026-12-18.8">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -1465,8 +1465,11 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <label>模型名</label><input id="aimodel" placeholder="model-name" autocomplete="off">
 <label>API Key（留空表示不修改）</label><input id="aikey" type="password" placeholder="sk-..." autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
 <div class="setrow"><div class="txt"><b>新图自动 AI 打标</b><p>上传/拉取到新图后，自动把缩略图发给你上面配置的 AI 服务商生成标签和备注（AI 内容只进备注，不动你的评价）。默认关闭；开启后每张新图都会产生一次模型调用费用。图片只发送到你配置的服务商，不会发到别处。</p></div><button type="button" id="aiautotag" class="switch" role="switch" aria-checked="false" aria-label="新图自动 AI 打标" onclick="toggleAiSwitch('aiautotag')"></button></div>
-<div class="setrow"><div class="txt"><b>语义搜索</b><p>按意思找图（例如搜「海边日落」）。需要服务商支持 Embedding 接口：图片的提示词/标签/评价/备注文本会发给你配置的服务商生成向量，存在服务器本地。开启后请点「重建语义索引」。</p></div><button type="button" id="aisemantic" class="switch" role="switch" aria-checked="false" aria-label="语义搜索" onclick="toggleAiSwitch('aisemantic')"></button></div>
-<label>Embedding 模型名（语义搜索用，留空则语义搜索不可用）</label><input id="aiembedmodel" placeholder="text-embedding-3-small" autocomplete="off">
+<div class="setrow"><div class="txt"><b>语义搜索</b><p>按意思找图（例如搜「海边日落」）。图片的提示词/标签/评价/备注文本会发到下面的语义服务地址生成向量；用本地服务时文本不出服务器。开启后请点「重建语义索引」。</p></div><button type="button" id="aisemantic" class="switch" role="switch" aria-checked="false" aria-label="语义搜索" onclick="toggleAiSwitch('aisemantic')"></button></div>
+<label>语义服务地址（独立于上面的 AI 地址，留空则跟随上面；本地部署填 http://127.0.0.1:8199/v1）</label><input id="aisembase" placeholder="http://127.0.0.1:8199/v1" autocomplete="off">
+<label>语义服务 Key（本地服务可留空，留空表示不修改）</label><input id="aisemkey" type="password" placeholder="本地服务不用填" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<label>Embedding 模型名（语义搜索用，留空则语义搜索不可用）</label><input id="aiembedmodel" placeholder="bge-small-zh-v1.5" autocomplete="off">
+<div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px"><button type="button" onclick="useLocalSemantic()">使用本地语义服务（127.0.0.1:8199）</button></div>
 <p class="note" id="semstatus">语义索引状态加载中…</p>
 <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><button type="button" id="semrebuild" onclick="rebuildSemantic(this)">重建语义索引</button></div>
 <div class="row" style="margin-top:18px"><button class="primary" onclick="saveSettings()">保存</button>
@@ -2024,7 +2027,7 @@ async function loadSettingsData(){
   $('aibase').value=d.base_url;$('aimodel').value=d.model;$('aikey').value='';
   $('aistatus').textContent=d.configured?'已配置 Key（'+d.masked+'）':'尚未配置 Key，生成文案时会提示用模板兜底，AI 打标/语义搜索不可用';
   setAiSwitch('aiautotag',!!d.ai_auto_tag);setAiSwitch('aisemantic',!!d.semantic_enabled);
-  $('aiembedmodel').value=d.embedding_model||'';loadSemanticStatus(true);
+  $('aiembedmodel').value=d.embedding_model||'';$('aisembase').value=d.semantic_base_url||'';$('aisemkey').value='';loadSemanticStatus(true);
   const st=d.style||{};
   $('stpersona').value=st.persona||'';$('sttitle').value=st.title_style||'';
   $('stbody').value=st.body_structure||'';$('sttags').value=st.fixed_tags||'';
@@ -5070,11 +5073,12 @@ async function qkPickConfirm(btn){
   if(d.started&&!qkPoll)qkPoll=setInterval(loadQuark,4000)}}
 async function syncQuarkSelected(btn){if(selected.size)openQuarkPicker([...selected])}
 function syncQuarkCurrent(btn){const i=shown[cur];if(i)openQuarkPicker([i.id])}
+function useLocalSemantic(){$('aisembase').value='http://127.0.0.1:8199/v1';$('aiembedmodel').value='bge-small-zh-v1.5';setAiSwitch('aisemantic',true);toast('已填本地预设，点保存后重建语义索引')}
 async function saveSettings(){const r=await api('api/ai/settings',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({base_url:$('aibase').value,model:$('aimodel').value,api_key:$('aikey').value,
   ai_auto_tag:$('aiautotag').classList.contains('on'),
   semantic_enabled:$('aisemantic').classList.contains('on'),
-  embedding_model:$('aiembedmodel').value,
+  embedding_model:$('aiembedmodel').value,semantic_base_url:$('aisembase').value,semantic_api_key:$('aisemkey').value,
   style:{persona:$('stpersona').value,title_style:$('sttitle').value,
    body_structure:$('stbody').value,fixed_tags:$('sttags').value,
    banned_words:$('stbanned').value}})});
