@@ -91,7 +91,8 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | PATCH | `/packages/{id}` | 读写 | 改发布状态（`pending`/`published`） |
 | DELETE | `/packages/{id}` | 读写 | 删除发布包（不影响原图） |
 | POST | `/packages/{id}/regenerate` | 读写 | 重新生成文案（模板或 AI） |
-| GET | `/packages/{id}/download` | 只读 | 下载发布包 ZIP |
+| GET | `/packages/{id}/download` | 只读 | 下载发布包 ZIP（`?kind=all\|original\|watermark\|split` 分开下） |
+| GET | `/packages/{id}/files/{image_id}/download` | 只读 | 单张下载（`?kind=original\|watermark\|split&side=left\|right`） |
 | GET | `/packages/{id}/files/{image_id}/direct` | 只读 | 302 跳转 GitHub LFS 签名直连（加密原图 .enc） |
 | GET | `/prompts` | 只读 | 提示词库（去重、计数、最近使用、是否收藏） |
 | GET | `/prompt-favs` | 只读 | 收藏的提示词列表 |
@@ -421,6 +422,9 @@ JSON 体只接受 `{"status": "pending" | "published"}`，与网页端一致：
 ### GET /packages/{id}/download
 
 下载 ZIP：`原图/`（已清除 ComfyUI 元数据）+ `水印/`（右下角签名版）+ 约 16:9 图的 `分割/` 左右两半 + `文案.txt`。
+`?kind=original|watermark|split` 只打该类型（每份都带 `文案.txt`），默认 `kind=all` 全打；
+包里没有 16:9 图时 `kind=split` 返回 422。详情另含 `downloads{all,original,watermark,split}` 四个链接。
+单张：`GET /packages/{id}/files/{image_id}/download?kind=original|watermark|split&side=left|right`。
 打包在后台进行（同包并发只打一次、结果缓存），响应为流式传输：大包首字节立即返回、边打边传，不会因打包慢超时。
 
 发布包详情另含 `files[]`：每张原图的 `name/size/sha256/source/direct_url`。
