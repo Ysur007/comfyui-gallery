@@ -419,6 +419,9 @@ button.ghost.danger:hover{background:rgba(215,0,21,.06)}
 .badge.sched{background:#e8f1fc;color:#0055b3}
 .pkg-sched{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:13.5px;color:var(--muted)}
 .pkg-sched input[type=date]{min-height:40px;padding:7px 13px}
+.card.rejected img{filter:saturate(.35) brightness(.82)}
+.cardrej{position:absolute;top:8px;left:48px;z-index:2;min-width:26px;height:26px;padding:0 6px;border-radius:999px;background:rgba(60,60,67,.88);color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+#lbrej.on{background:rgba(255,69,58,.35);color:#ffb3ae}
 /* custom dropdowns replacing native filter selects */
 .dd{position:relative;flex:none}
 .dd select{display:none!important}
@@ -1304,7 +1307,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
  #grid{padding:10px}
 }
 
-</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-jobs" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><path d="M3.8 6h.01M3.8 12h.01M3.8 18h.01"/></symbol><symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5M15 4l.7 1.8L17.5 6.5l-1.8.7L15 9l-.7-1.8L12.5 6.5l1.8-.7zM19.5 11l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5zM6 3.5l.4 1.1 1.1.4-1.1.4L6 6.5l-.4-1.1L4.5 5l1.1-.4z"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol><symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.8L20 19M8.2 15.2L20 5"/></symbol><symbol id="i-eraser" viewBox="0 0 24 24"><path d="M7 20h13M5.5 15.5L14 7l4.5 4.5-6 6H8zM11 10l4.5 4.5"/></symbol></defs></svg>
+</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.5 5.2 5.7.7-4.2 3.9 1.1 5.6L12 16.3 6.9 19l1.1-5.6L3.8 9.5l5.7-.7z"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 11v5"/><path d="M12 7.8h.01"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10.5M7.5 10.5L12 15l4.5-4.5M4.5 19.5h15"/></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"/></symbol><symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V5M7.5 9.5L12 5l4.5 4.5M4.5 19.5h15"/></symbol><symbol id="i-package" viewBox="0 0 24 24"><path d="M12 3.5l8 4v9l-8 4-8-4v-9zM4 7.5l8 4 8-4M12 11.5v9"/></symbol><symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.5L12 13 3.5 8.5zM4.5 13L12 17l7.5-4M4.5 16.5L12 20.5l7.5-4"/></symbol><symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.3 4.3 0 1 1 .6-8.55A5.4 5.4 0 0 1 18.2 11a3.7 3.7 0 0 1-.7 7.5zM12 12.5v6.5M9.6 15.4L12 13l2.4 2.4"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14V4.5M8 7.5l4-3.5 4 3.5M5.5 12.5v6A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5v-6"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v6c0 4.5-3 7.4-7 8.5C8 19.4 5 16.5 5 12V6zM9 11.8l2.2 2.2L15.5 9.5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 4h7l9 9-7 7-9-9zM8 8h.01"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="5" width="7.5" height="14" rx="2"/><rect x="13" y="5" width="7.5" height="14" rx="2"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="M4.5 17.5l4.5-4.5 3 3L15.5 12l4 4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol><symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-2h5v2M6.5 6.5l1 13h9l1-13M10 10.5v5.5M14 10.5v5.5"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8.5 18.5zM14.5 6.5l3 3"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6.2 5.8 12 5.8 21.2 12 21.2 12 17.8 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.2A9.6 9.6 0 0 1 12 6c5.8 0 9.2 6 9.2 6a17.6 17.6 0 0 1-3 3.4M6 8.2A16.9 16.9 0 0 0 2.8 12S6.2 18 12 18c1.2 0 2.3-.3 3.3-.7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4L2.8 20h18.4zM12 10v4.5M12 17.2h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4.5L3.5 8 7 11.5M3.5 8H17M17 12.5L20.5 16 17 19.5M20.5 16H7"/></symbol><symbol id="i-rows" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="5.5" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="5.5" rx="1.8"/></symbol><symbol id="i-jobs" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12"/><path d="M3.8 6h.01M3.8 12h.01M3.8 18h.01"/></symbol><symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19L15.5 8.5M15 4l.7 1.8L17.5 6.5l-1.8.7L15 9l-.7-1.8L12.5 6.5l1.8-.7zM19.5 11l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5zM6 3.5l.4 1.1 1.1.4-1.1.4L6 6.5l-.4-1.1L4.5 5l1.1-.4z"/></symbol><symbol id="i-masonry" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="10" rx="1.8"/><rect x="13" y="4" width="7" height="6.5" rx="1.8"/><rect x="13" y="12.5" width="7" height="7.5" rx="1.8"/><rect x="4" y="16" width="7" height="4" rx="1.8"/></symbol><symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.8L20 19M8.2 15.2L20 5"/></symbol><symbol id="i-reject" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M6 6l12 12"/></symbol><symbol id="i-eraser" viewBox="0 0 24 24"><path d="M7 20h13M5.5 15.5L14 7l4.5 4.5-6 6H8zM11 10l4.5 4.5"/></symbol></defs></svg>
 <form id="login" style="display:none" autocomplete="on" onsubmit="event.preventDefault();login()"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 3.5 3.5L16 13l4 4"/></svg></div><h1>sorrel 图库</h1><p class="sub">输入密码查看你的作品</p>
 <input id="loginuser" type="text" name="username" autocomplete="username" value="gallery" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;pointer-events:none;height:0;margin:0;padding:0;border:0">
 <div class="pwrow"><input id="pw" type="password" name="password" autocomplete="current-password" placeholder="密码" aria-label="密码"><button class="eye" type="button" id="pweye" aria-label="显示密码" aria-pressed="false" onclick="togglePwEye()"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
@@ -1351,6 +1354,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <select id="minrating" aria-label="评分筛选" onchange="render()"><option value="">全部评分</option><option value="1">★ ≥1</option><option value="3">★ ≥3</option><option value="4">★ ≥4</option><option value="5">★ 5 星</option><option value="unrated">未评分</option></select>
 <select id="evalfilter" aria-label="评价筛选" onchange="render()"><option value="">全部评价</option><option value="has">有评价</option><option value="none">无评价</option></select>
 <select id="notefilter" aria-label="备注筛选" onchange="render()"><option value="">全部备注</option><option value="has">有备注</option><option value="none">无备注</option></select>
+<select id="rejfilter" aria-label="废图筛选" onchange="render()"><option value="">全部（含废图）</option><option value="hide">隐藏废图</option><option value="only">只看废图</option></select>
 <button id="favonly" class="chip" onclick="toggleFavOnly()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-layers"/></svg><span>分组视图</span></button>
 </div></div>
@@ -1365,6 +1369,8 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button id="batchaitag" onclick="batchAiTag(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
 <button id="batchshare" onclick="openBatchShare()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-share"/></svg><span>分享</span></button>
 <button id="batchgroup" onclick="openGroupPickerBatch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>加入分组</span></button>
+<button onclick="batchRejected(true)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-reject"/></svg><span>标废图</span></button>
+<button onclick="batchRejected(false)"><span>取消废图</span></button>
 <button onclick="batchPatch({favorite:true},'已收藏')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button onclick="batchRate()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>评分</span></button>
 <button onclick="batchField('evaluation')"><svg class="ic ic-s" aria-hidden="true"><use href="#i-pencil"/></svg><span>评价</span></button>
@@ -1574,6 +1580,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button onclick="copyPrompt()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-copy"/></svg><span>复制提示词</span></button>
 <button onclick="dlClean()" title="去掉提示词/EXIF 等元数据，像素不变"><svg class="ic ic-s" aria-hidden="true"><use href="#i-shield"/></svg><span>下载去元数据版</span></button></div>
 <h4>编辑</h4><div class="mrow">
+<button id="lbrej" onclick="toggleRejected(shown[cur])"><svg class="ic ic-s" aria-hidden="true"><use href="#i-reject"/></svg><span>标为废图</span></button>
 <button id="lbgroup" onclick="closeLbMenu();openGroupPickerDetail()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-folder"/></svg><span>分组</span></button>
 <button id="lbaitag" onclick="closeLbMenu();aiTagCurrent(this)"><svg class="ic ic-s" aria-hidden="true"><use href="#i-tag"/></svg><span>AI 打标</span></button>
 <button id="lbsimilar" onclick="similarSearch()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-search"/></svg><span>相似搜索</span></button>
@@ -1927,7 +1934,7 @@ function saveHomeState(){try{sessionStorage.setItem('gallery-home-state',JSON.st
  daterange:$('daterange')?$('daterange').value:'',
  minrating:$('minrating')?$('minrating').value:'',
  notefilter:$('notefilter')?$('notefilter').value:'',
- evalfilter:$('evalfilter')?$('evalfilter').value:'',
+ evalfilter:$('evalfilter')?$('evalfilter').value:'',rejfilter:$('rejfilter')?$('rejfilter').value:'',
  scrollY:curPage==='home'?window.scrollY:homeScrollY,renderLimit}))}catch(e){}}
 function restoreHomeState(){if(homeStateRestored)return;homeStateRestored=true;
  let st=null;try{st=JSON.parse(sessionStorage.getItem('gallery-home-state')||'null')}catch(e){}
@@ -1937,7 +1944,7 @@ function restoreHomeState(){if(homeStateRestored)return;homeStateRestored=true;
  const set=(id,v)=>{const el=$(id);if(el&&v!=null)el.value=v};
  set('q',st.q);if(st.q)$('q').dataset.userEdited='1';set('date',st.date);set('model',st.model);set('lora',st.lora);
  set('sort',st.sort);set('orient',st.orient);set('resmin',st.resmin);
- set('daterange',st.daterange);set('minrating',st.minrating);set('notefilter',st.notefilter);set('evalfilter',st.evalfilter);
+ set('daterange',st.daterange);set('minrating',st.minrating);set('notefilter',st.notefilter);set('evalfilter',st.evalfilter);set('rejfilter',st.rejfilter);
  const fb=$('favonly');if(fb)fb.classList.toggle('on',favOnly);
  const gb=$('groupbtn');if(gb)gb.classList.toggle('on',groupView);
  if(st.renderLimit>0)renderLimit=st.renderLimit;
@@ -2080,7 +2087,7 @@ document.addEventListener('click',e=>{const b=e.target.closest?e.target.closest(
 /* ---- custom dropdowns: native selects stay as source of truth
    (hidden), a capsule button + panel mirrors them. Filter logic,
    restore and render() are untouched. ---- */
-const DD_IDS=['date','sort','model','lora','orient','resmin','daterange','minrating','evalfilter','notefilter'];
+const DD_IDS=['date','sort','model','lora','orient','resmin','daterange','minrating','evalfilter','notefilter','rejfilter'];
 let ddOpenId=null;
 function ddParseOpt(o){const m=String(o.textContent).match(/^(.*?)\s*\((\d+)\)\s*$/);
  return{value:o.value,label:m?m[1]:o.textContent,count:m?m[2]:''}}
@@ -2217,11 +2224,13 @@ function matchesAdvanced(i,f){
  if(f.note==='none'&&noteOf(i).trim())return false;
  if(f.evaluation==='has'&&!evalOf(i).trim())return false;
  if(f.evaluation==='none'&&evalOf(i).trim())return false;
+ if(f.rejected==='hide'&&i.rejected)return false;
+ if(f.rejected==='only'&&!i.rejected)return false;
  return true}
 function advancedFilterValues(){return{orient:$('orient').value,
  resmin:$('resmin').value,daterange:$('daterange').value,
  minrating:$('minrating').value,note:$('notefilter')?$('notefilter').value:'',
- evaluation:$('evalfilter')?$('evalfilter').value:''}}
+ evaluation:$('evalfilter')?$('evalfilter').value:'',rejected:$('rejfilter')?$('rejfilter').value:''}}
 function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  const q=$('q').value.trim();if(q)out.push('搜索：'+q);
  if(cat)out.push('分类：'+cat);
@@ -2242,15 +2251,16 @@ function activeFilterLabels(){const f=advancedFilterValues(),out=[];
  if(f.minrating)out.push(f.minrating==='unrated'?'未评分':'评分 ★≥'+f.minrating);
  if(f.note)out.push(f.note==='has'?'有备注':'无备注');
  if(f.evaluation)out.push(f.evaluation==='has'?'有评价':'无评价');
+ if(f.rejected)out.push(f.rejected==='only'?'只看废图（'+items.filter(i=>i.rejected).length+' 张）':'隐藏废图');
  return out}
 function clearAdvancedFilters(){promptFilter='';tagFilter='';
- ['orient','resmin','daterange','minrating','notefilter','evalfilter'].forEach(id=>$(id).value='');
- render()}
+ ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter'].forEach(id=>$(id).value='');
+ syncDropdowns();render()}
 function clearAllFilters(){cancelSearchDebounce();promptFilter='';tagFilter='';cat='';
  semanticResults=null;semanticError='';semanticQuery='';simScores.clear();
  favOnly=false;favGroupFilter='all';groupView=false;activeGroup=null;
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','notefilter','evalfilter','model','lora']
+ ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter','model','lora']
   .forEach(id=>$(id).value='');
  const fb=$('favonly');if(fb)fb.classList.remove('on');
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -2813,11 +2823,11 @@ syncLayoutBtn();
 function cardHtml(i,x,w,h){const tiny=w&&w<120;
  const src=w&&w>=300?`preview/${i.id}`:`thumb/${i.id}`;
  const ar=i.width&&i.height?` style="aspect-ratio:${i.width}/${i.height}"`:'';
- return `<div class="card ${selected.has(i.id)?'sel':''}${w&&w<140?' narrow':''}${tiny?' tiny':''}"${w?` style="width:${w}px;height:${h}px"`:''} data-id="${i.id}" tabindex="0" role="button" aria-label="${esc(i.original_name||'图片')}" onclick="cardClick(event,${x})" onkeydown="cardKey(event,${x})">
+ return `<div class="card ${i.rejected?'rejected ':''}${selected.has(i.id)?'sel':''}${w&&w<140?' narrow':''}${tiny?' tiny':''}"${w?` style="width:${w}px;height:${h}px"`:''} data-id="${i.id}" tabindex="0" role="button" aria-label="${esc(i.original_name||'图片')}" onclick="cardClick(event,${x})" onkeydown="cardKey(event,${x})">
  <img loading="lazy" decoding="async" src="${src}"${w?'':ar} alt="">
  <button type="button" class="check" title="选择" aria-label="选择图片" aria-pressed="${selected.has(i.id)}" onclick="event.stopPropagation();toggleCheck(${x})"><span>${selected.has(i.id)?icon('check','ic ic-s'):''}</span></button>
  <button class="star ${i.favorite?'fav':''}" title="收藏" aria-label="收藏" aria-pressed="${!!i.favorite}" onclick="event.stopPropagation();toggleFav(items.find(v=>v.id==='${i.id}'))">${icon('star')}</button>
- ${evalOf(i).trim()?`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`:''}${noteOf(i).trim()?`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
+ ${i.rejected?'<span class="cardrej" title="废图">废</span>':''}${evalOf(i).trim()?`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`:''}${noteOf(i).trim()?`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`:''}<div class="meta"><div class="meta-top"><b>${esc(i.category)}</b>${simBadge(i)}${ratingOf(i)?`<span class="cardrating" title="评分 ${ratingOf(i)} 星">${icon('star','ic ic-s').repeat(ratingOf(i))}</span>`:''}<span>${esc(w&&w<220?fmtTimeOnly(i):fmtImgTime(i))}</span></div><div class="meta-prompt">${esc(i.prompt||i.original_name)}</div></div></div>`}
 /* Similar-image grouping, conservative on purpose: exact same prompt, or
    prompt token similarity >=0.88 AND (shared batch tag or <=2 days apart).
    Singles stay single; only groups of >=2 become group cards. */
@@ -3422,6 +3432,55 @@ async function toggleFav(i,restoreGroups){
   else if(favOnly)render();
   toast('收藏失败，请重试');
  }finally{favInFlight.delete(i.id)}}
+function syncRejUi(i){const c=document.querySelector(`.card[data-id="${i.id}"]`);
+ if(c){c.classList.toggle('rejected',!!i.rejected);
+  let b=c.querySelector('.cardrej');
+  if(i.rejected&&!b){b=document.createElement('span');b.className='cardrej';
+   b.title='废图';b.textContent='废';
+   const m=c.querySelector('.meta');if(m)c.insertBefore(b,m)}
+  else if(!i.rejected&&b)b.remove()}
+ const btn=$('lbrej');
+ if(btn&&shown[cur]&&shown[cur].id===i.id){
+  btn.classList.toggle('on',!!i.rejected);
+  btn.querySelector('span').textContent=i.rejected?'取消废图标记':'标为废图'}}
+async function toggleRejected(i){if(!i)return;
+ const target=!i.rejected;i.rejected=target;syncRejUi(i);
+ const lbOpen=$('lb').style.display==='block';
+ if(lbOpen)lbGridDirty=true;
+ else if($('rejfilter')&&$('rejfilter').value)render();
+ toastAction(target?'已标为废图（不删除）':'已取消废图标记','撤销',
+  ()=>toggleRejected(i));
+ try{const r=await api('api/images/'+i.id,{method:'PATCH',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({rejected:target})});
+  if(!r.ok)throw new Error('patch failed')}
+ catch(e){i.rejected=!target;syncRejUi(i);toast('废图标记失败，请重试')}}
+async function batchRejected(target){if(!selected.size)return;
+ const ids=[...selected];
+ const prev=ids.map(id=>{const i=items.find(v=>v.id===id);
+  return i?!!i.rejected:false});
+ ids.forEach(id=>{const i=items.find(v=>v.id===id);
+  if(i){i.rejected=target;syncRejUi(i)}});
+ if($('rejfilter')&&$('rejfilter').value)render();
+ toastAction((target?'已标废图 ':'已取消废图 ')+ids.length+' 张','撤销',async()=>{
+  try{await api('api/batch/patch',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ids,rejected:!target})});
+   ids.forEach((id,k)=>{const i=items.find(v=>v.id===id);
+    if(i){i.rejected=prev[k];syncRejUi(i)}});
+   if($('rejfilter')&&$('rejfilter').value)render()}
+  catch(e){toast('撤销失败，请重试')}});
+ try{const r=await api('api/batch/patch',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({ids,rejected:target})});
+  if(!r.ok)throw new Error('batch failed')}
+ catch(e){ids.forEach((id,k)=>{const i=items.find(v=>v.id===id);
+   if(i){i.rejected=prev[k];syncRejUi(i)}});
+  toast('批量标记失败，请重试')}}
+function confirmRejected(ids,action){
+ const n=ids.filter(id=>{const i=items.find(v=>v.id===id);
+  return i&&i.rejected}).length;
+ return !n||confirm('选中的图里有 '+n+' 张是废图，确定继续'+action+'吗？')}
 async function batchPatch(patch,label){
  if(!selected.size)return;
  try{const r=await api('api/batch/patch',{method:'POST',
@@ -3453,6 +3512,7 @@ async function batchDelete(){if(!selected.size)return;const ids=[...selected];
     toast('✓ 已恢复');load()}catch(e){errToast(e,'恢复失败')}})}
  catch(e){errToast(e,'删除失败（选择已保留）')}}
 async function batchZip(clean){if(!selected.size)return;
+ if(!confirmRejected([...selected],'打包下载'))return;
  let r;try{r=await api('api/batch/zip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected],clean:!!clean})});
   if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.error||('打包失败 '+r.status))}}
  catch(e){errToast(e,'打包下载失败');return}
@@ -3722,7 +3782,7 @@ function filterByPrompt(idx){const e=promptStatsCache[idx];if(!e)return;
  promptFilter=e.text;tagFilter='';cat='';activeGroup=null;homeScrollY=0;
  favOnly=false;favGroupFilter='all';groupView=false;
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','notefilter','evalfilter','model','lora']
+ ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter','model','lora']
   .forEach(id=>$(id).value='');
  const fb=$('favonly');if(fb)fb.classList.remove('on');
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -3934,7 +3994,7 @@ function filterFromDetail(kind,value){
  if(searchMode!=='keyword'){searchMode='keyword';try{localStorage.setItem('gallery-search-mode','keyword')}catch(e){}syncSearchMode();semanticResults=null;simScores.clear()}
  promptFilter='';tagFilter='';cat='';favOnly=false;favGroupFilter='all';
  $('q').value='';$('date').value='';
- ['orient','resmin','daterange','minrating','notefilter','evalfilter','model','lora'].forEach(id=>$(id).value='');
+ ['orient','resmin','daterange','minrating','notefilter','evalfilter','rejfilter','model','lora'].forEach(id=>$(id).value='');
  const favBtn=$('favonly');if(favBtn)favBtn.classList.remove('on');
  groupView=false;activeGroup=null;
  const gb=$('groupbtn');if(gb)gb.classList.remove('on');
@@ -3999,7 +4059,7 @@ function syncCardMeta(i){if(!i)return;
 function syncLbNoteDot(){const i=shown[cur],b=$('lbinfobtn');
  if(b)b.classList.toggle('hasnote',!!(i&&(noteOf(i).trim()||evalOf(i).trim())))}
 let curId=null;
-function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;const img=$('lbimg');
+function openLb(x,noPush){cur=x;const i=shown[x];if(!i)return;curId=i.id;syncRejUi(i);const img=$('lbimg');
  if(!lbIsOpen()&&!noPush){
   /* remember exact grid position so every return path (system
      back, close button, Esc, swipe-down) lands back on this card */
@@ -4125,6 +4185,7 @@ function openPkgShare(id){sharePkgId=id;shareImageId=null;shareIds=null;
  $('sharehint').textContent='链接只在生成时显示一次，生成后自动复制；到期或撤销后自动失效。';
  $('sharewrap').classList.add('show');pushLayer('share',fp=>closeShare(fp));loadShares()}
 function openBatchShare(){const ids=[...selected];
+ if(!confirmRejected(ids,'分享'))return;
  if(!ids.length){toast('先选中要分享的图片');return}
  if(ids.length>100){toast('一次最多分享 100 张');return}
  shareIds=ids;shareImageId=null;sharePkgId=null;
@@ -4311,6 +4372,7 @@ async function copyText(t,msg,silent){let ok=false;
  if(!silent)toast(ok?(msg||'已复制'):'复制失败，请手动复制');
  return ok}
 async function makePackage(ids,btn){if(pkgBusy)return;
+ if(!confirmRejected(ids,'生成发布包'))return;
  if(!ids.length){toast('先选图片');return}
  setPkgBusy(true,btn,'生成中…');
  toastLoading('正在生成抖音发布包，AI 写文案中…',
@@ -5044,7 +5106,7 @@ function computeStats(list){
   res[m<=1024?'≤1024px':m<=2048?'1025–2048px':m<=4096?'2049–4096px':'>4096px']++});
  const prompts=new Set(list.map(i=>(i.prompt||'').trim()).filter(Boolean));
  return {total:list.length,
-  favorites:list.filter(i=>i.favorite).length,
+  favorites:list.filter(i=>i.favorite).length,rejected:list.filter(i=>i.rejected).length,
   bytes:list.reduce((a,i)=>a+(i.size||0),0),
   promptKinds:prompts.size,
   categories:tally(i=>[i.category||'未分类']),
@@ -5076,6 +5138,7 @@ function renderStats(){
  <div class="stats-cards">
   <div class="stat-card"><div class="v">${st.total}</div><div class="k">图片总数</div></div>
   <div class="stat-card"><div class="v">${st.favorites}</div><div class="k">收藏</div></div>
+  <div class="stat-card"><div class="v">${st.rejected}</div><div class="k">废图</div></div>
   <div class="stat-card"><div class="v">${st.promptKinds}</div><div class="k">提示词种类</div></div>
   <div class="stat-card"><div class="v">${fmtBytes(st.bytes)}</div><div class="k">原图总大小</div></div>
  </div>
@@ -5340,13 +5403,14 @@ document.onkeydown=e=>{
   if(e.key==='ArrowLeft')setCmpSplit(cmpSplit-2);
   if(e.key==='ArrowRight')setCmpSplit(cmpSplit+2);return}
  if(lbIsOpen()&&layerStack.length&&layerStack[layerStack.length-1].name==='lb'){
-  if(e.repeat&&/^[fFiI0-5]$/.test(e.key))return;
+  if(e.repeat&&/^[fFiIxX0-5]$/.test(e.key))return;
   if(e.key==='ArrowLeft')nav(-1);
   else if(e.key==='ArrowRight')nav(1);
   else if(e.key==='Home'&&shown.length)openLb(0);
   else if(e.key==='End'&&shown.length)openLb(shown.length-1);
   else if(e.key==='f'||e.key==='F')toggleFav(shown[cur]);
   else if(e.key==='i'||e.key==='I')toggleLbInfo();
+  else if(e.key==='x'||e.key==='X')toggleRejected(shown[cur]);
   else if(/^[0-5]$/.test(e.key))setRating(+e.key,true);
   else if(e.key===' '&&!(t&&t.tagName==='BUTTON')){
    e.preventDefault();togglePlay()}
