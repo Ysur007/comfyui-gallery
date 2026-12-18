@@ -116,7 +116,10 @@ Key 泄露或不用了，在设置页吊销即刻失效。
 | POST | `/quark/list` | 只读 | 浏览夸克远程文件夹（只读，绝不创建） |
 | POST | `/quark/mkdir` | 读写 | 在夸克远程新建一个文件夹 |
 | POST | `/quark/sync` | 读写 | 把选定图片同步到夸克（明文、已去元数据） |
-| GET | `/quark/sync/status` | 只读 | 夸克同步进度/最近结果 |
+| GET | `/quark/sync/status` | 只读 | 夸克同步进度/最近结果（含当前同步任务） |
+| GET | `/sync/jobs` | 只读 | 同步进度列表（夸克 + GitHub，最新在前） |
+| GET | `/sync/jobs/{id}` | 只读 | 单个同步任务进度（百分比/当前文件/速度/ETA/逐文件结果） |
+| POST | `/packages/{id}/sync-quark` | 读写 | 把发布包原图同步到夸克（手动，去元数据） |
 | POST | `/images/{id}/ai-tag` | 读写 | AI 打标一张图（合并标签、备注建议） |
 | POST | `/ai-tag/batch` | 读写 | 批量 AI 打标 `{ids}`（≤50 张，异步 job） |
 | GET | `/ai-tag/batch/{job_id}` | 只读 | 批量打标进度/结果 |
@@ -668,7 +671,7 @@ curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json"
   -d '{"image_ids": ["a358f784a1772d10"], "target_dir": "/夸克/精选",
        "date_subfolder": false}' \
   https://gallery.example.com/api/v1/quark/sync
-# 202 {"ok": true, "started": true, "total": 1,
+# 202 {"ok": true, "started": true, "job_id": "…", "total": 1,
 #      "target_dir": "/夸克/精选", "date_subfolder": false, "syncing": true}
 ```
 
@@ -686,11 +689,57 @@ API 每次传 `target_dir` 即可）。
 
 ### GET /quark/sync/status
 
-同步进度：`{"configured": true, "syncing": false, "last_run_at": ...,
-"last_result": {"total": N, "uploaded": N, "skipped": N, "failed": N,
-"errors": [{"id": "...", "error": "..."}]}, "last_error": ""}`。
-`POST /quark/sync` 后轮询它直到 `syncing: false`（间隔 ≥ 2 秒）。
-同样的字段也内嵌在 `GET /quark/status` 里，二选一即可。
+同步进度：`{"configured": true, "syncing": false, "sync_job": {...}|null,
+"last_run_at": ..., "last_result": {"total": N, "uploaded": N,
+"skipped": N, "failed": N, "errors": [...]}, "last_error": ""}`。
+`sync_job` 是最近一次夸克同步任务（结构见下）。同样的字段也内嵌在
+`GET /quark/status` 里，二选一即可。
+
+### 同步进度查询 /sync/jobs（夸克 + GitHub）
+
+每次同步（夸克手动同步、发布包同步、GitHub 原图同步）都是一个任务，
+网页任务中心和这里看到的是同一份进度，刷新页面不丢。只读 Key 即可查；
+进度里没有任何凭据。
+
+```bash
+curl -H "Authorization: Bearer $KEY" \
+  https://gallery.example.com/api/v1/sync/jobs
+curl -H "Authorization: Bearer $KEY" \
+  https://gallery.example.com/api/v1/sync/jobs/<job_id>
+# {"job": {"id": "…", "type": "quark_sync", "status": "running",
+#   "progress": 40, "total": 5, "done": 2,
+#   "sync": {"kind": "quark", "total": 5, "uploaded": 1,
+#     "skipped": 1, "failed": 0, "processed": 2, "percent": 40,
+#     "current": "原图.png", "bytes_done": 10485760,
+#     "bytes_total": 52428800, "speed_bps": 2097152,
+#     "eta_seconds": 20, "started_at": …, "finished_at": null,
+#     "target_dir": "/夸克/精选", "package_id": "",
+#     "results": [{"id": "…", "name": "原图.png",
+#                  "status": "uploaded", "bytes": …, "error": ""}]}}}
+```
+
+`type` 为 `quark_sync` 或 `github_sync`；`status` 为
+`queued/running/done/failed/cancelled`（部分文件失败时 `done` +
+`sync.failed > 0`）。轮询间隔 ≥ 2 秒，到终态停。取消用
+`POST /jobs/{id}/cancel`（当前文件传完后停，不删已同步文件）；
+重试失败文件用 `POST /jobs/{id}/retry`（只重试失败/未处理文件，
+读写 Key）。GitHub 同步任务由网页端发起（发布包「同步缺失到
+GitHub」、设置页迁移、新图入库），进度同样在这里查。
+
+### POST /packages/{id}/sync-quark（读写）
+
+把发布包内原图（明文、已去元数据）同步到夸克，规则同 `/quark/sync`：
+手动触发、已同步且大小一致的跳过、永不删除远程文件。
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"target_dir": "/夸克/发布包", "date_subfolder": false}' \
+  https://gallery.example.com/api/v1/packages/<id>/sync-quark
+# 202 {"ok": true, "started": true, "job_id": "…", "total": 4}
+```
+
+`target_dir` 省略用默认目录；未配置夸克返回 `409 not_configured`；
+已有同步在跑返回 `200 {"started": false}`。进度查 `/sync/jobs/{job_id}`。
 
 ### AI 修图工具箱 /edit 与任务 /jobs
 

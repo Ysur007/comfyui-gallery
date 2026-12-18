@@ -10,7 +10,8 @@ a single JobStore instance.
 Job record:
     {id, type, status, source_image_id, result_image_ids, progress,
      label, error, created_at, updated_at, params}
-    type:   replicate | variant | edit | tag | semantic
+    type:   replicate | variant | edit | tag | semantic |
+            quark_sync | github_sync
             (other strings are stored as-is; runners decide)
     status: queued | running | done | failed | cancelled
             ("error" is accepted as an alias and normalized to
@@ -47,7 +48,8 @@ import secrets
 import threading
 import time
 
-JOB_TYPES = ("replicate", "variant", "edit", "tag", "semantic")
+JOB_TYPES = ("replicate", "variant", "edit", "tag", "semantic",
+             "quark_sync", "github_sync")
 JOB_STATUSES = ("queued", "running", "done", "failed", "cancelled")
 ACTIVE_STATUSES = ("queued", "running")
 MAX_JOBS = 500

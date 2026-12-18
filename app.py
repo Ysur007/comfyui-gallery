@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-18.12"
+BUILD = "2026-12-18.13"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -675,6 +675,152 @@ GITHUB_LFS_BASE = os.environ.get("GITHUB_LFS_BASE", "https://github.com").rstrip
 LFS_LOCK = threading.Lock()
 LFS_STATE = {"migrating": False, "last_error": "", "last_run_at": None}
 
+# ---- sync progress tracking (Quark / GitHub) ----
+# Every sync run is a JobStore job (type quark_sync / github_sync) so
+# progress survives page refresh and shows in the job center. The
+# `sync` dict on the job carries counts/bytes/current file/results;
+# it never contains credentials, tokens, or remote URLs with secrets.
+SYNC_CANCEL = set()
+SYNC_CANCEL_LOCK = threading.Lock()
+
+def _sync_cancelled(job_id):
+    if not job_id:
+        return False
+    with SYNC_CANCEL_LOCK:
+        if job_id in SYNC_CANCEL:
+            return True
+    job = JOB_STORE.get(job_id)
+    return bool(job and job.get("status") == "cancelled")
+
+def _latest_sync_job(kind):
+    try:
+        jobs = JOB_STORE.list(type=kind + "_sync", limit=1)
+    except Exception:
+        return None
+    return job_public(jobs[0]) if jobs else None
+
+def _sync_jobs_public(limit=50):
+    out = []
+    for kind in ("quark", "github"):
+        out += [job_public(j) for j in
+                JOB_STORE.list(type=kind + "_sync", limit=limit)]
+    out.sort(key=lambda j: j.get("created_at") or 0, reverse=True)
+    return out[:limit]
+
+class SyncProgress:
+    """Per-run progress writer: counts, bytes, speed/ETA, results."""
+    def __init__(self, job_id, kind, total, bytes_total=0,
+                 target_dir="", package_id=""):
+        self.job_id = job_id
+        self.kind = kind
+        self.total = int(total or 0)
+        self.bytes_total = int(bytes_total or 0)
+        self.uploaded = self.skipped = self.failed = 0
+        self.bytes_done = 0
+        self.current = ""
+        self.current_id = ""
+        self.results = []
+        self.started_at = time.time()
+        self.target_dir = target_dir or ""
+        self.package_id = package_id or ""
+        self.push(status="running")
+
+    def _sync_dict(self, finished_at=None):
+        processed = self.uploaded + self.skipped + self.failed
+        elapsed = max(0.001, time.time() - self.started_at)
+        speed = int(self.bytes_done / elapsed) if self.bytes_done else 0
+        eta = None
+        if speed and self.bytes_total > self.bytes_done:
+            eta = int((self.bytes_total - self.bytes_done) / speed)
+        elif processed and processed < self.total:
+            eta = int(elapsed / processed * (self.total - processed))
+        percent = (int(processed * 100 / self.total)
+                   if self.total else 100)
+        return {"kind": self.kind, "total": self.total,
+                "uploaded": self.uploaded, "skipped": self.skipped,
+                "failed": self.failed, "processed": processed,
+                "percent": percent, "current": self.current,
+                "current_id": self.current_id,
+                "bytes_total": self.bytes_total,
+                "bytes_done": self.bytes_done,
+                "speed_bps": speed, "eta_seconds": eta,
+                "started_at": int(self.started_at),
+                "finished_at": finished_at,
+                "target_dir": self.target_dir,
+                "package_id": self.package_id,
+                "results": self.results[-500:]}
+
+    def push(self, status=None, label=None, error=None):
+        if not self.job_id:
+            return
+        sync = self._sync_dict()
+        fields = {"progress": sync["percent"], "total": self.total,
+                  "done": sync["processed"], "sync": sync}
+        if status:
+            fields["status"] = status
+        if label is not None:
+            fields["label"] = label
+        if error is not None:
+            fields["error"] = error
+        JOB_STORE.update(self.job_id, **fields)
+
+    def set_current(self, iid, name):
+        self.current_id = iid or ""
+        self.current = str(name or "")[:200]
+        self.push()
+
+    def record(self, iid, name, status, nbytes=0, error=""):
+        if status == "uploaded":
+            self.uploaded += 1
+        elif status == "skipped":
+            self.skipped += 1
+        else:
+            self.failed += 1
+        if status in ("uploaded", "skipped"):
+            self.bytes_done += int(nbytes or 0)
+        self.results.append(
+            {"id": iid, "name": str(name or "")[:200],
+             "status": status, "bytes": int(nbytes or 0),
+             "error": str(error or "")[:300]})
+        self.push()
+
+    def finish(self, cancelled=False, fatal=""):
+        processed = self.uploaded + self.skipped + self.failed
+        if cancelled:
+            status, label = "cancelled", "已取消"
+        elif fatal or (self.failed and not
+                       (self.uploaded or self.skipped)):
+            status, label = "failed", "同步失败"
+        elif self.failed:
+            status, label = "done", "部分完成"
+        else:
+            status, label = "done", "同步完成"
+        sync = self._sync_dict(finished_at=int(time.time()))
+        sync["eta_seconds"] = 0
+        result = {"total": self.total, "uploaded": self.uploaded,
+                  "skipped": self.skipped, "failed": self.failed,
+                  "cancelled": bool(cancelled),
+                  "errors": [{"id": r["id"], "error": r["error"]}
+                             for r in self.results
+                             if r["status"] == "failed"][:20]}
+        if self.job_id:
+            JOB_STORE.update(
+                self.job_id, status=status, label=label,
+                progress=sync["percent"], total=self.total,
+                done=processed, sync=sync, result=result,
+                error=(fatal or "")[:300])
+            with SYNC_CANCEL_LOCK:
+                SYNC_CANCEL.discard(self.job_id)
+        return result
+
+def _sync_job_create(kind, ids, label, extra=None):
+    params = {"kind": kind, "image_ids": list(ids)}
+    if extra:
+        params.update(extra)
+    job = JOB_STORE.create(kind + "_sync", None, params, label=label)
+    JOB_STORE.update(job["id"], total=len(ids), done=0)
+    return job["id"]
+
 def gh_settings():
     cfg = load_json(GITHUB_CONFIG, {})
     if not isinstance(cfg, dict): cfg = {}
@@ -1020,26 +1166,67 @@ def upload_item_lfs(iid):
         fb_enqueue_blob(path, blob, oid)  # second backup, non-blocking
         return True
 
-def enqueue_lfs(ids=None):
+def enqueue_lfs(ids=None, package_id="", job_id=None):
     """Background upload of pending originals (retry queue = items not
-    yet done). Never blocks upload/puller paths."""
-    if not gh_configured(): return False
+    yet done). Never blocks upload/puller paths. Returns the sync
+    job id (progress in the job center / GET /sync/jobs) or None."""
+    if not gh_configured():
+        if job_id:
+            JOB_STORE.update(job_id, status="failed", label="同步失败",
+                             error="尚未配置 GitHub LFS")
+        return None
+    if ids is None:
+        todo = [i["id"] for i in load_json(INDEX, [])
+                if not i.get("deleted_at") and not (
+                    i.get("lfs_status") == "done"
+                    and (i.get("lfs") or {}).get("encrypted"))]
+    else:
+        todo = list(dict.fromkeys(str(i) for i in ids))
+    if not job_id:
+        job_id = _sync_job_create(
+            "github", todo, "同步到 GitHub · %d 张" % len(todo),
+            {"package_id": package_id or ""})
     def run():
-        if ids is None:
-            todo = [i["id"] for i in load_json(INDEX, [])
-                    if not i.get("deleted_at") and not (
-                        i.get("lfs_status") == "done"
-                        and (i.get("lfs") or {}).get("encrypted"))]
-        else:
-            todo = list(ids)
+        items = {i["id"]: i for i in load_json(INDEX, [])}
+        bytes_total = sum(int((items.get(i) or {}).get("size") or 0)
+                          for i in todo)
+        prog = SyncProgress(job_id, "github", len(todo), bytes_total,
+                            package_id=package_id or "")
         LFS_STATE["migrating"] = True
+        LFS_STATE["job_id"] = job_id
+        cancelled = False
         try:
-            for iid in todo: upload_item_lfs(iid)
+            for iid in todo:
+                if _sync_cancelled(job_id):
+                    cancelled = True
+                    break
+                item = items.get(iid) or {}
+                name = item.get("original_name") or iid
+                prog.set_current(iid, name)
+                already = (item.get("lfs_status") == "done"
+                           and (item.get("lfs") or {}).get("encrypted"))
+                if already:
+                    prog.record(iid, name, "skipped",
+                                int(item.get("size") or 0))
+                    continue
+                ok = upload_item_lfs(iid)
+                fresh = next((i for i in load_json(INDEX, [])
+                              if i["id"] == iid), item)
+                if ok:
+                    prog.record(iid, name, "uploaded",
+                                int(fresh.get("size")
+                                    or item.get("size") or 0))
+                else:
+                    prog.record(iid, name, "failed", 0,
+                                fresh.get("lfs_error")
+                                or LFS_STATE.get("last_error")
+                                or "上传失败")
         finally:
+            prog.finish(cancelled=cancelled)
             LFS_STATE["migrating"] = False
             LFS_STATE["last_run_at"] = int(time.time())
     threading.Thread(target=run, daemon=True).start()
-    return True
+    return job_id
 
 def ensure_original_path(item):
     """Local original path, downloading from LFS into cache when the
@@ -1096,6 +1283,7 @@ def gh_status():
             "pending_reclaim_bytes": ledger["pending_reclaim_bytes"],
             "reclaim_over_1gib": ledger["pending_reclaim_bytes"] > 1024**3,
             "migrating": LFS_STATE["migrating"],
+            "sync_job": _latest_sync_job("github"),
             "last_error": LFS_STATE["last_error"],
             "last_run_at": LFS_STATE["last_run_at"]}
 
@@ -1734,20 +1922,44 @@ def _qk_record(image_id, remote_path, size, sha):
     _qk_save_state(state)
 
 def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
-                     set_default=False):
+                     set_default=False, package_id="", job_id=None):
     """Background manual sync of exactly the selected images to
-    target_dir (default: configured remote_dir). Returns False
-    when a sync is already running. Manual only — callers are the
-    picker confirm button; nothing here runs automatically."""
+    target_dir (default: configured remote_dir). Returns the sync
+    job id, or None when a sync is already running. Manual only —
+    callers are the picker confirm button / publish page; nothing
+    here runs automatically."""
     target = qk_sanitize_remote_path(
         target_dir, default="/") if target_dir else None
-    if not QK_LOCK.acquire(blocking=False):
-        return False
     ids = list(dict.fromkeys(str(i) for i in ids))
+    if job_id:
+        # retry runner: wait for the running sync to finish
+        while not QK_LOCK.acquire(timeout=2):
+            if _sync_cancelled(job_id):
+                JOB_STORE.update(job_id, status="cancelled",
+                                 label="已取消")
+                return job_id
+    elif not QK_LOCK.acquire(blocking=False):
+        return None
+    if not job_id:
+        job_id = _sync_job_create(
+            "quark", ids, "同步到夸克 · %d 张" % len(ids),
+            {"target_dir": target or "",
+             "date_subfolder": bool(date_subfolder),
+             "set_default": bool(set_default),
+             "package_id": package_id or ""})
     def run():
         QK_STATE["syncing"] = True
+        QK_STATE["job_id"] = job_id
+        items0 = {i["id"]: i for i in load_json(INDEX, [])}
+        prog = SyncProgress(
+            job_id, "quark", len(ids),
+            sum(int((items0.get(i) or {}).get("size") or 0)
+                for i in ids),
+            target_dir=target or "", package_id=package_id or "")
         result = {"total": len(ids), "uploaded": 0, "skipped": 0,
                   "failed": 0, "errors": []}
+        cancelled = False
+        fatal = ""
         try:
             cfg = qk_settings()
             if not qk_configured(cfg):
@@ -1768,8 +1980,15 @@ def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
                      if not i.get("deleted_at")}
             state = _qk_load_state()
             ensured = {dest}
+            prog.target_dir = dest
+            prog.push()
             for iid in ids:
+                if _sync_cancelled(job_id):
+                    cancelled = True
+                    break
                 item = items.get(iid)
+                prog.set_current(
+                    iid, (item or {}).get("original_name") or iid)
                 try:
                     if not item:
                         raise LfsError("图片不存在或已删除")
@@ -1813,22 +2032,30 @@ def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
                         ensured.add(parent)
                     outcome = qk_upload_blob(remote, data, cfg=cfg)
                     result[outcome] += 1
+                    prog.record(iid, item.get("original_name") or iid,
+                                outcome, len(data))
                     _qk_record(iid, remote, len(data), sha)
                     state = _qk_load_state()
                 except Exception as e:
                     result["failed"] += 1
+                    prog.record(
+                        iid,
+                        (item or {}).get("original_name") or iid,
+                        "failed", 0, str(e)[:300])
                     if len(result["errors"]) < 5:
                         result["errors"].append(
                             {"id": iid, "error": str(e)[:200]})
             QK_STATE["last_error"] = ("; ".join(
                 e["error"] for e in result["errors"]))[:300]
         except Exception as e:
-            QK_STATE["last_error"] = str(e)[:300]
+            fatal = str(e)[:300]
+            QK_STATE["last_error"] = fatal
             result["failed"] = result["total"] - result["uploaded"] \
                 - result["skipped"]
             if not result["errors"]:
                 result["errors"].append({"id": "", "error": str(e)[:200]})
         finally:
+            prog.finish(cancelled=cancelled, fatal=fatal)
             QK_STATE["syncing"] = False
             QK_STATE["last_run_at"] = int(time.time())
             QK_STATE["last_result"] = result
@@ -1838,7 +2065,7 @@ def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
             _qk_save_state(state)
             QK_LOCK.release()
     threading.Thread(target=run, daemon=True).start()
-    return True
+    return job_id
 
 def qk_status():
     cfg = qk_settings()
@@ -1856,6 +2083,7 @@ def qk_status():
             "last_date_subfolder": state.get(
                 "last_date_subfolder", True),
             "syncing": QK_STATE["syncing"],
+            "sync_job": _latest_sync_job("quark"),
             "last_error": QK_STATE["last_error"],
             "last_run_at": QK_STATE["last_run_at"] or
                            state.get("last_run_at"),
@@ -1873,6 +2101,7 @@ def qk_status_public():
             "last_date_subfolder": st["last_date_subfolder"],
             "synced_count": st["synced"],
             "syncing": st["syncing"],
+            "sync_job": st.get("sync_job"),
             "last_error": st["last_error"],
             "last_run_at": st["last_run_at"],
             "last_result": st["last_result"]}
@@ -4329,7 +4558,7 @@ def job_public(job):
     return {k: job.get(k) for k in (
         "id", "type", "status", "source_image_id", "result_image_ids",
         "progress", "label", "error", "created_at", "updated_at",
-        "params", "total", "done", "result")}
+        "params", "total", "done", "result", "sync")}
 
 
 def _job_poll_seconds():
@@ -4504,6 +4733,10 @@ def cancel_job(job_id):
     if not job:
         return None
     was_active = job.get("status") in jobs_mod.ACTIVE_STATUSES
+    if was_active and job.get("type") in ("quark_sync",
+                                          "github_sync"):
+        with SYNC_CANCEL_LOCK:
+            SYNC_CANCEL.add(job_id)
     if was_active and job.get("type") == "edit":
         edit_tools.cancel_active(job)
     job = JOB_STORE.cancel(job_id)
@@ -4531,15 +4764,65 @@ def cancel_job(job_id):
 
 
 def retry_job(job_id):
-    """Retry a failed/cancelled job. Returns (job, error, status)."""
+    """Retry a failed/cancelled job. Returns (job, error, status).
+    Sync jobs retry only the failed / not-yet-processed files."""
     old = JOB_STORE.get(job_id)
     if not old:
         return None, "任务不存在", 404
+    if old.get("type") in ("quark_sync", "github_sync"):
+        sync = old.get("sync") or {}
+        if old.get("status") in ("queued", "running"):
+            return None, "同步还在进行中", 409
+        if not sync.get("failed") and \
+                old.get("status") not in ("failed", "cancelled"):
+            return None, "没有失败的文件需要重试", 409
+        params = dict(old.get("params") or {})
+        results = sync.get("results") or []
+        done_ok = {r["id"] for r in results
+                   if r.get("status") in ("uploaded", "skipped")}
+        retry_ids = [i for i in (params.get("image_ids") or [])
+                     if i not in done_ok]
+        if not retry_ids:
+            return None, "没有失败的文件需要重试", 409
+        params["image_ids"] = retry_ids
+        params["retry_of"] = job_id
+        kind = "quark" if old["type"] == "quark_sync" else "github"
+        label = ("同步到夸克 · 重试 %d 张" % len(retry_ids)
+                 if kind == "quark"
+                 else "同步到 GitHub · 重试 %d 张" % len(retry_ids))
+        job = JOB_STORE.create(old["type"], None, params, label=label)
+        JOB_STORE.update(job["id"], total=len(retry_ids), done=0)
+        start_job(job)
+        return JOB_STORE.get(job["id"]) or job, None, 202
     if old.get("status") not in ("failed", "cancelled"):
         return None, "只有失败或已取消的任务可以重试", 409
     job = JOB_STORE.retry(job_id)
     start_job(job)
     return job, None, 202
+
+
+def _run_quark_sync_job(job_id):
+    job = JOB_STORE.get(job_id)
+    if not job:
+        return
+    params = job.get("params") or {}
+    qk_sync_selected(params.get("image_ids") or [],
+                     target_dir=params.get("target_dir") or None,
+                     date_subfolder=params.get(
+                         "date_subfolder", True),
+                     set_default=bool(params.get("set_default")),
+                     package_id=params.get("package_id") or "",
+                     job_id=job_id)
+
+
+def _run_github_sync_job(job_id):
+    job = JOB_STORE.get(job_id)
+    if not job:
+        return
+    params = job.get("params") or {}
+    enqueue_lfs(params.get("image_ids") or [],
+                package_id=params.get("package_id") or "",
+                job_id=job_id)
 
 
 def _ingest_job_result(data, filename, source_item, job):
@@ -4716,6 +4999,8 @@ register_job_runner("tag", _run_tag_job)
 register_job_runner("semantic", _run_semantic_job)
 edit_tools.init({"job_store": JOB_STORE, "start_job": start_job})
 register_job_runner("edit", edit_tools.run_job)
+register_job_runner("quark_sync", _run_quark_sync_job)
+register_job_runner("github_sync", _run_github_sync_job)
 
 
 def openapi_spec():
@@ -4934,10 +5219,25 @@ def openapi_spec():
             "Sync selected images to Quark {image_ids, target_dir?, "
             "date_subfolder?}; plaintext metadata-stripped copies, "
             "explicit call only, remote files never deleted; "
-            "202 when started, poll /quark/sync/status", "write")},
+            "202 when started + job_id, poll /sync/jobs/{id} "
+            "(or /quark/sync/status)", "write")},
+        "/sync/jobs": {"get": op(
+            "Sync progress jobs (Quark + GitHub), newest first: "
+            "status/progress percent, sync{total,uploaded,skipped,"
+            "failed,current,bytes_done,bytes_total,speed_bps,"
+            "eta_seconds,results[]}; read-only, no credentials")},
+        "/sync/jobs/{id}": {"get": op(
+            "One sync job's progress (poll until done/failed/"
+            "cancelled)")},
+        "/packages/{id}/sync-quark": {"post": op(
+            "Sync a publish package's originals (metadata-stripped "
+            "plaintext) to Quark via OpenList {target_dir?, "
+            "date_subfolder?}; manual only, already-synced files "
+            "skipped; 202 + job_id, poll /sync/jobs/{id}", "write")},
         "/jobs": {
             "get": op("Background jobs (replicate/variant/edit/tag/"
-                      "semantic), newest first; ?type=&status="),
+                      "semantic/quark_sync/github_sync), newest "
+                      "first; ?type=&status="),
             "post": op("Submit replicate/variant job {type, "
                        "source_image_id, count 1-8, source_id?, "
                        "tweaks?{prompt,loras,steps,cfg,width,height,"
@@ -6620,6 +6920,7 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({
                 "configured": st["configured"],
                 "syncing": st["syncing"],
+                "sync_job": st.get("sync_job"),
                 "last_run_at": st["last_run_at"],
                 "last_result": st["last_result"],
                 "last_error": st["last_error"]})
@@ -6729,13 +7030,14 @@ class H(BaseHTTPRequestHandler):
                     "bad_request",
                     "date_subfolder must be a boolean", 400)
             try:
-                started = qk_sync_selected(
+                job_id = qk_sync_selected(
                     ids, target_dir=target_dir, date_subfolder=date_sub)
             except LfsError as e:
                 return self.api_error("bad_request", str(e), 400)
+            started = bool(job_id)
             st = qk_status_public()
             return self.send_json(
-                {"ok": True, "started": started,
+                {"ok": True, "started": started, "job_id": job_id,
                  "total": len(dict.fromkeys(ids)),
                  "target_dir": target_dir or st["default_dir"],
                  "date_subfolder": date_sub, "syncing": st["syncing"]
@@ -6770,6 +7072,63 @@ class H(BaseHTTPRequestHandler):
                 if e.missing: body["missing"] = e.missing
                 return self.send_json(body, e.status)
             return self.send_json({"job": job}, 202)
+        if sub == "/sync/jobs" and method == "GET":
+            return self.send_json({"jobs": _sync_jobs_public()})
+        m = re.match(r"^/sync/jobs/([0-9a-f]+)$", sub)
+        if m and method == "GET":
+            job = JOB_STORE.get(m.group(1))
+            if not job or job.get("type") not in (
+                    "quark_sync", "github_sync"):
+                return self.api_error("not_found",
+                                      "sync job not found", 404)
+            return self.send_json({"job": job_public(job)})
+        m = re.match(r"^/packages/([0-9a-f]+)/sync-quark$", sub)
+        if m and method == "POST":
+            # write scope enforced by handle_api_v1
+            try:
+                d = json.loads(self.read_body() or b"{}")
+            except Exception:
+                d = None
+            if not isinstance(d, dict):
+                return self.api_error("bad_request", "invalid JSON", 400)
+            unknown = set(d) - {"target_dir", "date_subfolder"}
+            if unknown:
+                return self.api_error(
+                    "bad_request", "unknown field(s): %s"
+                    % ", ".join(sorted(unknown)), 400)
+            if not qk_configured():
+                return self.api_error(
+                    "not_configured",
+                    "quark backup is not configured (set it up in "
+                    "the web settings first)", 409)
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            if not pkg:
+                return self.api_error("not_found",
+                                      "package not found", 404)
+            target_dir = d.get("target_dir")
+            if target_dir is not None:
+                if not isinstance(target_dir, str) \
+                        or not target_dir.strip():
+                    return self.api_error(
+                        "bad_request",
+                        "target_dir must be a non-empty string", 400)
+                try:
+                    target_dir = qk_sanitize_remote_path(
+                        target_dir, default="/")
+                except LfsError as e:
+                    return self.api_error("bad_request", str(e), 400)
+            date_sub = d.get("date_subfolder", True)
+            if not isinstance(date_sub, bool):
+                return self.api_error(
+                    "bad_request",
+                    "date_subfolder must be a boolean", 400)
+            job_id = qk_sync_selected(
+                [i["id"] for i in items], target_dir=target_dir,
+                date_subfolder=date_sub, package_id=pkg["id"])
+            return self.send_json(
+                {"ok": True, "started": bool(job_id),
+                 "job_id": job_id, "total": len(items)},
+                202 if job_id else 200)
         if sub == "/jobs" and method == "GET":
             jobs = JOB_STORE.list(type=q1("type") or None,
                                   status=q1("status") or None,
@@ -6989,6 +7348,19 @@ class H(BaseHTTPRequestHandler):
                 "total": len(items),
                 "latest": items[0]["uploaded_at"] if items else 0,
                 "items": new})
+        if path == "/api/sync/jobs":
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            return self.send_json({"jobs": _sync_jobs_public()})
+        m = re.match(r"^/api/sync/jobs/([0-9a-f]+)$", path)
+        if m:
+            if not self.read_auth_ok():
+                return self.send_json({"error": "unauthorized"}, 401)
+            job = JOB_STORE.get(m.group(1))
+            if not job or job.get("type") not in (
+                    "quark_sync", "github_sync"):
+                return self.send_json({"error": "not found"}, 404)
+            return self.send_json({"job": job_public(job)})
         if path == "/api/jobs":
             if not self.read_auth_ok():
                 return self.send_json({"error": "unauthorized"}, 401)
@@ -7114,8 +7486,14 @@ class H(BaseHTTPRequestHandler):
             pkgs = sorted(load_json(PKG_INDEX, []), key=lambda p: p["created_at"], reverse=True)
             items_by_id = {i["id"]: i for i in load_json(INDEX, [])
                            if not i.get("deleted_at")}
+            qk_synced = (_qk_load_state().get("synced") or {})
             for p in pkgs:
                 p["split_count"] = package_split_count(p, items_by_id)
+                p["quark_synced"] = sum(
+                    1 for i in p["image_ids"] if i in qk_synced)
+                p["rejected_count"] = sum(
+                    1 for i in p["image_ids"]
+                    if (items_by_id.get(i) or {}).get("rejected"))
             return self.send_json({"packages": pkgs})
         m = re.match(r"^/api/packages/([0-9a-f]+)/prepare$", path)
         if m:
@@ -7470,8 +7848,44 @@ class H(BaseHTTPRequestHandler):
             missing = [i["id"] for i in items
                        if not (i.get("lfs_status") == "done"
                                and (i.get("lfs") or {}).get("encrypted"))]
-            if missing: enqueue_lfs(missing)
-            return self.send_json({"ok": True, "queued": len(missing)})
+            job_id = enqueue_lfs(missing, package_id=pkg["id"]) \
+                if missing else None
+            return self.send_json({"ok": True,
+                                   "queued": len(missing),
+                                   "job_id": job_id})
+        m = re.match(r"^/api/packages/([0-9a-f]+)/sync-quark$", path)
+        if m:
+            if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            try: d = json.loads(self.read_body() or b"{}")
+            except Exception: d = {}
+            if not isinstance(d, dict): d = {}
+            pkg, items, _gone = self.resolve_package(m.group(1))
+            if not pkg: return self.send_json({"error": "not found"}, 404)
+            if not qk_configured():
+                return self.send_json(
+                    {"error": "尚未配置夸克备份，请先去设置里填 OpenList",
+                     "configured": False}, 409)
+            target_dir = d.get("target_dir")
+            if target_dir is not None and not isinstance(target_dir, str):
+                return self.send_json({"error": "目标文件夹格式不对"}, 400)
+            date_sub = d.get("date_subfolder", True)
+            set_def = d.get("set_default", False)
+            if not isinstance(date_sub, bool) or \
+                    not isinstance(set_def, bool):
+                return self.send_json({"error": "同步选项格式不对"}, 400)
+            try:
+                job_id = qk_sync_selected(
+                    [i["id"] for i in items],
+                    target_dir=target_dir or None,
+                    date_subfolder=date_sub, set_default=set_def,
+                    package_id=pkg["id"])
+            except LfsError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(
+                {"ok": True, "started": bool(job_id),
+                 "job_id": job_id, "total": len(items),
+                 **qk_status()},
+                202 if job_id else 200)
         m = re.match(r"^/api/packages/([0-9a-f]+)/prepare$", path)
         if m:
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
@@ -7885,8 +8299,11 @@ class H(BaseHTTPRequestHandler):
                                        "default_branch": repo.get("default_branch", ""),
                                        "warning": "" if repo.get("private") else "警告：该仓库不是私有仓库，原图会公开！请改用私有仓库。"})
             if path == "/api/github/migrate":
-                started = enqueue_lfs()
-                return self.send_json({"ok": True, "started": started, **gh_status()})
+                job_id = enqueue_lfs()
+                return self.send_json({"ok": True,
+                                       "started": bool(job_id),
+                                       "job_id": job_id,
+                                       **gh_status()})
             # cleanup-local: destructive, needs explicit confirmation
             if not d.get("confirm"):
                 return self.send_json({"error": "清理本地原图需要二次确认"}, 400)
@@ -8004,12 +8421,17 @@ class H(BaseHTTPRequestHandler):
                     not isinstance(set_def, bool):
                 return self.send_json({"error": "同步选项格式不对"}, 400)
             try:
-                started = qk_sync_selected(
+                job_id = qk_sync_selected(
                     ids, target_dir=target_dir or None,
-                    date_subfolder=date_sub, set_default=set_def)
+                    date_subfolder=date_sub, set_default=set_def,
+                    package_id=(d.get("package_id")
+                                if isinstance(d.get("package_id"), str)
+                                else ""))
             except LfsError as e:
                 return self.send_json({"error": str(e)}, 400)
-            return self.send_json({"ok": True, "started": started,
+            return self.send_json({"ok": True,
+                                   "started": bool(job_id),
+                                   "job_id": job_id,
                                    **qk_status()})
         if path == "/api/ai/settings":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
