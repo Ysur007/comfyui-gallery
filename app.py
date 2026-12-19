@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-19.3"
+BUILD = "2026-12-19.4"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -2729,8 +2729,103 @@ def png_text_chunks(data):
         pos += 12 + length
     return out
 
+
+def _mp4_boxes(buf, off, end):
+    i = off
+    while i + 8 <= end:
+        size = struct.unpack(">I", buf[i:i+4])[0]
+        typ = buf[i+4:i+8].decode("latin1")
+        hdr = 8
+        if size == 1 and i + 16 <= end:
+            size = struct.unpack(">Q", buf[i+8:i+16])[0]; hdr = 16
+        if size == 0:
+            size = end - i
+        if size < hdr:
+            break
+        yield typ, i + hdr, min(i + size, end)
+        i += size
+
+def mp4_text_meta(data):
+    """ComfyUI SaveVideo embeds the prompt graph JSON in
+    moov/udta/meta (mdta keys: prompt / encoder, ilst data atoms).
+    Returns {key: text} like png_text_chunks, {} when absent."""
+    out = {}
+    try:
+        for typ, s, e in _mp4_boxes(data, 0, len(data)):
+            if typ != "moov":
+                continue
+            for t2, s2, e2 in _mp4_boxes(data, s, e):
+                if t2 != "udta":
+                    continue
+                for t3, s3, e3 in _mp4_boxes(data, s2, e2):
+                    if t3 != "meta":
+                        continue
+                    keys = []
+                    for t4, s4, e4 in _mp4_boxes(data, s3 + 4, e3):
+                        if t4 == "keys" and e4 - s4 >= 8:
+                            n = struct.unpack(">I", data[s4+4:s4+8])[0]
+                            p = s4 + 8
+                            for _ in range(n):
+                                if p + 8 > e4:
+                                    break
+                                sz = struct.unpack(">I", data[p:p+4])[0]
+                                if sz < 8 or p + sz > e4:
+                                    break
+                                keys.append(data[p+8:p+sz].decode(
+                                    "utf-8", "ignore"))
+                                p += sz
+                        elif t4 == "ilst":
+                            for t5, s5, e5 in _mp4_boxes(data, s4, e4):
+                                idx = int.from_bytes(
+                                    t5.encode("latin1"), "big")
+                                for t6, s6, e6 in _mp4_boxes(data, s5, e5):
+                                    if t6 == "data" and e6 - s6 >= 8:
+                                        name = (keys[idx-1]
+                                                if 0 < idx <= len(keys)
+                                                else "")
+                                        if name:
+                                            out[name] = data[s6+8:e6].decode(
+                                                "utf-8", "ignore")
+    except Exception:
+        pass
+    return out
+
+def mp4_text_from_file(fp):
+    """Read only the moov box from an MP4 file (seek past mdat)."""
+    try:
+        with open(fp, "rb") as f:
+            while True:
+                head = f.read(8)
+                if len(head) < 8:
+                    return {}
+                size = struct.unpack(">I", head[:4])[0]
+                typ = head[4:8].decode("latin1")
+                hdr = 8
+                if size == 1:
+                    ext = f.read(8)
+                    if len(ext) < 8:
+                        return {}
+                    size = struct.unpack(">Q", ext)[0]; hdr = 16
+                if typ == "moov":
+                    body = f.read(size - hdr)
+                    fake = head + (b"\x00" * (hdr - 8)) + body
+                    return mp4_text_meta(fake)
+                if size == 0:
+                    return {}
+                f.seek(size - hdr, 1)
+    except OSError:
+        return {}
+
+def media_text_chunks(data):
+    """PNG text chunks, or MP4 mdta metadata for videos."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return png_text_chunks(data)
+    if len(data) > 8 and data[4:8] == b"ftyp":
+        return mp4_text_meta(data)
+    return {}
+
 def extract_prompt(data):
-    chunks = png_text_chunks(data)
+    chunks = media_text_chunks(data)
     if "parameters" in chunks:
         return chunks["parameters"].split("\nNegative prompt:")[0].strip()
     raw = chunks.get("prompt")
@@ -2742,8 +2837,10 @@ def extract_prompt(data):
                 if not isinstance(node, dict): continue
                 inp = node.get("inputs", {})
                 title = str(node.get("_meta", {}).get("title", ""))
-                if isinstance(inp.get("text"), str) and inp["text"].strip():
-                    texts.append((title, inp["text"].strip()))
+                for field in ("text", "prompt"):
+                    if isinstance(inp.get(field), str) and inp[field].strip():
+                        texts.append((title, inp[field].strip()))
+                        break
             for title, t in texts:
                 if "positive" in title.lower() or "正向" in title: return t
             cand = [t for title, t in texts if "negative" not in title.lower() and "负向" not in title]
@@ -2764,7 +2861,7 @@ def extract_gen_meta(data):
     meta = {"model": "", "loras": [], "lora_details": [], "seed": None, "steps": None,
             "cfg": None, "sampler": "", "scheduler": ""}
     try:
-        chunks = png_text_chunks(data)
+        chunks = media_text_chunks(data)
     except Exception:
         return meta
     return _gen_meta_from_chunks(chunks)
@@ -2793,7 +2890,9 @@ def png_text_from_file(fp):
     return out
 
 def extract_gen_meta_file(fp):
-    chunks = png_text_from_file(fp)
+    chunks = (mp4_text_from_file(fp)
+              if str(fp).lower().endswith(".mp4")
+              else png_text_from_file(fp))
     if not chunks: return {"model": "", "loras": [], "lora_details": [], "seed": None, "steps": None,
                             "cfg": None, "sampler": "", "scheduler": ""}
     return _gen_meta_from_chunks(chunks)
@@ -4779,7 +4878,7 @@ def ingest_image(orig, data, fields):
     if dup:
         return dup, True, restored
     video = is_video_bytes(data) or orig.lower().endswith(".mp4")
-    prompt = fields.get("prompt", "") or ("" if video else extract_prompt(data))
+    prompt = fields.get("prompt", "") or extract_prompt(data)
     category = fields.get("category", "") or classify(prompt, orig)
     tags = [t.strip() for t in re.split(r"[,，]", fields.get("tags", ""))
             if t.strip()]
@@ -4807,7 +4906,7 @@ def ingest_image(orig, data, fields):
             "sha256": digest,
             "kind": "video" if video else "image",
             "duration": duration,
-            "gen": {} if video else extract_gen_meta(data)}
+            "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
         items = load_json(INDEX, [])
         dup = next((i for i in items if i.get("sha256") == digest), None)
@@ -9308,31 +9407,51 @@ def _startup_backfill():
             if ensure_hashes(items) or _mig: save_index(items)
         # gen-meta backfill reads image files: do it off-lock so requests
         # are not blocked, then merge by id under the lock
-        todo = [i for i in load_json(INDEX, [])
-                if not isinstance(i.get("gen"), dict)
-                or "lora_details" not in i["gen"]]
+        def _needs_backfill(i):
+            gen = i.get("gen")
+            if not isinstance(gen, dict) or "lora_details" not in gen:
+                return True
+            # videos ingested before MP4 metadata parsing have no
+            # model/prompt; re-parse from the local file
+            if is_video_item(i) and (not gen.get("model")
+                                     or not (i.get("prompt") or "").strip()):
+                return True
+            return False
+        todo = [i for i in load_json(INDEX, []) if _needs_backfill(i)]
         if todo:
             parsed = {}
             for i in todo:
-                try: parsed[i["id"]] = extract_gen_meta_file(item_path(i))
+                try:
+                    fp = item_path(i)
+                    gen = extract_gen_meta_file(fp)
+                    prompt = ""
+                    if is_video_item(i) and not (i.get("prompt") or "").strip():
+                        with open(fp, "rb") as f:
+                            prompt = extract_prompt(f.read())
+                    parsed[i["id"]] = (gen, prompt)
                 except Exception:
-                    parsed[i["id"]] = {"model": "", "loras": [], "lora_details": [], "seed": None,
-                                       "steps": None, "cfg": None,
-                                       "sampler": "", "scheduler": ""}
+                    parsed[i["id"]] = ({"model": "", "loras": [],
+                                        "lora_details": [], "seed": None,
+                                        "steps": None, "cfg": None,
+                                        "sampler": "", "scheduler": ""}, "")
             with INDEX_LOCK:
                 items = load_json(INDEX, []); changed = False
                 for i in items:
                     if i["id"] not in parsed: continue
+                    pgen, pprompt = parsed[i["id"]]
                     gen = i.get("gen")
                     if isinstance(gen, dict):
+                        for k, v in pgen.items():
+                            if v and not gen.get(k):
+                                gen[k] = v; changed = True
                         if "lora_details" not in gen:
                             gen["lora_details"] = \
-                                parsed[i["id"]].get("lora_details") or []
-                            if not gen.get("loras") and parsed[i["id"]].get("loras"):
-                                gen["loras"] = parsed[i["id"]]["loras"]
+                                pgen.get("lora_details") or []
                             changed = True
                     else:
-                        i["gen"] = parsed[i["id"]]; changed = True
+                        i["gen"] = pgen; changed = True
+                    if pprompt and not (i.get("prompt") or "").strip():
+                        i["prompt"] = pprompt; changed = True
                 if changed: save_index(items)
     except Exception:
         pass
