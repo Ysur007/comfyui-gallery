@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-19.7"
+BUILD = "2026-12-19.9"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -62,7 +62,7 @@ FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
 EMBEDDINGS_FILE = os.path.join(BASE, "embeddings.json")
 
 # Gallery dates (ingest date, Quark date subfolders) follow the
-# user's timezone, not the server's: the server runs UTC, so images
+# user's timezone, not the server's: altare runs UTC, so images
 # ingested 00:00-08:00 CST were filed under the previous day and a
 # 16-image sync split 8/8 across two date folders (2026-12-18 bug).
 try:
@@ -1144,7 +1144,7 @@ def upload_item_lfs(iid):
     stores ciphertext. Already-migrated plaintext originals are pulled
     back, encrypted and re-uploaded; the old plaintext object cannot be
     deleted from LFS, so it is recorded in the reclaim ledger. Local file is removed after verified upload only when
-    auto_clean_local.flag exists (primary host; the replica keeps local
+    auto_clean_local.flag exists (Altare; teleagent2 keeps local
     originals). Returns True on success."""
     if not gh_configured(): return False
     with LFS_LOCK:
@@ -1399,6 +1399,7 @@ S3_PROVIDERS = {
 }
 for _p in S3_PROVIDERS.values():
     _p["lock"] = threading.Lock()
+    _p["state_lock"] = threading.Lock()
     _p["runtime"] = {"syncing": False, "last_error": "",
                      "last_run_at": None, "last_result": None}
 FB_REGION = S3_PROVIDERS["filebase"]["region"]
@@ -1552,10 +1553,11 @@ def s3_sync_blob(prov, key, blob):
     raise last
 
 def _s3_record(prov, key, oid, size):
-    state = _s3_load_state(prov)
-    state["synced"][key] = {"oid": oid, "size": size,
-                            "at": int(time.time())}
-    _s3_save_state(prov, state)
+    with S3_PROVIDERS[prov]["state_lock"]:
+        state = _s3_load_state(prov)
+        state["synced"][key] = {"oid": oid, "size": size,
+                                "at": int(time.time())}
+        _s3_save_state(prov, state)
 
 def s3_enqueue_blob(prov, key, blob, oid):
     """Fire-and-forget backup copy of a fresh ciphertext blob.
@@ -1583,7 +1585,19 @@ def _s3_list_ciphertexts():
                  and t["path"].startswith("encrypted/")
                  and t["path"].endswith(".enc")]
         if tree.get("truncated"): raise LfsError("仓库树过大被截断")
+        # oid/size for gallery items are already in the index; only
+        # orphan paths need a contents fetch (avoids ~1000 API calls
+        # before every sync run).
+        known = {}
+        for i in load_json(INDEX, []):
+            lfs = i.get("lfs") or {}
+            if lfs.get("encrypted") and lfs.get("oid") and lfs.get("path"):
+                known[lfs["path"]] = {"path": lfs["path"],
+                                      "oid": lfs["oid"],
+                                      "size": int(lfs.get("size") or 0)}
         for path in paths:
+            if path in known:
+                out.append(known[path]); continue
             info = gh_api("GET", "/repos/%s/%s/contents/%s?ref=%s" %
                           (cfg["owner"], cfg["repo"],
                            urllib.parse.quote(path), cfg["branch"]))
@@ -1618,22 +1632,33 @@ def s3_sync_all(prov):
         try:
             objects = _s3_list_ciphertexts()
             result["total"] = len(objects)
-            for obj in objects:
+            # Parallel workers: each object is an LFS download + S3 PUT
+            # of ~10MB; single-threaded that is ~0.8MB/s end to end.
+            workers = max(1, min(12, int(os.environ.get(
+                "S3_SYNC_WORKERS", "3"))))
+            res_lock = threading.Lock()
+            def one(obj):
                 try:
                     if s3_head_size(prov, obj["path"]) == obj["size"]:
-                        result["skipped"] += 1
-                        _s3_record(prov, obj["path"], obj["oid"],
-                                   obj["size"])
-                        continue
-                    blob = lfs_download(obj["oid"], obj["size"])
-                    outcome = s3_sync_blob(prov, obj["path"], blob)
-                    result[outcome] += 1
+                        outcome = "skipped"
+                    else:
+                        blob = lfs_download(obj["oid"], obj["size"])
+                        outcome = s3_sync_blob(prov, obj["path"], blob)
                     _s3_record(prov, obj["path"], obj["oid"], obj["size"])
+                    with res_lock: result[outcome] += 1
                 except Exception as e:
-                    result["failed"] += 1
-                    if len(result["errors"]) < 5:
-                        result["errors"].append(
-                            {"path": obj["path"], "error": str(e)[:200]})
+                    with res_lock:
+                        result["failed"] += 1
+                        if len(result["errors"]) < 5:
+                            result["errors"].append(
+                                {"path": obj["path"],
+                                 "error": str(e)[:200]})
+            if workers == 1:
+                for obj in objects: one(obj)
+            else:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=workers) as ex:
+                    list(ex.map(one, objects))
             rt["last_error"] = ("; ".join(
                 e["error"] for e in result["errors"]))[:300]
         except Exception as e:
@@ -2007,7 +2032,7 @@ def qk_remote_path(item, cfg=None, target_dir=None, date_subfolder=True):
     base = qk_sanitize_remote_path(target_dir or cfg["remote_dir"],
                                    default="/")
     # Date folder = image ingest date in the gallery timezone.
-    # item["date"] was stamped in server time (UTC on the server), so
+    # item["date"] was stamped in server time (UTC on altare), so
     # early-morning CST images landed in yesterday's folder.
     if item.get("uploaded_at"):
         date = gallery_date(item["uploaded_at"])
@@ -2241,6 +2266,7 @@ def annotate_sync_state(items):
                             "at": synced_at, "synced_at": synced_at}
                            if rec.get("remote_path") else None)
         i["github_sync"] = bool((i.get("lfs") or {}).get("oid"))
+        i["platform"] = platform_of(i)
         out.append(i)
     return out
 
@@ -4826,6 +4852,26 @@ def orientation_of(item):
     r = w / h
     return "landscape" if r > 1.05 else "portrait" if r < 0.95 else "square"
 
+PLATFORMS = {"openi": "OpenI", "baidu": "百度 AI Studio",
+             "tencent": "腾讯 Cloud Studio", "pixai": "PixAI",
+             "modelscope": "魔搭", "other": "其他"}
+PLATFORM_ALIASES = {"openi": "openi", "baidu": "baidu",
+                    "baidu-aistudio": "baidu", "aistudio": "baidu",
+                    "tencent": "tencent", "cloudstudio": "tencent",
+                    "cloud-studio": "tencent", "pixai": "pixai",
+                    "modelscope": "modelscope", "other": "other"}
+
+def normalize_platform(value, default="openi"):
+    """Canonical platform id; unknown/empty falls back to default.
+    Historical items have no platform field and read as openi."""
+    if isinstance(value, str):
+        v = PLATFORM_ALIASES.get(value.strip().lower())
+        if v: return v
+    return default
+
+def platform_of(item):
+    return normalize_platform((item or {}).get("platform"))
+
 def validate_image_patch(patch):
     """Validate a PATCH body (single + batch share this). Returns
     (clean, error_message); clean holds only the fields present."""
@@ -4883,6 +4929,12 @@ def validate_image_patch(patch):
         if isinstance(sug, str) and len(sug) > 500:
             return None, "ai_note_suggestion must be at most 500 chars"
         clean["ai_note_suggestion"] = sug
+    if "platform" in patch:
+        if not isinstance(patch["platform"], str) or \
+                patch["platform"].strip().lower() not in PLATFORM_ALIASES:
+            return None, ("platform must be one of: "
+                          + ", ".join(sorted(PLATFORMS)))
+        clean["platform"] = normalize_platform(patch["platform"])
     if "category" in patch:
         cat = patch["category"]
         if not isinstance(cat, str) or not cat.strip():
@@ -4926,6 +4978,8 @@ def apply_image_patch(item, clean):
         item["evaluation"] = clean["evaluation"]
     if "ai_note_suggestion" in clean:
         item["ai_note_suggestion"] = clean["ai_note_suggestion"]
+    if "platform" in clean:
+        item["platform"] = clean["platform"]
     newcat = clean.get("category")
     if newcat and newcat != item["category"] and not item.get("deleted_at"):
         ext = os.path.splitext(item["relpath"])[1]
@@ -4967,7 +5021,11 @@ def ingest_image(orig, data, fields):
         if ensure_hashes(items): save_index(items)
         dup = next((i for i in items if i.get("sha256") == digest), None)
         restored = bool(dup and dup.get("deleted_at") and restore_item(dup))
-        if restored: save_index(items)
+        if dup and fields.get("platform"):
+            # explicit platform on re-upload corrects the stored origin
+            dup["platform"] = normalize_platform(fields.get("platform"))
+            save_index(items)
+        elif restored: save_index(items)
     if dup:
         return dup, True, restored
     video = is_video_bytes(data) or orig.lower().endswith(".mp4")
@@ -4998,6 +5056,7 @@ def ingest_image(orig, data, fields):
             "group_ids": [],
             "sha256": digest,
             "kind": "video" if video else "image",
+            "platform": normalize_platform(fields.get("platform")),
             "duration": duration,
             "gen": extract_gen_meta(data)}
     with INDEX_LOCK:
@@ -5029,6 +5088,7 @@ def _edit_ingest_result(orig_name, data, parent, tool, job_id):
     label = edit_tools.TOOLS[tool]["label"]
     fields = {"category": parent.get("category", ""),
               "tags": "AI修图,%s" % label,
+              "platform": platform_of(parent),
               "prompt": parent.get("prompt", "")}
     item, _dup, _restored = ingest_image(orig_name, data, fields)
     with INDEX_LOCK:
@@ -5368,7 +5428,8 @@ def _ingest_job_result(data, filename, source_item, job):
     Dedupe: identical bytes return the existing image id (replicate
     with the same seed can legitimately reproduce the source)."""
     item, dup, _restored = ingest_image(
-        filename, data, {"category": source_item.get("category", "")})
+        filename, data, {"category": source_item.get("category", ""),
+                         "platform": platform_of(source_item)})
     if item["id"] != source_item["id"]:
         with INDEX_LOCK:
             items = load_json(INDEX, [])
@@ -6271,6 +6332,7 @@ class H(BaseHTTPRequestHandler):
         return {
             "id": item["id"], "filename": item.get("original_name", ""),
             "kind": "video" if is_video_item(item) else "image",
+            "platform": platform_of(item),
             "duration": item.get("duration"),
             "category": item.get("category", ""),
             "tags": item.get("tags", []),
@@ -6572,6 +6634,15 @@ class H(BaseHTTPRequestHandler):
             if q1("date_to"):
                 items = [i for i in items
                          if (i.get("date") or "") <= q1("date_to")]
+            plat = q1("platform", "")
+            if plat:
+                if plat.strip().lower() not in PLATFORM_ALIASES:
+                    return self.api_error(
+                        "bad_request",
+                        "platform must be one of: "
+                        + ", ".join(sorted(PLATFORMS)), 400)
+                want = normalize_platform(plat)
+                items = [i for i in items if platform_of(i) == want]
             sort = q1("sort", "newest")
             if sort not in ("newest", "oldest", "size_desc",
                             "size_asc", "rating_desc"):
@@ -9533,6 +9604,18 @@ if __name__ == "__main__":
     except Exception:
         pass
     threading.Thread(target=_startup_backfill, daemon=True).start()
+    # Resume an interrupted S3 ciphertext backup (additive, HEAD-skip)
+    def _resume_s3():
+        time.sleep(5)
+        for _prov in S3_PROVIDERS:
+            try:
+                if s3_configured(_prov) and gh_configured():
+                    st = s3_status(_prov)
+                    if st["synced"] < st["total"]:
+                        s3_sync_all(_prov)
+            except Exception:
+                pass
+    threading.Thread(target=_resume_s3, daemon=True).start()
     if gh_configured():
         try: encryption_key(create=True)
         except Exception: pass

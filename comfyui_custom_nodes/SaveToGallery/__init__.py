@@ -17,7 +17,6 @@ import json
 import logging
 import os
 import re
-import socket
 import threading
 import time
 import urllib.request
@@ -42,14 +41,10 @@ _DEFAULTS = {
     "gallery_url": "http://127.0.0.1:8090/api/upload",
     "gallery_urls": [],
     "upload_token": "",
-    # This ComfyUI's own address as reachable FROM the gallery, reported
-    # with each upload so the gallery can auto-discover it (Settings ->
-    # ComfyUI 地址 shows it for one-click add). Empty = auto-detect:
-    # outbound LAN IP toward the gallery + ComfyUI's listen port.
-    # Set explicitly for notebook/proxy setups, e.g.
-    # "https://xxx/proxy/8188/". Env override: COMFYUI_PUBLIC_URL.
-    "comfyui_url": "",
     "tags": "SaveToGallery",
+    # Origin platform recorded in the gallery (openi/baidu/tencent/
+    # pixai/modelscope/other). Set "baidu" on Baidu AI Studio etc.
+    "platform": "openi",
     "timeout_seconds": 120,
     "retries": 3,
 }
@@ -69,7 +64,7 @@ def _load_config():
     # Environment overrides win, so the token need not live in the file.
     cfg["gallery_url"] = os.environ.get("GALLERY_UPLOAD_URL", cfg["gallery_url"])
     cfg["upload_token"] = os.environ.get("GALLERY_UPLOAD_TOKEN", cfg["upload_token"])
-    cfg["comfyui_url"] = os.environ.get("COMFYUI_PUBLIC_URL", cfg["comfyui_url"])
+    cfg["platform"] = os.environ.get("GALLERY_PLATFORM", cfg["platform"])
     env_urls = os.environ.get("GALLERY_UPLOAD_URLS", "").strip()
     if env_urls:
         cfg["gallery_urls"] = [u.strip() for u in env_urls.split(",") if u.strip()]
@@ -128,53 +123,19 @@ def _encode_png(img, prompt, extra_pnginfo):
     return buf.getvalue()
 
 
-
-def _comfyui_url(cfg, target):
-    """This ComfyUI's address as the gallery should reach it.
-
-    Explicit config wins (notebook proxy URLs cannot be guessed).
-    Otherwise: ComfyUI's listen port (comfy.cli_args, default 8188)
-    on the outbound IP this machine uses toward the gallery -- that
-    is the LAN/tailnet address the gallery most likely reaches back.
-    Returns "" when nothing sensible can be derived; the gallery
-    then falls back to guessing from the upload's source IP."""
-    explicit = str(cfg.get("comfyui_url") or "").strip()
-    if explicit:
-        return explicit if explicit.endswith("/") else explicit + "/"
-    port = 8188
-    try:
-        from comfy.cli_args import args
-        port = int(getattr(args, "port", 8188) or 8188)
-    except Exception:
-        pass
-    try:
-        from urllib.parse import urlparse
-        u = urlparse(target["url"])
-        host = u.hostname or "127.0.0.1"
-        tport = u.port or (443 if u.scheme == "https" else 80)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.settimeout(2)
-            sock.connect((host, tport))
-            ip = sock.getsockname()[0]
-        if ip and not ip.startswith("0."):
-            return "http://%s:%d/" % (ip, port)
-    except Exception:
-        pass
-    return ""
-
 def _upload_once(cfg, target, filename, data):
     boundary = uuid.uuid4().hex
     parts = []
     tags = str(cfg.get("tags") or "").strip()
-    comfy_url = _comfyui_url(cfg, target)
-    if comfy_url:
-        parts.append(
-            (f"--{boundary}\r\nContent-Disposition: form-data; "
-             f"name=\"comfyui_url\"\r\n\r\n{comfy_url}\r\n").encode())
     if tags:
         parts.append(
             (f"--{boundary}\r\nContent-Disposition: form-data; "
              f"name=\"tags\"\r\n\r\n{tags}\r\n").encode())
+    platform = str(cfg.get("platform") or "").strip()
+    if platform:
+        parts.append(
+            (f"--{boundary}\r\nContent-Disposition: form-data; "
+             f"name=\"platform\"\r\n\r\n{platform}\r\n").encode())
     parts.append(
         (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
          f"filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n").encode()
@@ -185,7 +146,7 @@ def _upload_once(cfg, target, filename, data):
         headers={
             "Content-Type": f"multipart/form-data; boundary={boundary}",
             "X-Upload-Token": target["upload_token"],
-            "User-Agent": "SaveToGallery/2.1",
+            "User-Agent": "SaveToGallery/2.0",
         })
     timeout = float(cfg.get("timeout_seconds") or 120)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -303,3 +264,146 @@ class SaveToGallery:
 NODE_CLASS_MAPPINGS = {"SaveToGallery": SaveToGallery}
 NODE_DISPLAY_NAME_MAPPINGS = {"SaveToGallery": "Save to Gallery"}
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
+
+
+def _upload_video_once(cfg, target, filename, data, tags, category):
+    boundary = uuid.uuid4().hex
+    parts = []
+    for field, value in (("tags", tags), ("category", category),
+                         ("platform", str(cfg.get("platform") or ""))):
+        if value:
+            parts.append(
+                (f"--{boundary}\r\nContent-Disposition: form-data; "
+                 f"name=\"{field}\"\r\n\r\n{value}\r\n").encode())
+    parts.append(
+        (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+         f"filename=\"{filename}\"\r\nContent-Type: video/mp4\r\n\r\n").encode()
+        + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    req = urllib.request.Request(
+        target["url"], data=b"".join(parts), method="POST",
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "X-Upload-Token": target["upload_token"],
+            "User-Agent": ("Mozilla/5.0 (X11; Linux x86_64) "
+                           "AppleWebKit/537.36 Chrome/120 Safari/537.36"),
+        })
+    timeout = max(300.0, float(cfg.get("timeout_seconds") or 120))
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        result = json.loads(resp.read().decode("utf-8"))
+    if not result.get("ok"):
+        raise IOError(f"gallery rejected video upload: {result}")
+    return result
+
+
+def _upload_video_async(cfg, filename, data, tags, category):
+    targets = _targets(cfg)
+    if not targets:
+        log.error("[SaveVideoToGallery] no gallery target configured; "
+                  "%s NOT saved", filename)
+        return
+    def run(target):
+        retries = max(1, int(cfg.get("retries") or 3))
+        last_err = None
+        for attempt in range(1, retries + 1):
+            try:
+                result = _upload_video_once(cfg, target, filename, data,
+                                            tags, category)
+                item = result.get("item") or {}
+                log.info("[SaveVideoToGallery] uploaded %s -> %s id=%s "
+                         "category=%s duplicate=%s", filename,
+                         target["name"], item.get("id"),
+                         item.get("category"), result.get("duplicate"))
+                return
+            except Exception as e:
+                last_err = e
+                log.warning("[SaveVideoToGallery] upload %s attempt %d/%d "
+                            "failed: %s", filename, attempt, retries, e)
+                if attempt < retries:
+                    time.sleep(min(30, 2 ** attempt))
+        log.error("[SaveVideoToGallery] upload %s FAILED after %d attempts: "
+                  "%s (mp4 saved locally in output dir)", filename,
+                  retries, last_err)
+    for target in targets:
+        threading.Thread(target=run, args=(target,), daemon=True,
+                         name=f"SaveVideoToGallery-{filename}").start()
+
+
+class SaveVideoToGallery:
+    """SaveVideo behaviour + async upload of the MP4 to the gallery."""
+
+    @classmethod
+    def INPUT_TYPES(s):
+        return {
+            "required": {
+                "video": ("VIDEO",),
+            },
+            "optional": {
+                "filename_prefix": ("STRING", {"default": "video/ComfyUI"}),
+                "tags": ("STRING", {"default": "动态照片"}),
+                "category": ("STRING", {"default": "动态照片"}),
+                "enabled": ("BOOLEAN", {"default": True}),
+            },
+            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
+        }
+
+    RETURN_TYPES = ("VIDEO",)
+    RETURN_NAMES = ("video",)
+    FUNCTION = "save_video"
+    OUTPUT_NODE = True
+    CATEGORY = "video/gallery"
+    DESCRIPTION = ("Saves the input video as MP4 to the output directory "
+                   "and asynchronously uploads it to the gallery "
+                   "(category 动态照片 by default).")
+
+    def save_video(self, video, filename_prefix="video/ComfyUI",
+                   tags="动态照片", category="动态照片", enabled=True,
+                   prompt=None, extra_pnginfo=None):
+        import folder_paths
+        cfg = _load_config()
+        width, height = video.get_dimensions()
+        full_output_folder, filename, counter, subfolder, _ = \
+            folder_paths.get_save_image_path(
+                filename_prefix, folder_paths.get_output_directory(),
+                width, height)
+        file = f"{filename}_{counter:05}_.mp4"
+        path = os.path.join(full_output_folder, file)
+        metadata = None
+        if not _metadata_disabled():
+            metadata = {}
+            if extra_pnginfo is not None:
+                metadata.update(extra_pnginfo)
+            if prompt is not None:
+                metadata["prompt"] = prompt
+            metadata = metadata or None
+        try:
+            from comfy_api.latest import Types
+            video.save_to(path, format=Types.VideoContainer("mp4"),
+                          codec=Types.VideoCodec("auto"),
+                          metadata=metadata)
+        except Exception:
+            video.save_to(path)
+        if enabled:
+            if not any(t["upload_token"] for t in _targets(cfg)):
+                log.error("[SaveVideoToGallery] no upload_token in "
+                          "config.json; %s NOT uploaded", file)
+            else:
+                try:
+                    with open(path, "rb") as f:
+                        data = f.read()
+                    _upload_video_async(cfg, file, data, tags, category)
+                except Exception as e:
+                    log.error("[SaveVideoToGallery] read/upload queue "
+                              "failed for %s: %s", file, e)
+        return {"ui": {"images": [{"filename": file, "subfolder": subfolder,
+                                    "type": "output"}]},
+                "result": (video,)}
+
+    @classmethod
+    def IS_CHANGED(s, video, filename_prefix="video/ComfyUI",
+                   tags="动态照片", category="动态照片", enabled=True):
+        return time.time()
+
+
+NODE_CLASS_MAPPINGS["SaveVideoToGallery"] = SaveVideoToGallery
+NODE_DISPLAY_NAME_MAPPINGS["SaveVideoToGallery"] = "Save Video to Gallery"
