@@ -38,6 +38,8 @@ __pycache__/
 github_config.json
 filebase_config.json
 filebase_state.json
+tigris_config.json
+tigris_state.json
 quark_config.json
 quark_state.json
 lfs_ledger.json
@@ -53,6 +55,3 @@ encryption_key.json
 refresh_state.json
 *.log
 puller_config.json
-
-embeddings.json
-jobs.json

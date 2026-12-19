@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>sorrel 图库</title>
 <meta name="theme-color" content="#f5f5f7">
-<meta name="gallery-build" content="2026-12-19.6">
+<meta name="gallery-build" content="2026-12-19.7">
 <script>/* pre-paint appearance: resolve theme/density before CSS paints */
 (function(){var pref='system',density='comfortable';
  try{pref=localStorage.getItem('gallery-theme')||'system';
@@ -1392,7 +1392,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <select id="sort" aria-label="排序" onchange="render()">
 <option value="new">时间 新→旧</option><option value="old">时间 旧→新</option>
 <option value="big">大小 大→小</option><option value="small">大小 小→大</option>
-<option value="rating">评分 高→低</option></select>
+<option value="rating">评分 高→低</option><option value="qsync_new">网盘同步时间 新→旧</option><option value="qsync_old">网盘同步时间 旧→新</option></select>
 <select id="model" aria-label="模型" onchange="render()"><option value="">全部模型</option></select>
 <select id="lora" aria-label="LoRA" onchange="render()"><option value="">全部 LoRA</option></select>
 <select id="orient" aria-label="方向" onchange="render()"><option value="">全部方向</option><option value="landscape">横图</option><option value="portrait">竖图</option><option value="square">方图</option></select>
@@ -1449,7 +1449,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 </div></section><section class="page" id="page-trash"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>回收站</h2><p>删除的图片保留 30 天</p></div></div></div><div class="page-body"><div id="trash"></div>
 </div></section><section class="page" id="page-shares"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>已分享链接</h2><p>临时分享链接管理</p></div></div></div><div class="page-body"><div id="shares"><p class="note" style="color:var(--muted);font-size:13.5px;margin:0 0 16px">临时链接到期自动失效，撤销立即失效；链接地址只在生成时显示一次。</p>
 <div id="shareslist"></div></div>
-</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-19.6</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
+</div></section><section class="page" id="page-settings"><div class="page-head"><div class="page-head-in"><button class="backbtn" onclick="goHome()" aria-label="返回图库"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>图库</button><div class="page-title"><h2>设置</h2><p>地址 · AI · 存储 · 设备 · 版本 2026-12-19.7</p></div></div></div><div class="page-body"><div id="settings"><div class="set-layout"><nav class="set-nav" aria-label="设置分区"><button data-settab="devices" onclick="setTab('devices')"><span class="mi-icon" style="background:#0071e3"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>登录设备</button><button data-settab="account" onclick="setTab('account')"><span class="mi-icon" style="background:#ff3b30"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/></svg></span>账号安全</button><button data-settab="storage" onclick="setTab('storage')"><span class="mi-icon" style="background:#30d158"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v7M9 11.5L12 14.5l3-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>存储与备份</button><button data-settab="sources" onclick="setTab('sources')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>ComfyUI 地址</button><button data-settab="github" onclick="setTab('github')"><span class="mi-icon" style="background:#1d1d1f"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>GitHub LFS</button><button data-settab="filebase" onclick="setTab('filebase')"><span class="mi-icon" style="background:#0a84ff"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Filebase 备份</button><button data-settab="tigris" onclick="setTab('tigris')"><span class="mi-icon" style="background:#ff9f0a"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Tigris 备份</button><button data-settab="quark" onclick="setTab('quark')"><span class="mi-icon" style="background:#ff9500"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 1 1 .6-8.96A5.5 5.5 0 0 1 18.3 11 3.8 3.8 0 0 1 17.5 18z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v7M9.5 14.5L12 12l2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>夸克备份</button><button data-settab="ai" onclick="setTab('ai')"><span class="mi-icon" style="background:#bf5af2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>AI 文案</button><button data-settab="style" onclick="setTab('style')"><span class="mi-icon" style="background:#ff6961"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16" stroke="currentColor" stroke-width="2"/><path d="M12.5 9h3.5M12.5 13h3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>文案模板</button><button data-settab="api" onclick="setTab('api')"><span class="mi-icon" style="background:#5e5ce6"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>API 接口</button></nav><div class="set-main"><section class="set-sec" data-setsec="devices"><h3>登录设备</h3>
 <p class="note">登录状态保存在服务器上 30 天，刷新页面和服务器重启都不会掉线；活跃使用会自动续期。不认识的设备可以一键退出。</p>
 <div id="sesslist"><p class="note">加载中…</p></div>
 <div class="row" style="margin-top:12px;justify-content:flex-end">
@@ -1503,6 +1503,19 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <button onclick="syncFilebase(this)">同步密文到 Filebase</button>
 <button onclick="clearFilebaseSecret()">清除 Secret</button></div>
 <p class="note">同步是增量的：已存在且大小一致的对象会跳过；只新增不删除任何一侧对象。免费档 5GB，超限转只读不收费。</p>
+</section><section class="set-sec" data-setsec="tigris"><h3>Tigris 备份（密文）</h3>
+<p class="note">把 GitHub LFS 里的加密原图（.enc 密文）再同步一份到 Tigris 私有 bucket 做备份。只传密文，加密密钥不会放进 Tigris；新图加密上传后会自动顺带同步。密钥在 Tigris 控制台 Access Keys 页查看，只保存在服务器上，页面只显示掩码。Tigris 免流量费，亚太延迟低。</p>
+<p id="tgstatus" class="note">加载中…</p>
+<label>Access Key（留空表示不修改）</label><input id="tgaccess" type="password" placeholder="Access Key" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<label>Secret Key（留空表示不修改）</label><input id="tgsecret" type="password" placeholder="Secret Key" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false">
+<label>Bucket</label><input id="tgbucket" placeholder="sorrel-backup2" autocomplete="off">
+<label>Endpoint</label><input id="tgendpoint" placeholder="https://t3.storage.dev" autocomplete="off">
+<div class="row" style="margin-top:14px;flex-wrap:wrap;gap:8px">
+<button class="primary" onclick="saveTigris(this)">保存</button>
+<button onclick="testTigris(this)">连接测试</button>
+<button onclick="syncTigris(this)">同步密文到 Tigris</button>
+<button onclick="clearTigrisSecret()">清除 Secret</button></div>
+<p class="note">同步是增量的：已存在且大小一致的对象会跳过；只新增不删除任何一侧对象。免费档 5GB，免流量费。</p>
 </section><section class="set-sec" data-setsec="quark"><h3>夸克网盘备份（明文 · 手动 · 已清理元数据）</h3>
 <p class="note">通过你自部署的 OpenList 把<b>明文原图（已清理元数据：去掉提示词/工作流/EXIF，像素不变；图库里保存的原图不受影响）</b>备份到夸克网盘：先在 OpenList 里添加夸克存储，这里填 OpenList 的地址和账号，图库不接触夸克 Cookie。<b>不会自动同步</b>——只有你多选图片（或在图片详情里）点「同步到夸克」时才会上传；每次同步都会弹出位置选择，可以浏览夸克文件夹、新建文件夹、临时换位置，也可以勾选按日期分子目录。下面填的是默认远程文件夹，勾选「设为默认位置」时才会改它。</p>
 <p class="note">⚠️ 明文图会存在第三方网盘上，请确认夸克账号安全（强密码、不要分享该文件夹）；介意隐私的图片不要选。</p>
@@ -2056,7 +2069,7 @@ function applyRoute(){
  else if(name==='settings'){setTab(arg||curSetTab,true);loadSettingsData()}}
 window.addEventListener('hashchange',applyRoute);
 function setTab(tab,skipHash){
- const valid=['devices','account','storage','sources','github','filebase','quark','ai','style','api'];
+ const valid=['devices','account','storage','sources','github','filebase','tigris','quark','ai','style','api'];
  if(!valid.includes(tab))tab='devices';
  curSetTab=tab;
  document.querySelectorAll('[data-settab]').forEach(b=>
@@ -2082,7 +2095,7 @@ async function checkBuild(){
  el.style.display='block'}
 async function loadSettingsData(){
  checkBuild();
- loadSessions();loadSources();loadStorage();loadGithub();loadFilebase();loadQuark();loadApiKeys();
+ loadSessions();loadSources();loadStorage();loadGithub();loadFilebase();loadTigris();loadQuark();loadApiKeys();
  try{const r=await api('api/ai/settings');const d=await r.json();
   $('aibase').value=d.base_url;$('aimodel').value=d.model;$('aikey').value='';
   $('aistatus').textContent=d.configured?'已配置 Key（'+d.masked+'）':'尚未配置 Key，生成文案时会提示用模板兜底，AI 打标/语义搜索不可用';
@@ -2893,7 +2906,8 @@ window.addEventListener('resize',()=>{
  },160)});
 syncLayoutBtn();
 function syncBadgesHtml(i){const parts=[];
- if(i.quark_sync)parts.push(`<span class="cardsync" title="已同步到夸克网盘：${esc(i.quark_sync.remote_path||'')}">${icon('cloud','ic ic-s')}已上传</span>`);
+ if(i.quark_sync){const qt=i.quark_sync.synced_at||i.quark_sync.at;
+  parts.push(`<span class="cardsync" title="已同步到夸克网盘${qt?' · 同步于 '+esc(fmtDateTime(qt,true)):' · 同步时间未知'}：${esc(i.quark_sync.remote_path||'')}">${icon('cloud','ic ic-s')}已上传${qt?' '+esc(fmtDateTime(qt)):''}</span>`)}
  if(i.github_sync)parts.push(`<span class="cardsync gh" title="已同步到 GitHub（加密原图）">${icon('upload','ic ic-s')}GH</span>`);
  if(evalOf(i).trim())parts.push(`<span class="cardeval" title="有评价：${esc(evalOf(i).slice(0,60))}">评</span>`);
  if(noteOf(i).trim())parts.push(`<span class="cardnote" title="有备注：${esc(noteOf(i).slice(0,60))}">备</span>`);
@@ -3338,6 +3352,11 @@ function render(){
  if(s==='small')list.sort((a,b)=>a.size-b.size);
  if(s==='rating')list.sort((a,b)=>ratingOf(b)-ratingOf(a)
   ||b.uploaded_at-a.uploaded_at);
+ if(s==='qsync_new'||s==='qsync_old'){const qt=i=>(i.quark_sync&&(i.quark_sync.synced_at||i.quark_sync.at))||0;
+  list.sort((a,b)=>{const ta=qt(a),tb=qt(b);
+   if(!ta&&!tb)return b.uploaded_at-a.uploaded_at;
+   if(!ta)return 1;if(!tb)return -1;
+   return (s==='qsync_new'?tb-ta:ta-tb)||b.uploaded_at-a.uploaded_at})}
  const af=$('activefilter');
  const afLabels=activeFilterLabels();
  /* self-heal: grid filtered to zero but NO active filter can be named
@@ -4038,7 +4057,8 @@ async function saveField(f){const i=shown[cur],ta=$('lb'+f+'-input');
  catch(e){btn.disabled=false;btn.textContent='保存'+m.label;
   toast(m.label+'保存失败，请重试')}}
 function syncInfoHtml(i){const rows=[];
- if(i.quark_sync)rows.push(`<div class="lbkv wide"><span class="k">夸克网盘</span><span class="v">✓ 已同步${i.quark_sync.at?' · '+esc(fmtDateTime(i.quark_sync.at,true)):''}<br>${esc(i.quark_sync.remote_path||'')}</span></div>`);
+ if(i.quark_sync){const qt=i.quark_sync.synced_at||i.quark_sync.at;
+  rows.push(`<div class="lbkv wide"><span class="k">夸克网盘</span><span class="v">✓ 已同步${qt?' · 同步于 '+esc(fmtDateTime(qt,true)):' · 同步时间未知'}<br>${esc(i.quark_sync.remote_path||'')}</span></div>`)}
  else rows.push(`<div class="lbkv wide"><span class="k">夸克网盘</span><span class="v">未同步</span></div>`);
  rows.push(`<div class="lbkv wide"><span class="k">GitHub</span><span class="v">${i.github_sync?'✓ 已同步（加密原图）':'未同步'}</span></div>`);
  return `<section class="lbsec"><h4>同步状态</h4><div class="lbgrid">${rows.join('')}</div></section>`}
@@ -5136,6 +5156,32 @@ async function syncFilebase(btn){const d=await fbPost('api/filebase/sync',{},btn
 async function clearFilebaseSecret(){if(!confirm('清除已保存的 Filebase Secret Key？（已同步的密文仍在 Filebase）'))return;
  const d=await fbPost('api/filebase/settings',{clear_secret:true},null);
  if(d){renderFilebase(d);toast('Secret 已清除')}}
+let tgPoll=null;
+function renderTigris(d){const el=$('tgstatus');if(!el)return;
+ setField('tgbucket',d.bucket||'sorrel-backup2');setField('tgendpoint',d.endpoint||'https://t3.storage.dev');
+ setField('tgaccess','');setField('tgsecret','');
+ let t=d.configured?('已配置（Access Key '+d.access_masked+'）'):'尚未配置密钥，未启用 Tigris 备份';
+ t+=' · 已同步 '+d.synced+' 个密文对象 · 图库加密原图 '+d.total+' 张';
+ if(d.syncing)t+=' · 同步中…';
+ if(d.last_run_at)t+=' · 上次同步 '+fmtDateTime(d.last_run_at);
+ const r=d.last_result;
+ if(r)t+=' · 上次结果：共 '+r.total+'，新传 '+r.uploaded+'，跳过 '+r.skipped+'，失败 '+r.failed;
+ if(d.last_error)t+=' · 最近错误：'+d.last_error;
+ el.textContent=t;
+ if(d.syncing&&!tgPoll){tgPoll=setInterval(loadTigris,4000)}
+ if(!d.syncing&&tgPoll){clearInterval(tgPoll);tgPoll=null}}
+async function loadTigris(){try{const r=await api('api/tigris/status');renderTigris(await r.json())}catch(e){}}
+async function saveTigris(btn){const d=await fbPost('api/tigris/settings',
+ {access_key:$('tgaccess').value,secret_key:$('tgsecret').value,bucket:$('tgbucket').value,endpoint:$('tgendpoint').value},btn,'保存中…');
+ if(d){renderTigris(d);toast(d.configured?'Tigris 设置已保存':'已保存（未填完整密钥，未启用）')}}
+async function testTigris(btn){const d=await fbPost('api/tigris/test',{},btn,'测试中…');
+ if(d){renderTigris(d);toast('Tigris 连接正常（bucket 可达）')}}
+async function syncTigris(btn){const d=await fbPost('api/tigris/sync',{},btn,'启动中…');
+ if(d){renderTigris(d);toast(d.started?'同步已在后台开始，稍后看状态':'同步已在进行中');
+  setTimeout(loadTigris,3000)}}
+async function clearTigrisSecret(){if(!confirm('清除已保存的 Tigris Secret Key？（已同步的密文仍在 Tigris）'))return;
+const d=await fbPost('api/tigris/settings',{clear_secret:true},null);
+ if(d){renderTigris(d);toast('Secret 已清除')}}
 
 /* ---- Quark backup via OpenList (plaintext, manual, selected only) ---- */
 let qkBusy=false,qkPoll=null,qkSyncWatch=false;

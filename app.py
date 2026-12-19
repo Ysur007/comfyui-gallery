@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-19.6"
+BUILD = "2026-12-19.7"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -52,6 +52,8 @@ LFS_CACHE = os.path.join(BASE, "lfs_cache")
 ENC_KEY_FILE = os.path.join(BASE, "encryption_key.json")
 FILEBASE_CONFIG = os.path.join(BASE, "filebase_config.json")
 FILEBASE_STATE = os.path.join(BASE, "filebase_state.json")
+TIGRIS_CONFIG = os.path.join(BASE, "tigris_config.json")
+TIGRIS_STATE = os.path.join(BASE, "tigris_state.json")
 QUARK_CONFIG = os.path.join(BASE, "quark_config.json")
 QUARK_STATE = os.path.join(BASE, "quark_state.json")
 API_KEYS_FILE = os.path.join(BASE, "api_keys.json")
@@ -1192,6 +1194,7 @@ def upload_item_lfs(iid):
                              "encrypted": True, "plain_sha256": plain_sha,
                              "plain_size": len(data)})
         fb_enqueue_blob(path, blob, oid)  # second backup, non-blocking
+        tg_enqueue_blob(path, blob, oid)  # tigris backup, non-blocking
         if os.path.exists(os.path.join(BASE, "auto_clean_local.flag")):
             try:
                 os.remove(fp)
@@ -1375,59 +1378,77 @@ def cleanup_local_originals():
     return n, freed
 
 
-# ---- Filebase second backup (ciphertext only) ----
-# Mirrors the encrypted LFS objects (encrypted/*.enc) to a private
-# Filebase S3 bucket as a second copy. Only AES-256-GCM ciphertext is
-# transferred; the encryption key never leaves this server / its daily
-# backup and is never written to Filebase. Filebase keys live only in
-# filebase_config.json (mode 600), never in Git, logs, or API responses
+# ---- S3 ciphertext backups: Filebase + Tigris (ciphertext only) ----
+# Mirrors the encrypted LFS objects (encrypted/*.enc) to private S3
+# buckets as extra copies. Only AES-256-GCM ciphertext is transferred;
+# the encryption key never leaves this server / its daily backup and
+# is never written to either bucket. Each provider's keys live only in
+# its own config file (mode 600), never in Git, logs, or API responses
 # (masked only). Sync is additive: nothing is deleted on either side.
-FB_LOCK = threading.Lock()
-FB_STATE = {"syncing": False, "last_error": "", "last_run_at": None,
-            "last_result": None}
-FB_REGION = os.environ.get("FILEBASE_REGION", "us-east-1")
+S3_PROVIDERS = {
+    "filebase": {"label": "Filebase", "config": FILEBASE_CONFIG,
+                 "state": FILEBASE_STATE,
+                 "default_bucket": "gallery-backup",
+                 "default_endpoint": "https://s3.filebase.io",
+                 "region": os.environ.get("FILEBASE_REGION", "us-east-1")},
+    "tigris": {"label": "Tigris", "config": TIGRIS_CONFIG,
+               "state": TIGRIS_STATE,
+               "default_bucket": "sorrel-backup2",
+               "default_endpoint": "https://t3.storage.dev",
+               "region": os.environ.get("TIGRIS_REGION", "auto")},
+}
+for _p in S3_PROVIDERS.values():
+    _p["lock"] = threading.Lock()
+    _p["runtime"] = {"syncing": False, "last_error": "",
+                     "last_run_at": None, "last_result": None}
+FB_REGION = S3_PROVIDERS["filebase"]["region"]
 
-def fb_settings():
-    cfg = load_json(FILEBASE_CONFIG, {})
+def s3_settings(prov):
+    p = S3_PROVIDERS[prov]
+    cfg = load_json(p["config"], {})
     if not isinstance(cfg, dict): cfg = {}
     return {"access_key": str(cfg.get("access_key") or ""),
             "secret_key": str(cfg.get("secret_key") or ""),
-            "bucket": str(cfg.get("bucket") or "gallery-backup"),
+            "bucket": str(cfg.get("bucket") or p["default_bucket"]),
             "endpoint": str(cfg.get("endpoint") or
-                            "https://s3.filebase.io").rstrip("/")}
+                            p["default_endpoint"]).rstrip("/")}
 
-def fb_configured(cfg=None):
-    cfg = cfg or fb_settings()
+def s3_configured(prov, cfg=None):
+    cfg = cfg or s3_settings(prov)
     return bool(cfg["access_key"] and cfg["secret_key"] and cfg["bucket"])
 
-def save_fb_settings(access_key, secret_key, bucket, endpoint):
+def save_s3_settings(prov, access_key, secret_key, bucket, endpoint):
+    p = S3_PROVIDERS[prov]
     cfg = {"access_key": access_key, "secret_key": secret_key,
-           "bucket": bucket or "gallery-backup",
-           "endpoint": (endpoint or "https://s3.filebase.io").rstrip("/")}
-    tmp = FILEBASE_CONFIG + ".tmp"
+           "bucket": bucket or p["default_bucket"],
+           "endpoint": (endpoint or p["default_endpoint"]).rstrip("/")}
+    tmp = p["config"] + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False)
-    os.replace(tmp, FILEBASE_CONFIG)
-    os.chmod(FILEBASE_CONFIG, 0o600)
+    os.replace(tmp, p["config"])
+    os.chmod(p["config"], 0o600)
 
-def _fb_load_state():
-    d = load_json(FILEBASE_STATE, {})
+def _s3_load_state(prov):
+    d = load_json(S3_PROVIDERS[prov]["state"], {})
     if not isinstance(d, dict): d = {}
     if not isinstance(d.get("synced"), dict): d["synced"] = {}
     return d
 
-def _fb_save_state(state):
-    tmp = FILEBASE_STATE + ".tmp"
+def _s3_save_state(prov, state):
+    path = S3_PROVIDERS[prov]["state"]
+    tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    os.replace(tmp, FILEBASE_STATE)
-    try: os.chmod(FILEBASE_STATE, 0o600)
+    os.replace(tmp, path)
+    try: os.chmod(path, 0o600)
     except OSError: pass
 
-def _sigv4_headers(method, url, payload_hash, cfg, extra=None):
+def _sigv4_headers(method, url, payload_hash, cfg, extra=None,
+                   region=None):
     """AWS Signature Version 4 headers for one S3 request (stdlib)."""
+    region = region or FB_REGION
     u = urllib.parse.urlparse(url)
     now = time.gmtime()
     amz_date = time.strftime("%Y%m%dT%H%M%SZ", now)
@@ -1438,20 +1459,20 @@ def _sigv4_headers(method, url, payload_hash, cfg, extra=None):
     signed = ";".join(sorted(headers))
     canon_headers = "".join("%s:%s\n" % (k, headers[k].strip())
                             for k in sorted(headers))
-    # url path is already percent-encoded once by fb_request; keep %
+    # url path is already percent-encoded once by s3_request; keep %
     canon_uri = urllib.parse.quote(u.path or "/", safe="/~%")
     canon_qs = "&".join("%s=%s" % (urllib.parse.quote(k, safe="~"),
                                    urllib.parse.quote(v, safe="~"))
                         for k, v in sorted(urllib.parse.parse_qsl(u.query)))
     canon_req = "\n".join([method, canon_uri, canon_qs, canon_headers,
                             signed, payload_hash])
-    scope = "%s/%s/s3/aws4_request" % (date_stamp, FB_REGION)
+    scope = "%s/%s/s3/aws4_request" % (date_stamp, region)
     to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope,
                           hashlib.sha256(canon_req.encode()).hexdigest()])
     def _hmac(key, msg):
         return hmac.new(key, msg.encode(), hashlib.sha256).digest()
     k = _hmac(("AWS4" + cfg["secret_key"]).encode(), date_stamp)
-    k = _hmac(k, FB_REGION); k = _hmac(k, "s3"); k = _hmac(k, "aws4_request")
+    k = _hmac(k, region); k = _hmac(k, "s3"); k = _hmac(k, "aws4_request")
     sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
     out = {"Authorization": "AWS4-HMAC-SHA256 Credential=%s/%s, "
            "SignedHeaders=%s, Signature=%s" %
@@ -1460,20 +1481,23 @@ def _sigv4_headers(method, url, payload_hash, cfg, extra=None):
     if extra: out.update(extra)
     return out
 
-def fb_request(method, key="", data=None, timeout=300):
+def s3_request(prov, method, key="", data=None, timeout=300):
     """One signed S3 request. Returns (status, headers, body); HTTP
     errors return their status instead of raising so callers can treat
     404 (missing object) as a normal outcome."""
-    cfg = fb_settings()
-    if not fb_configured(cfg):
-        raise LfsError("尚未配置 Filebase（Access Key / Secret Key 为空）")
+    p = S3_PROVIDERS[prov]
+    cfg = s3_settings(prov)
+    if not s3_configured(prov, cfg):
+        raise LfsError("尚未配置 %s（Access Key / Secret Key 为空）"
+                       % p["label"])
     url = "%s/%s" % (cfg["endpoint"],
                      urllib.parse.quote(cfg["bucket"], safe=""))
     if key: url += "/" + urllib.parse.quote(key, safe="/~")
     payload = data or b""
     payload_hash = hashlib.sha256(payload).hexdigest()
     extra = {"Content-Type": "application/octet-stream"} if data is not None else None
-    headers = _sigv4_headers(method, url, payload_hash, cfg, extra)
+    headers = _sigv4_headers(method, url, payload_hash, cfg, extra,
+                             region=p["region"])
     req = urllib.request.Request(url, data=data, method=method,
                                  headers=headers)
     try:
@@ -1485,63 +1509,67 @@ def fb_request(method, key="", data=None, timeout=300):
         except Exception: pass
         return e.code, e.headers, body
     except Exception as e:
-        raise LfsError("Filebase 连接失败：%s" % e)
+        raise LfsError("%s 连接失败：%s" % (p["label"], e))
 
-def fb_head_size(key):
+def s3_head_size(prov, key):
     """Remote object size, or None when the object does not exist."""
-    status, headers, _b = fb_request("HEAD", key, timeout=60)
+    status, headers, _b = s3_request(prov, "HEAD", key, timeout=60)
     if status == 404: return None
     if status != 200:
-        raise LfsError("Filebase HEAD %s 返回 HTTP %s" % (key, status))
+        raise LfsError("%s HEAD %s 返回 HTTP %s"
+                       % (S3_PROVIDERS[prov]["label"], key, status))
     try: return int(headers.get("Content-Length"))
     except Exception: return -1
 
-def fb_test():
-    status, _h, body = fb_request("HEAD", "", timeout=60)
+def s3_test(prov):
+    status, _h, body = s3_request(prov, "HEAD", "", timeout=60)
     if status == 200: return True
-    raise LfsError("Filebase 连接测试失败：HTTP %s %s" %
-                   (status, body.decode("utf-8", "ignore")[:200]))
+    raise LfsError("%s 连接测试失败：HTTP %s %s" %
+                   (S3_PROVIDERS[prov]["label"], status,
+                    body.decode("utf-8", "ignore")[:200]))
 
-def fb_sync_blob(key, blob):
+def s3_sync_blob(prov, key, blob):
     """Upload one ciphertext blob unless an identical-size object is
     already there. Returns 'uploaded' or 'skipped'."""
-    if fb_head_size(key) == len(blob):
+    label = S3_PROVIDERS[prov]["label"]
+    if s3_head_size(prov, key) == len(blob):
         return "skipped"
     last = None
     for attempt in range(3):
         try:
-            status, _h, body = fb_request("PUT", key, data=blob, timeout=600)
+            status, _h, body = s3_request(prov, "PUT", key, data=blob,
+                                          timeout=600)
             if status not in (200, 201):
-                raise LfsError("Filebase PUT %s 返回 HTTP %s %s" %
-                               (key, status,
+                raise LfsError("%s PUT %s 返回 HTTP %s %s" %
+                               (label, key, status,
                                 body.decode("utf-8", "ignore")[:200]))
-            if fb_head_size(key) != len(blob):
-                raise LfsError("Filebase 上传后大小校验不一致：%s" % key)
+            if s3_head_size(prov, key) != len(blob):
+                raise LfsError("%s 上传后大小校验不一致：%s" % (label, key))
             return "uploaded"
         except Exception as e:
             last = e
             if attempt < 2: time.sleep(2 * (attempt + 1))
     raise last
 
-def _fb_record(key, oid, size):
-    state = _fb_load_state()
+def _s3_record(prov, key, oid, size):
+    state = _s3_load_state(prov)
     state["synced"][key] = {"oid": oid, "size": size,
                             "at": int(time.time())}
-    _fb_save_state(state)
+    _s3_save_state(prov, state)
 
-def fb_enqueue_blob(key, blob, oid):
-    """Fire-and-forget second-backup copy of a fresh ciphertext blob.
+def s3_enqueue_blob(prov, key, blob, oid):
+    """Fire-and-forget backup copy of a fresh ciphertext blob.
     Never blocks or fails the main LFS upload path."""
-    if not fb_configured(): return
+    if not s3_configured(prov): return
     def run():
         try:
-            fb_sync_blob(key, blob)
-            _fb_record(key, oid, len(blob))
+            s3_sync_blob(prov, key, blob)
+            _s3_record(prov, key, oid, len(blob))
         except Exception as e:
-            FB_STATE["last_error"] = str(e)[:300]
+            S3_PROVIDERS[prov]["runtime"]["last_error"] = str(e)[:300]
     threading.Thread(target=run, daemon=True).start()
 
-def _fb_list_ciphertexts():
+def _s3_list_ciphertexts():
     """All encrypted/*.enc objects in the GitHub repo as
     [{path, oid, size}], from the repo tree + LFS pointer files so
     orphans are included too. Falls back to the gallery index."""
@@ -1576,69 +1604,85 @@ def _fb_list_ciphertexts():
                         "size": int(lfs.get("size") or 0)})
     return out
 
-def fb_sync_all():
-    """Mirror every ciphertext object GitHub LFS -> Filebase.
+def s3_sync_all(prov):
+    """Mirror every ciphertext object GitHub LFS -> provider bucket.
     Additive only; existing same-size objects are skipped."""
-    if not FB_LOCK.acquire(blocking=False):
+    p = S3_PROVIDERS[prov]
+    if not p["lock"].acquire(blocking=False):
         return False
     def run():
-        FB_STATE["syncing"] = True
+        rt = p["runtime"]
+        rt["syncing"] = True
         result = {"total": 0, "uploaded": 0, "skipped": 0, "failed": 0,
                   "errors": []}
         try:
-            objects = _fb_list_ciphertexts()
+            objects = _s3_list_ciphertexts()
             result["total"] = len(objects)
             for obj in objects:
                 try:
-                    if fb_head_size(obj["path"]) == obj["size"]:
+                    if s3_head_size(prov, obj["path"]) == obj["size"]:
                         result["skipped"] += 1
-                        _fb_record(obj["path"], obj["oid"], obj["size"])
+                        _s3_record(prov, obj["path"], obj["oid"],
+                                   obj["size"])
                         continue
                     blob = lfs_download(obj["oid"], obj["size"])
-                    outcome = fb_sync_blob(obj["path"], blob)
+                    outcome = s3_sync_blob(prov, obj["path"], blob)
                     result[outcome] += 1
-                    _fb_record(obj["path"], obj["oid"], obj["size"])
+                    _s3_record(prov, obj["path"], obj["oid"], obj["size"])
                 except Exception as e:
                     result["failed"] += 1
                     if len(result["errors"]) < 5:
                         result["errors"].append(
                             {"path": obj["path"], "error": str(e)[:200]})
-            FB_STATE["last_error"] = ("; ".join(
+            rt["last_error"] = ("; ".join(
                 e["error"] for e in result["errors"]))[:300]
         except Exception as e:
-            FB_STATE["last_error"] = str(e)[:300]
+            rt["last_error"] = str(e)[:300]
             result["failed"] += 1
         finally:
-            FB_STATE["syncing"] = False
-            FB_STATE["last_run_at"] = int(time.time())
-            FB_STATE["last_result"] = result
-            state = _fb_load_state()
-            state["last_run_at"] = FB_STATE["last_run_at"]
+            rt["syncing"] = False
+            rt["last_run_at"] = int(time.time())
+            rt["last_result"] = result
+            state = _s3_load_state(prov)
+            state["last_run_at"] = rt["last_run_at"]
             state["last_result"] = result
-            _fb_save_state(state)
-            FB_LOCK.release()
+            _s3_save_state(prov, state)
+            p["lock"].release()
     threading.Thread(target=run, daemon=True).start()
     return True
 
-def fb_status():
-    cfg = fb_settings()
-    state = _fb_load_state()
+def s3_status(prov):
+    cfg = s3_settings(prov)
+    state = _s3_load_state(prov)
+    rt = S3_PROVIDERS[prov]["runtime"]
     items = [i for i in load_json(INDEX, []) if not i.get("deleted_at")]
     total = sum(1 for i in items
                 if (i.get("lfs") or {}).get("encrypted"))
-    return {"configured": fb_configured(cfg), "bucket": cfg["bucket"],
+    return {"configured": s3_configured(prov, cfg), "bucket": cfg["bucket"],
             "endpoint": cfg["endpoint"],
             "access_masked": ("••••" + cfg["access_key"][-4:])
                 if len(cfg["access_key"]) >= 4 else
                 ("••••" if cfg["access_key"] else ""),
             "secret_configured": bool(cfg["secret_key"]),
             "total": total, "synced": len(state["synced"]),
-            "syncing": FB_STATE["syncing"],
-            "last_error": FB_STATE["last_error"],
-            "last_run_at": FB_STATE["last_run_at"] or
+            "syncing": rt["syncing"],
+            "last_error": rt["last_error"],
+            "last_run_at": rt["last_run_at"] or
                            state.get("last_run_at"),
-            "last_result": FB_STATE["last_result"] or
+            "last_result": rt["last_result"] or
                            state.get("last_result")}
+
+# Back-compat wrappers (Filebase entry points keep their old names).
+def fb_settings(): return s3_settings("filebase")
+def fb_configured(cfg=None): return s3_configured("filebase", cfg)
+def save_fb_settings(a, s, b, e):
+    save_s3_settings("filebase", a, s, b, e)
+def fb_enqueue_blob(key, blob, oid):
+    s3_enqueue_blob("filebase", key, blob, oid)
+def tg_enqueue_blob(key, blob, oid):
+    s3_enqueue_blob("tigris", key, blob, oid)
+def fb_sync_all(): return s3_sync_all("filebase")
+def fb_status(): return s3_status("filebase")
 
 
 # ---- Quark backup via OpenList (plaintext, manual, selected only) ----
@@ -1997,10 +2041,11 @@ def qk_original_bytes(item):
 
 def _qk_record(image_id, remote_path, size, sha):
     state = _qk_load_state()
+    now = int(time.time())
     state["synced"][image_id] = {"remote_path": remote_path,
                                  "size": size, "sha256": sha,
                                  "metadata_stripped": True,
-                                 "at": int(time.time())}
+                                 "at": now, "synced_at": now}
     _qk_save_state(state)
 
 def qk_sync_selected(ids, target_dir=None, date_subfolder=True,
@@ -2191,8 +2236,9 @@ def annotate_sync_state(items):
     for i in items:
         i = dict(i)
         rec = synced.get(i.get("id")) or {}
+        synced_at = rec.get("synced_at") or rec.get("at")
         i["quark_sync"] = ({"remote_path": rec.get("remote_path", ""),
-                            "at": rec.get("at")}
+                            "at": synced_at, "synced_at": synced_at}
                            if rec.get("remote_path") else None)
         i["github_sync"] = bool((i.get("lfs") or {}).get("oid"))
         out.append(i)
@@ -7920,9 +7966,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/github/status":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json(gh_status())
-        if path == "/api/filebase/status":
+        if path in ("/api/filebase/status", "/api/tigris/status"):
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
-            return self.send_json(fb_status())
+            return self.send_json(s3_status(path.split("/")[2]))
         if path == "/api/preferences":
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
             return self.send_json(load_preferences())
@@ -8772,12 +8818,15 @@ class H(BaseHTTPRequestHandler):
             n, freed = cleanup_local_originals()
             return self.send_json({"ok": True, "cleaned": n, "freed": freed, **gh_status()})
         if path in ("/api/filebase/settings", "/api/filebase/test",
-                    "/api/filebase/sync"):
+                    "/api/filebase/sync", "/api/tigris/settings",
+                    "/api/tigris/test", "/api/tigris/sync"):
             if not self.authed(): return self.send_json({"error": "unauthorized"}, 401)
+            prov = path.split("/")[2]
+            label = S3_PROVIDERS[prov]["label"]
             try: d = json.loads(self.read_body() or b"{}")
             except Exception: d = {}
-            if path == "/api/filebase/settings":
-                cur = fb_settings()
+            if path.endswith("/settings"):
+                cur = s3_settings(prov)
                 access = (d.get("access_key") or "").strip() or cur["access_key"]
                 if d.get("clear_secret"): secret = ""
                 elif (d.get("secret_key") or "").strip():
@@ -8789,22 +8838,22 @@ class H(BaseHTTPRequestHandler):
                     return self.send_json({"error": "bucket 名称格式不对"}, 400)
                 if not re.match(r"^https://", endpoint):
                     return self.send_json({"error": "endpoint 需以 https:// 开头"}, 400)
-                save_fb_settings(access, secret, bucket, endpoint)
-                return self.send_json({"ok": True, **fb_status()})
-            if not fb_configured():
+                save_s3_settings(prov, access, secret, bucket, endpoint)
+                return self.send_json({"ok": True, **s3_status(prov)})
+            if not s3_configured(prov):
                 return self.send_json(
-                    {"error": "尚未配置 Filebase：请先填 Access Key 和 Secret Key"}, 400)
-            if path == "/api/filebase/test":
-                try: fb_test()
+                    {"error": "尚未配置 %s：请先填 Access Key 和 Secret Key" % label}, 400)
+            if path.endswith("/test"):
+                try: s3_test(prov)
                 except LfsError as e:
                     return self.send_json({"error": str(e)}, 422)
-                return self.send_json({"ok": True, **fb_status()})
+                return self.send_json({"ok": True, **s3_status(prov)})
             if not gh_configured():
                 return self.send_json(
                     {"error": "GitHub LFS 未配置，无法读取密文"}, 400)
-            started = fb_sync_all()
+            started = s3_sync_all(prov)
             return self.send_json({"ok": True, "started": started,
-                                   **fb_status()})
+                                   **s3_status(prov)})
         if path in ("/api/quark/settings", "/api/quark/test",
                     "/api/quark/sync", "/api/quark/list",
                     "/api/quark/mkdir"):
