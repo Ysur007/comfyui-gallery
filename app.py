@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-19.2"
+BUILD = "2026-12-19.3"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -3937,9 +3937,9 @@ def clean_download_name(name):
 # Exports drop ComfyUI prompt/workflow/EXIF, then carry exactly one
 # compliant implicit label: XMP TC260:AIGC JSON (Label 1 = AI
 # generated) plus dc:creator / dc:rights / xmpRights usage terms.
-EXPORT_META_VERSION = "aigc1"
+EXPORT_META_VERSION = "aigc2"
 EXPORT_AUTHOR = "Sorrel"
-EXPORT_NOTE = "作者 Sorrel，禁止商用，禁止二改，转载请标明出处。偷图商用的人小弟短 10 厘米。本图由豆包 AI 生成🤪"
+EXPORT_NOTE = "作者 Sorrel，禁止商用，禁止二改，转载请标明出处。偷图商用的人小弟短 10 厘米。本图由神秘力量制作"
 EXPORT_RIGHTS = ("\u00a9 Sorrel. \u7981\u6b62\u5546\u7528\uff0c\u7981\u6b62\u4e8c\u6539\uff1b"
                  "\u8f6c\u8f7d\u987b\u6807\u660e\u51fa\u5904\uff08\u4f5c\u8005\uff1aSorrel\uff09\u3002"
                  " No commercial use, no derivative works; "
