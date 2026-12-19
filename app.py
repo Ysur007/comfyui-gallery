@@ -27,7 +27,7 @@ import replicate as replicate_mod
 # process the page is new but this backend is old, and newer endpoints
 # (e.g. /api/change-password) answer a bare 404 "not found". The
 # comparison turns that into an explicit "restart the service" hint.
-BUILD = "2026-12-19.4"
+BUILD = "2026-12-19.6"
 DATA = os.path.join(BASE, "data")
 THUMBS = os.path.join(BASE, "thumbs")
 PREVIEWS = os.path.join(BASE, "previews")
@@ -60,7 +60,7 @@ FAVORITE_GROUPS_FILE = os.path.join(BASE, "favorite_groups.json")
 EMBEDDINGS_FILE = os.path.join(BASE, "embeddings.json")
 
 # Gallery dates (ingest date, Quark date subfolders) follow the
-# user's timezone, not the server's: altare runs UTC, so images
+# user's timezone, not the server's: the server runs UTC, so images
 # ingested 00:00-08:00 CST were filed under the previous day and a
 # 16-image sync split 8/8 across two date folders (2026-12-18 bug).
 try:
@@ -1141,14 +1141,21 @@ def upload_item_lfs(iid):
     """Push one original to LFS, encrypted (AES-256-GCM) so GitHub only
     stores ciphertext. Already-migrated plaintext originals are pulled
     back, encrypted and re-uploaded; the old plaintext object cannot be
-    deleted from LFS, so it is recorded in the reclaim ledger. Local
-    file is never removed here. Returns True on success."""
+    deleted from LFS, so it is recorded in the reclaim ledger. Local file is removed after verified upload only when
+    auto_clean_local.flag exists (primary host; the replica keeps local
+    originals). Returns True on success."""
     if not gh_configured(): return False
     with LFS_LOCK:
         item = next((i for i in load_json(INDEX, []) if i["id"] == iid), None)
         if not item or item.get("deleted_at"): return False
         old = item.get("lfs") or {}
         if old.get("oid") and item.get("lfs_status") == "done" and old.get("encrypted"):
+            if os.path.exists(os.path.join(BASE, "auto_clean_local.flag")):
+                try:
+                    os.remove(os.path.join(DATA, item["relpath"]))
+                    _set_lfs_status(iid, local_original=False)
+                except OSError:
+                    pass
             return True
         _set_lfs_status(iid, lfs_status="uploading", lfs_error="")
         try:
@@ -1185,6 +1192,12 @@ def upload_item_lfs(iid):
                              "encrypted": True, "plain_sha256": plain_sha,
                              "plain_size": len(data)})
         fb_enqueue_blob(path, blob, oid)  # second backup, non-blocking
+        if os.path.exists(os.path.join(BASE, "auto_clean_local.flag")):
+            try:
+                os.remove(fp)
+                _set_lfs_status(iid, local_original=False)
+            except OSError:
+                pass
         return True
 
 def enqueue_lfs(ids=None, package_id="", job_id=None):
@@ -1265,11 +1278,16 @@ def ensure_original_path(item):
     plain_size = int(lfs.get("plain_size") or item.get("size") or -1)
     plain_sha = lfs.get("plain_sha256") or item.get("sha256")
     if os.path.isfile(cache) and os.path.getsize(cache) == plain_size:
+        try: os.utime(cache, None)
+        except OSError: pass
         if not plain_sha: return cache
         h = hashlib.sha256()
         with open(cache, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
-        if h.hexdigest() == plain_sha: return cache
+        if h.hexdigest() == plain_sha:
+            try: os.utime(cache, None)
+            except OSError: pass
+            return cache
     data = lfs_download(lfs["oid"], int(lfs.get("size") or item.get("size") or 0))
     if lfs.get("encrypted"):
         data = decrypt_original(data)
@@ -1280,7 +1298,35 @@ def ensure_original_path(item):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f: f.write(data)
     os.replace(tmp, cache)
+    prune_lfs_cache(keep=cache)
     return cache
+
+LFS_CACHE_LIMIT = int(os.environ.get("GALLERY_LFS_CACHE_BYTES",
+                                     str(1024 ** 3)))
+def prune_lfs_cache(keep=None):
+    """LRU-evict decrypted-original cache down to LFS_CACHE_LIMIT
+    (default 1 GiB). Cache only: originals stay in GitHub LFS."""
+    try:
+        entries = []
+        total = 0
+        for name in os.listdir(LFS_CACHE):
+            fp = os.path.join(LFS_CACHE, name)
+            if not os.path.isfile(fp) or name.endswith(".tmp"):
+                continue
+            st = os.stat(fp)
+            entries.append((st.st_mtime, st.st_size, fp))
+            total += st.st_size
+        for _mt, size, fp in sorted(entries):
+            if total <= LFS_CACHE_LIMIT:
+                break
+            if keep and os.path.abspath(fp) == os.path.abspath(keep):
+                continue
+            try:
+                os.remove(fp); total -= size
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 def gh_status():
     cfg = gh_settings()
@@ -1917,7 +1963,7 @@ def qk_remote_path(item, cfg=None, target_dir=None, date_subfolder=True):
     base = qk_sanitize_remote_path(target_dir or cfg["remote_dir"],
                                    default="/")
     # Date folder = image ingest date in the gallery timezone.
-    # item["date"] was stamped in server time (UTC on altare), so
+    # item["date"] was stamped in server time (UTC on the server), so
     # early-morning CST images landed in yesterday's folder.
     if item.get("uploaded_at"):
         date = gallery_date(item["uploaded_at"])
@@ -4321,6 +4367,7 @@ def package_single_file(item, kind, side=""):
     mime = "image/png" if fname.lower().endswith(".png") else \
         "image/jpeg" if fname.lower().endswith((".jpg", ".jpeg")) else \
         "image/webp" if fname.lower().endswith(".webp") else \
+        "video/mp4" if fname.lower().endswith(".mp4") else \
         "application/octet-stream"
     return fname, data, mime
 
@@ -6917,19 +6964,12 @@ class H(BaseHTTPRequestHandler):
             item = next((i for i in items if i["id"] == m.group(2)), None)
             if not pkg or not item:
                 return self.api_error("not_found", "package/image not found", 404)
-            try:
-                href = lfs_signed_download_url(item)
-            except LfsError as e:
-                return self.api_error("lfs_failed", str(e), 422)
-            if not href:
-                return self.api_error(
-                    "not_on_github",
-                    "original not synced to GitHub yet", 404)
-            self.send_response(302)
-            self.send_header("Location", href)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers(); return
+            # GitHub holds only AES ciphertext; never hand out a raw
+            # LFS link (unviewable .enc). Decrypt server-side instead.
+            fname, data, mime = package_single_file(item, "original")
+            if fname is None:
+                return self.api_error("no_file", data, 422)
+            return self.serve_bytes(data, mime, fname)
         # ---- prompt library + favorites ----
         if sub == "/prompts" and method == "GET":
             try:
@@ -8019,18 +8059,12 @@ class H(BaseHTTPRequestHandler):
             item = next((i for i in items if i["id"] == m.group(2)), None)
             if not pkg or not item:
                 return self.send_json({"error": "not found"}, 404)
-            try:
-                href = lfs_signed_download_url(item)
-            except LfsError as e:
-                return self.send_json({"error": str(e)}, 422)
-            if not href:
-                return self.send_json(
-                    {"error": "这张原图还没同步到 GitHub，请先同步或走服务器 ZIP"}, 404)
-            self.send_response(302)
-            self.send_header("Location", href)
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers(); return
+            # GitHub holds only AES ciphertext; never hand out a raw
+            # LFS link (unviewable .enc). Decrypt server-side instead.
+            fname, data, mime = package_single_file(item, "original")
+            if fname is None:
+                return self.send_json({"error": data}, 422)
+            return self.serve_bytes(data, mime, fname)
         m = re.match(r"^/s/([A-Za-z0-9_-]+)(?:/(preview|download)"
                      r"(?:/(\d+))?)?$", path)
         if m:
@@ -8250,40 +8284,18 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "revoked": revoked})
         m = re.match(r"^/api/packages/([0-9a-f]+)/direct-session$", path)
         if m:
-            # Web-session only: hands the browser the decryption key
-            # (in memory only, no-store) + signed GitHub LFS URLs so
-            # original bytes flow GitHub -> browser and decrypt
-            # locally. API keys / upload token / share links can
-            # never get the key. PAT is never included.
+            # Legacy endpoint: decryption key and signed GitHub URLs
+            # are no longer sent to the browser (ciphertext links are
+            # unviewable). Downloads go through the server-decrypted
+            # /direct and ZIP endpoints with login auth.
             if not self.authed():
                 return self.send_json({"error": "unauthorized"}, 401)
-            if (self.headers.get("Authorization")
-                    or self.headers.get("X-API-Key")
-                    or self.headers.get("X-Upload-Token")):
-                return self.send_json(
-                    {"error": "GitHub 直连只能在网页登录后操作"}, 403)
             self.read_body()
             pkg, items, gone = self.resolve_package(m.group(1))
             if not pkg: return self.send_json({"error": "not found"}, 404)
             files = package_direct_files(pkg, items)
-            by_id = {i["id"]: i for i in items}
-            for f in files:
-                f["signed_url"] = None
-                if f["source"] == "github":
-                    try:
-                        f["signed_url"] = lfs_signed_download_url(
-                            by_id[f["image_id"]])
-                    except LfsError as e:
-                        f["error"] = str(e)
-                    if not f["signed_url"]:
-                        f["source"] = "server"
-            key = encryption_key(create=False)
-            if any(f["source"] == "github" for f in files) and not key:
-                return self.send_json(
-                    {"error": "缺少 encryption_key.json，无法本地解密"}, 422)
             return self.send_json({
                 "package_id": pkg["id"], "files": files, "gone": gone,
-                "key_b64": base64.b64encode(key).decode() if key else None,
                 "copy_text": copy_text(pkg)},
                 extra={"Cache-Control": "no-store"})
         m = re.match(r"^/api/packages/([0-9a-f]+)/sync-github$", path)
