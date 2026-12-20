@@ -13,5 +13,5 @@
     "tags": "SaveToGallery",
     "timeout_seconds": 120,
     "upload_token": "PASTE_UPLOAD_TOKEN_HERE",
-    "platform": "openi"
+    "platform": "other"
 }

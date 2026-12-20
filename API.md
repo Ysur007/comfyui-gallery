@@ -206,7 +206,7 @@ curl https://gallery.example.com/api/v1/health
 | `model` | 模型名精确匹配，如 `flux1-dev.safetensors` |
 | `lora` | LoRA 名精确匹配（图含该 LoRA 即命中） |
 | `tag` | 标签精确匹配 |
-| `platform` | 出图平台精确匹配（`openi`/`baidu`/`tencent`/`pixai`/`modelscope`/`other`）；无平台字段的存量图按 `openi` 计 |
+| `platform` | 来源精确匹配（来源代码）；无来源字段的存量图按默认来源计 |
 | `orientation` | `landscape` 横图 / `portrait` 竖图 / `square` 方图（宽高比在 1 的 ±5% 内算方图，与网页端一致；无尺寸信息的图不命中） |
 | `min_long_edge` | 长边（max(宽,高)）≥ 该像素值，正整数 |
 | `date_from` / `date_to` | 日期范围 `YYYY-MM-DD`（含两端） |
@@ -260,7 +260,7 @@ curl -H "Authorization: Bearer $KEY" -OJ \
 | `file` | 是 | 图片或 MP4 视频文件（png/jpg/webp/gif/mp4） |
 | `tags` | 否 | 逗号分隔标签 |
 | `category` | 否 | 分类，缺省按提示词自动分类 |
-| `platform` | 否 | 出图平台：`openi`/`baidu`/`tencent`/`pixai`/`modelscope`/`other`，缺省 `openi`；重复图重传时以新值为准 |
+| `platform` | 否 | 来源：来源代码，缺省为默认来源；重复图重传时以新值为准 |
 | `prompt` | 否 | 提示词，缺省从 PNG 元数据解析 |
 
 视频条目带 `kind: "video"` 与 `duration`（秒），宽高自动解析；`variant=thumb/preview` 返回首帧图（无 ffmpeg 时为占位图），`variant=original` 默认内联播放（支持 Range，加 `download=1` 则附件下载）。
@@ -276,7 +276,7 @@ curl -H "Authorization: Bearer $KEY" \
 
 ### PATCH /images/{id}（读写）
 
-JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`platform`（出图平台，取值同上传）、`rejected`（废图标识，布尔，默认 false，不自动删除）、`evaluation`（用户评价）与 `note`（备注，AI 打标写这里），均为字符串、至多 2000 字、可含换行、私有字段不出现在公开分享页；旧客户端传 `note` 即写新备注，评价请改传 `evaluation`。类型或取值不对返回 400。
+JSON 体，字段都可选：`tags`（数组或逗号分隔字符串，至多 50 个、每个至多 100 字）、`category`（非空字符串，不能含路径分隔符）、`favorite`（布尔）、`rating`（整数 0-5，0 = 未评分）、`group_ids`（收藏分组 id 数组，重复自动去重，未知 id 返回 400）、`platform`（来源，取值同上传）、`rejected`（废图标识，布尔，默认 false，不自动删除）、`evaluation`（用户评价）与 `note`（备注，AI 打标写这里），均为字符串、至多 2000 字、可含换行、私有字段不出现在公开分享页；旧客户端传 `note` 即写新备注，评价请改传 `evaluation`。类型或取值不对返回 400。
 
 **收藏分组规则（服务端强制）**：`group_ids` 非空时图片自动收藏（同一请求里即使带 `favorite: false` 也以分组为准）；`favorite: false` 会把图片移出**全部**分组（`group_ids` 清空）。
 
