@@ -43,7 +43,8 @@ _DEFAULTS = {
     "upload_token": "",
     "tags": "SaveToGallery",
     # Origin platform recorded in the gallery (openi/baidu/tencent/
-    # pixai/modelscope/other). Set "baidu" on Baidu AI Studio etc.
+    # pixai/modelscope/amd/other). Set "baidu" on Baidu AI Studio,
+    # "amd" on AMD Radeon Cloud, etc. Env GALLERY_PLATFORM overrides.
     "platform": "openi",
     "timeout_seconds": 120,
     "retries": 3,
@@ -215,6 +216,7 @@ class SaveToGallery:
             },
             "optional": {
                 "filename_prefix": ("STRING", {"default": "ComfyUI"}),
+                "tags": ("STRING", {"default": ""}),
                 "enabled": ("BOOLEAN", {"default": True}),
             },
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
@@ -228,9 +230,12 @@ class SaveToGallery:
                    "frontend, nothing saved to disk), plus uploads each "
                    "image with prompt/workflow metadata to the gallery.")
 
-    def save_images(self, images, filename_prefix="ComfyUI", enabled=True,
+    def save_images(self, images, filename_prefix="ComfyUI", tags="", enabled=True,
                     prompt=None, extra_pnginfo=None):
         cfg = _load_config()
+        if tags:
+            base = str(cfg.get("tags") or "").strip()
+            cfg["tags"] = (base + "," + tags) if base else tags
         if enabled and not any(t["upload_token"] for t in _targets(cfg)):
             log.error("[SaveToGallery] no upload_token in config.json and no "
                       "GALLERY_UPLOAD_TOKEN env; images will NOT be saved "
@@ -247,17 +252,24 @@ class SaveToGallery:
             if pbar is not None:
                 pbar.update_absolute(step, total, ("PNG", img, None))
             if enabled:
-                try:
-                    data = _encode_png(img, prompt, extra_pnginfo)
-                    digest = hashlib.sha256(data).hexdigest()[:8]
-                    filename = f"{prefix}_{stamp}_{step:02d}_{digest}.png"
-                    _upload_async(cfg, filename, data)
-                except Exception as e:
-                    log.error("[SaveToGallery] encode/upload queue failed: %s", e)
+                # Encode + hash + upload all in a background thread so PNG
+                # compression of a 4K image never blocks the sampler queue.
+                def encode_and_upload(img=img, step=step):
+                    try:
+                        data = _encode_png(img, prompt, extra_pnginfo)
+                        digest = hashlib.sha256(data).hexdigest()[:8]
+                        filename = f"{prefix}_{stamp}_{step:02d}_{digest}.png"
+                        _upload_async(cfg, filename, data)
+                    except Exception as e:
+                        log.error("[SaveToGallery] encode/upload queue "
+                                  "failed: %s", e)
+                threading.Thread(target=encode_and_upload, daemon=True,
+                                 name=f"SaveToGallery-encode-{prefix}"
+                                 ).start()
         return {}
 
     @classmethod
-    def IS_CHANGED(s, images, filename_prefix="ComfyUI", enabled=True):
+    def IS_CHANGED(s, images, filename_prefix="ComfyUI", tags="", enabled=True):
         return time.time()
 
 

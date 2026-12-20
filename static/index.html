@@ -1404,7 +1404,7 @@ html[data-theme="dark"] #sembar.err{background:#3d1d1d;color:#ffb4ab}
 <select id="rejfilter" aria-label="废图筛选" onchange="render()"><option value="">全部（含废图）</option><option value="hide">隐藏废图</option><option value="only">只看废图</option></select>
 <select id="syncfilter" aria-label="网盘同步筛选" onchange="render()"><option value="">全部同步状态</option><option value="quark">已上传网盘</option><option value="noquark">未上传网盘</option><option value="github">已同步 GitHub</option></select>
 <select id="kindfilter" aria-label="媒体类型" onchange="render()"><option value="">全部类型</option><option value="image">图片</option><option value="video">视频</option></select>
-<select id="platformfilter" aria-label="出图平台" onchange="render()"><option value="">全部平台</option><option value="openi">OpenI</option><option value="baidu">百度 AI Studio</option><option value="tencent">腾讯 Cloud Studio</option><option value="pixai">PixAI</option><option value="modelscope">魔搭</option><option value="other">其他</option></select>
+<select id="platformfilter" aria-label="出图平台" onchange="render()"><option value="">全部平台</option><option value="openi">OpenI</option><option value="baidu">百度 AI Studio</option><option value="tencent">腾讯 Cloud Studio</option><option value="pixai">PixAI</option><option value="modelscope">魔搭</option><option value="amd">AMD</option><option value="other">其他</option></select>
 <select id="tagfilter" aria-label="标签筛选" onchange="tagFilter=this.value;render()"><option value="">全部标签</option></select>
 <button id="favonly" class="chip" onclick="toggleFavOnly()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-star"/></svg><span>收藏</span></button>
 <button id="groupbtn" class="chip" onclick="toggleGroupView()"><svg class="ic ic-s" aria-hidden="true"><use href="#i-layers"/></svg><span>分组视图</span></button>
@@ -2293,7 +2293,7 @@ function itemTime(i){if(i.uploaded_at)return i.uploaded_at;
    minrating} raw select values. Unknown dims fail orient/res filters. */
 function noteOf(i){return typeof i.note==='string'?i.note:''}
 function evalOf(i){return typeof i.evaluation==='string'?i.evaluation:''}
-const PLATFORM_LABELS={openi:'OpenI',baidu:'百度 AI Studio',tencent:'腾讯 Cloud Studio',pixai:'PixAI',modelscope:'魔搭',other:'其他'};
+const PLATFORM_LABELS={openi:'OpenI',baidu:'百度 AI Studio',tencent:'腾讯 Cloud Studio',pixai:'PixAI',modelscope:'魔搭',amd:'AMD',other:'其他'};
 function platformOf(i){return PLATFORM_LABELS[i&&i.platform]?i.platform:'openi'}
 function platformLabel(i){return PLATFORM_LABELS[platformOf(i)]}
 function matchesAdvanced(i,f){

@@ -4854,12 +4854,13 @@ def orientation_of(item):
 
 PLATFORMS = {"openi": "OpenI", "baidu": "百度 AI Studio",
              "tencent": "腾讯 Cloud Studio", "pixai": "PixAI",
-             "modelscope": "魔搭", "other": "其他"}
+             "modelscope": "魔搭", "amd": "AMD", "other": "其他"}
 PLATFORM_ALIASES = {"openi": "openi", "baidu": "baidu",
                     "baidu-aistudio": "baidu", "aistudio": "baidu",
                     "tencent": "tencent", "cloudstudio": "tencent",
                     "cloud-studio": "tencent", "pixai": "pixai",
-                    "modelscope": "modelscope", "other": "other"}
+                    "modelscope": "modelscope", "amd": "amd",
+                    "radeon": "amd", "radeon-cloud": "amd", "other": "other"}
 
 def normalize_platform(value, default="openi"):
     """Canonical platform id; unknown/empty falls back to default.
